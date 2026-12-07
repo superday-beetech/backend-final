@@ -11,15 +11,20 @@ class GoodsReceiptModel extends MasterModel
     protected $table = 'goods_receipts';
 
     protected $allowedFields = [
-        'receipt_number',
-        'purchase_order_id',
-        'received_date',
-        'supplier_delivery_number',
-        'status',
-        'notes',
-        'created_by',
-        'updated_by',
-    ];
+    'organization_id',
+    'organization_unit_id',
+    'receipt_number',
+    'purchase_order_id',
+    'received_date',
+    'supplier_delivery_number',
+    'status',
+    'notes',
+    'created_by',
+    'updated_by',
+    'deleted_by',
+];
 
     protected $useTimestamps = true;
+    protected $useSoftDeletes = true;
+    protected $deletedField = 'deleted_at';
 }
