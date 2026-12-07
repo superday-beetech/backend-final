@@ -106,6 +106,34 @@ class ProcurementService
         ];
     }
 
+
+    public function previewGoodsReceiptNumber(): string
+    {
+        $tenant = $this->currentTenant();
+
+        $context = (new OrganizationContextService())
+            ->getCurrentContext($this->currentUserId());
+
+        $locationCode = strtoupper(trim(
+            (string) ($context['unit']['code'] ?? '')
+        ));
+
+        if ($locationCode === '') {
+            throw DomainException::forbidden(
+                'Kode unit aktif belum tersedia.'
+            );
+        }
+        $documentNumberService = service('DocumentNumberService');
+
+        return  $documentNumberService->preview(
+            'good_receipt',
+            $locationCode,
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
+    }
+
+
     /* ------------------------------------------------------------------
      | Use case
      * ----------------------------------------------------------------- */
@@ -284,11 +312,14 @@ class ProcurementService
  * Detail PO untuk form Goods Receipt.
  * Menyertakan progress penerimaan per item (draft + posted).
  */
+
     public function getPurchaseOrderForReceipt(int $orderId): array
     {
         $tenant = $this->currentTenant();
 
-        // JOIN supplier agar nama supplier tersedia untuk form.
+        /*
+         * Ambil header PO berdasarkan tenant aktif.
+         */
         $order = $this->db->table('purchase_orders po')
             ->select('po.*, s.name AS supplier_name')
             ->join(
@@ -304,29 +335,74 @@ class ProcurementService
             ->getRowArray();
 
         if (!$order) {
-            throw DomainException::notFound('Purchase Order tidak ditemukan.');
+            throw DomainException::notFound(
+                'Purchase Order tidak ditemukan.'
+            );
         }
 
-        // Hitung received per item (logika sama dengan createGoodsReceipt).
+        /*
+         * Pisahkan kuantitas GR posted dan draft.
+         *
+         * posted = sudah diterima
+         * draft  = masih direservasi
+         */
         $receivedRows = $this->db->query(
-            "SELECT gri.purchase_order_item_id AS id, SUM(gri.quantity_received) AS received
-         FROM goods_receipt_items gri
-         INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
-         WHERE gr.purchase_order_id = ?
-           AND gr.organization_id = ?
-           AND gr.organization_unit_id = ?
-           AND gr.deleted_at IS NULL
-           AND gr.status IN ('draft', 'posted')
-         GROUP BY gri.purchase_order_item_id",
-            [$orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            "SELECT
+            gri.purchase_order_item_id AS id,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN gr.status = 'posted'
+                        THEN gri.quantity_received
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS quantity_received_total,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN gr.status = 'draft'
+                        THEN gri.quantity_received
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS quantity_reserved
+
+        FROM goods_receipt_items gri
+
+        INNER JOIN goods_receipts gr
+            ON gr.id = gri.goods_receipt_id
+
+        WHERE gr.purchase_order_id = ?
+          AND gr.organization_id = ?
+          AND gr.organization_unit_id = ?
+          AND gr.deleted_at IS NULL
+          AND gr.status IN ('draft', 'posted')
+
+        GROUP BY gri.purchase_order_item_id",
+            [
+                $orderId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+            ]
         )->getResultArray();
 
         $received = [];
+
         foreach ($receivedRows as $row) {
-            $received[(int) $row['id']] = (string) $row['received'];
+            $received[(int) $row['id']] = [
+                'quantity_received_total' => (string) $row['quantity_received_total'],
+                'quantity_reserved'       => (string) $row['quantity_reserved'],
+            ];
         }
 
-        // JOIN produk agar nama & SKU tersedia untuk form.
+        /*
+         * Ambil item PO.
+         */
         $items = $this->db->table('purchase_order_items poi')
             ->select('poi.*, p.name AS product_name, p.sku')
             ->join('products p', 'p.id = poi.product_id', 'left')
@@ -336,27 +412,83 @@ class ProcurementService
             ->getResultArray();
 
         $mappedItems = [];
+
         foreach ($items as $item) {
-            $ordered = bcadd((string) $item['quantity'], '0', self::QTY_SCALE);
-            $already = bcadd($received[(int) $item['id']] ?? '0', '0', self::QTY_SCALE);
-            $remaining = bcsub($ordered, $already, self::QTY_SCALE);
+            $itemId = (int) $item['id'];
+
+            $progress = $received[$itemId] ?? [
+                'quantity_received_total' => '0',
+                'quantity_reserved'       => '0',
+            ];
+
+            $ordered = bcadd(
+                (string) $item['quantity'],
+                '0',
+                self::QTY_SCALE
+            );
+
+            $receivedTotal = bcadd(
+                $progress['quantity_received_total'],
+                '0',
+                self::QTY_SCALE
+            );
+
+            $reserved = bcadd(
+                $progress['quantity_reserved'],
+                '0',
+                self::QTY_SCALE
+            );
+
+            /*
+             * Total alokasi tidak boleh melampaui pesanan.
+             */
+            $allocated = bcadd(
+                $receivedTotal,
+                $reserved,
+                self::QTY_SCALE
+            );
+
+            $remaining = bcsub(
+                $ordered,
+                $allocated,
+                self::QTY_SCALE
+            );
 
             $mappedItems[] = [
-                'id'                 => (int) $item['id'],
-                'product_id'         => (int) $item['product_id'],
-                'product_name'       => $item['product_name'] ?? null,
-                'sku'                => $item['sku'] ?? null,
-                'unit_id'            => (int) $item['unit_id'],
-                'quantity'           => $ordered,
-                'quantity_received'  => $already,
-                'quantity_remaining' => $remaining,
-                'unit_cost'          => (string) $item['unit_cost'],
+                'id'                      => $itemId,
+                'product_id'              => (int) $item['product_id'],
+                'product_name'            => $item['product_name'] ?? null,
+                'sku'                     => $item['sku'] ?? null,
+                'unit_id'                 => (int) $item['unit_id'],
+                'quantity'                => $ordered,
+                'quantity_received_total' => $receivedTotal,
+                'quantity_reserved'       => $reserved,
+                'quantity_remaining'      => $remaining,
+                'unit_cost'               => (string) $item['unit_cost'],
             ];
         }
 
-        $canReceive = in_array($order['status'] ?? null, self::GR_ALLOWED_PO_STATUS, true)
+        /*
+         * PO hanya bisa menerima jika:
+         * - status PO diizinkan;
+         * - memiliki item;
+         * - minimal satu item masih memiliki sisa.
+         */
+        $canReceive = in_array(
+            $order['status'] ?? null,
+            self::GR_ALLOWED_PO_STATUS,
+            true
+        )
             && $mappedItems !== []
-            && array_filter($mappedItems, fn ($i) => bccomp($i['quantity_remaining'], '0', self::QTY_SCALE) > 0) !== [];
+            && array_filter(
+                $mappedItems,
+                static fn (array $item): bool =>
+                    bccomp(
+                        $item['quantity_remaining'],
+                        '0',
+                        self::QTY_SCALE
+                    ) > 0
+            ) !== [];
 
         return [
             'id'            => (int) $order['id'],
@@ -367,6 +499,7 @@ class ProcurementService
             'items'         => $mappedItems,
         ];
     }
+
     /**
      * Membuat Goods Receipt berstatus draft.
      *
@@ -378,40 +511,89 @@ class ProcurementService
      * Payload: receipt_number, purchase_order_id, received_date, supplier_delivery_number?,
      *          notes?, items[{purchase_order_item_id, quantity_received, notes?}]
      */
+
     public function createGoodsReceipt(array $data, int $userId): int
     {
         $data = $this->validateGoodsReceiptPayload($data);
         $tenant = $this->currentTenant();
 
         return $this->transactional(function () use ($data, $tenant, $userId): int {
-            $purchaseOrderId = $data['purchase_order_id'];
+            $purchaseOrderId = (int) $data['purchase_order_id'];
 
-            // Urutan lock global: header PO -> item PO -> (GR baru).
-            // Lock PO membuat pembuatan/posting GR untuk PO yang sama berjalan serial,
-            // sehingga cek over-receipt di bawah aman dari race.
+            /*
+             * Global lock order:
+             * purchase_orders
+             * -> purchase_order_items
+             * -> goods_receipts
+             * -> goods_receipt_items
+             *
+             * Lock PO membuat proses GR untuk PO yang sama berjalan serial.
+             */
             $order = $this->lockOrder($purchaseOrderId, $tenant);
 
-            if (!in_array($order['status'] ?? null, self::GR_ALLOWED_PO_STATUS, true)) {
+            if (!in_array(
+                $order['status'] ?? null,
+                self::GR_ALLOWED_PO_STATUS,
+                true
+            )) {
                 throw DomainException::conflict(
                     'Goods Receipt hanya dapat dibuat dari Purchase Order yang sudah disetujui atau dipesan.'
                 );
             }
 
             if ($this->lockItems($purchaseOrderId) === []) {
-                throw DomainException::conflict('Purchase Order belum memiliki item.');
+                throw DomainException::conflict(
+                    'Purchase Order belum memiliki item.'
+                );
             }
 
-            if ($data['received_date'] < substr((string) $order['order_date'], 0, 10)) {
+            if (
+                $data['received_date']
+                < substr((string) $order['order_date'], 0, 10)
+            ) {
                 throw DomainException::validation(
                     'Tanggal penerimaan tidak boleh sebelum tanggal order Purchase Order.'
                 );
             }
 
-            $this->assertReceiptNumberAvailable($data['receipt_number'], $tenant);
+            if ($data['number_mode'] === 'auto') {
+                $context = (new OrganizationContextService())
+                    ->getCurrentContext($this->currentUserId());
 
+                $locationCode = strtoupper(trim(
+                    (string) ($context['unit']['code'] ?? '')
+                ));
+
+                if ($locationCode === '') {
+                    throw DomainException::forbidden(
+                        'Kode unit aktif belum tersedia.'
+                    );
+                }
+
+                $receiptNumber = service('DocumentNumberService')->next(
+                    'good_receipt',
+                    $locationCode,
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id']
+                );
+            } else {
+                $receiptNumber = $data['receipt_number'];
+            }
+
+            $this->assertReceiptNumberAvailable(
+                $receiptNumber,
+                $tenant
+            );
+
+            /*
+             * Ambil seluruh item PO.
+             * quantity_base merupakan generated column database.
+             */
             $poItems = [];
+
             $poItemRows = $this->db->table('purchase_order_items')
                 ->where('purchase_order_id', $purchaseOrderId)
+                ->orderBy('id', 'ASC')
                 ->get()
                 ->getResultArray();
 
@@ -419,30 +601,95 @@ class ProcurementService
                 $poItems[(int) $row['id']] = $row;
             }
 
-            // Sudah diterima (draft + posted) per item PO, dalam satuan item PO.
-            $received = [];
+            /*
+             * Akumulasi penerimaan berdasarkan status:
+             *
+             * posted = barang sudah resmi diterima
+             * draft  = kuantitas masih direservasi
+             *
+             * Keduanya diperhitungkan untuk mencegah over-receipt.
+             */
             $receivedRows = $this->db->query(
-                "SELECT gri.purchase_order_item_id AS id, SUM(gri.quantity_received) AS received
-                 FROM goods_receipt_items gri
-                 INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
-                 WHERE gr.purchase_order_id = ?
-                   AND gr.organization_id = ?
-                   AND gr.organization_unit_id = ?
-                   AND gr.deleted_at IS NULL
-                   AND gr.status IN ('draft', 'posted')
-                 GROUP BY gri.purchase_order_item_id",
-                [$purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                "SELECT
+                gri.purchase_order_item_id AS id,
+
+                COALESCE(
+                    SUM(
+                        CASE
+                            WHEN gr.status = 'posted'
+                            THEN gri.quantity_received
+                            ELSE 0
+                        END
+                    ),
+                    0
+                ) AS quantity_received_total,
+
+                COALESCE(
+                    SUM(
+                        CASE
+                            WHEN gr.status = 'draft'
+                            THEN gri.quantity_received
+                            ELSE 0
+                        END
+                    ),
+                    0
+                ) AS quantity_reserved
+
+            FROM goods_receipt_items gri
+
+            INNER JOIN goods_receipts gr
+                ON gr.id = gri.goods_receipt_id
+
+            WHERE gr.purchase_order_id = ?
+              AND gr.organization_id = ?
+              AND gr.organization_unit_id = ?
+              AND gr.deleted_at IS NULL
+              AND gr.status IN ('draft', 'posted')
+
+            GROUP BY gri.purchase_order_item_id",
+                [
+                    $purchaseOrderId,
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                ]
             )->getResultArray();
 
+            $received = [];
+
             foreach ($receivedRows as $row) {
-                $received[(int) $row['id']] = (string) $row['received'];
+                $received[(int) $row['id']] = [
+                    'quantity_received_total' => bcadd(
+                        (string) $row['quantity_received_total'],
+                        '0',
+                        self::QTY_SCALE
+                    ),
+                    'quantity_reserved' => bcadd(
+                        (string) $row['quantity_reserved'],
+                        '0',
+                        self::QTY_SCALE
+                    ),
+                ];
             }
 
             $lines = [];
+            $submittedItems = [];
 
             foreach ($data['items'] as $index => $item) {
                 $n = $index + 1;
-                $poItemId = $item['purchase_order_item_id'];
+
+                $poItemId = (int) $item['purchase_order_item_id'];
+
+                /*
+                 * Satu item PO hanya boleh muncul sekali dalam satu GR.
+                 */
+                if (isset($submittedItems[$poItemId])) {
+                    throw DomainException::validation(
+                        "Item {$n}: item Purchase Order tidak boleh dikirim lebih dari satu kali."
+                    );
+                }
+
+                $submittedItems[$poItemId] = true;
+
                 $poItem = $poItems[$poItemId] ?? null;
 
                 if ($poItem === null) {
@@ -451,16 +698,66 @@ class ProcurementService
                     );
                 }
 
-                $ordered = bcadd((string) $poItem['quantity'], '0', self::QTY_SCALE);
-                $already = bcadd($received[$poItemId] ?? '0', '0', self::QTY_SCALE);
-                $remaining = bcsub($ordered, $already, self::QTY_SCALE);
+                $quantityReceived = bcadd(
+                    (string) $item['quantity_received'],
+                    '0',
+                    self::QTY_SCALE
+                );
 
-                if (bccomp($item['quantity_received'], $remaining, self::QTY_SCALE) > 0) {
+                if (bccomp($quantityReceived, '0', self::QTY_SCALE) <= 0) {
+                    throw DomainException::validation(
+                        "Item {$n}: jumlah penerimaan harus lebih besar dari nol."
+                    );
+                }
+
+                $ordered = bcadd(
+                    (string) $poItem['quantity'],
+                    '0',
+                    self::QTY_SCALE
+                );
+
+                $progress = $received[$poItemId] ?? [
+                    'quantity_received_total' => '0',
+                    'quantity_reserved'       => '0',
+                ];
+
+                /*
+                 * Total alokasi = posted + draft.
+                 */
+                $alreadyReceived = bcadd(
+                    $progress['quantity_received_total'],
+                    $progress['quantity_reserved'],
+                    self::QTY_SCALE
+                );
+
+                $remaining = bcsub(
+                    $ordered,
+                    $alreadyReceived,
+                    self::QTY_SCALE
+                );
+
+                if (bccomp($remaining, '0', self::QTY_SCALE) <= 0) {
+                    throw DomainException::conflict(
+                        "Item {$n}: kuantitas pesanan sudah terpenuhi."
+                    );
+                }
+
+                if (
+                    bccomp(
+                        $quantityReceived,
+                        $remaining,
+                        self::QTY_SCALE
+                    ) > 0
+                ) {
                     throw DomainException::conflict(
                         "Item {$n}: jumlah penerimaan melebihi sisa pesanan (sisa {$remaining})."
                     );
                 }
 
+                /*
+                 * Faktor konversi diwariskan dari PO.
+                 * Tidak menerima faktor konversi dari frontend.
+                 */
                 $conversionFactor = $this->decimal(
                     $poItem['conversion_factor'] ?? null,
                     8,
@@ -473,9 +770,15 @@ class ProcurementService
                     );
                 }
 
+                /*
+                 * Validasi hasil konversi.
+                 *
+                 * quantity_base tetap dihitung otomatis oleh database
+                 * pada saat INSERT goods_receipt_items.
+                 */
                 $quantityBase = $this->bcRound(
                     bcmul(
-                        $item['quantity_received'],
+                        $quantityReceived,
                         $conversionFactor,
                         12
                     ),
@@ -488,47 +791,68 @@ class ProcurementService
                     );
                 }
 
+                /*
+                 * Jangan kirim quantity_base ke INSERT.
+                 * Kolom tersebut adalah GENERATED ALWAYS AS STORED.
+                 */
                 $lines[] = [
                     'purchase_order_item_id' => $poItemId,
                     'product_id'             => (int) $poItem['product_id'],
                     'unit_id'                => (int) $poItem['unit_id'],
                     'conversion_factor'      => $conversionFactor,
-                    'quantity_received'      => $item['quantity_received'],
-                    'quantity_base'          => $quantityBase,
+                    'quantity_received'      => $quantityReceived,
                     'unit_cost'              => $poItem['unit_cost'],
-                    'notes'                  => $item['notes'],
+                    'notes'                  => $item['notes'] ?? null,
                 ];
             }
 
+            if ($lines === []) {
+                throw DomainException::validation(
+                    'Goods Receipt harus memiliki minimal satu item.'
+                );
+            }
+
+            /*
+             * Simpan header GR dalam status draft.
+             * Belum ada perubahan stok pada tahap ini.
+             */
             $receiptId = $this->goodsReceiptModel->insert([
                 'organization_id'          => $tenant['organization_id'],
                 'organization_unit_id'     => $tenant['organization_unit_id'],
-                'receipt_number'           => $data['receipt_number'],
+                'receipt_number'           => $receiptNumber,
                 'purchase_order_id'        => $purchaseOrderId,
                 'received_date'            => $data['received_date'],
-                'supplier_delivery_number' => $data['supplier_delivery_number'],
+                'supplier_delivery_number' => $data['supplier_delivery_number'] ?? null,
                 'status'                   => 'draft',
-                'notes'                    => $data['notes'],
+                'notes'                    => $data['notes'] ?? null,
                 'created_by'               => $userId,
                 'updated_by'               => $userId,
             ]);
 
             if (!$receiptId) {
-                $this->failWrite('Gagal menyimpan Goods Receipt.', 'Nomor Goods Receipt sudah digunakan.');
+                $this->failWrite(
+                    'Gagal menyimpan Goods Receipt.',
+                    'Nomor Goods Receipt sudah digunakan.'
+                );
             }
 
             $rows = array_map(
-                static fn (array $line): array => $line + ['goods_receipt_id' => (int) $receiptId],
+                static fn (array $line): array => $line + [
+                    'goods_receipt_id' => (int) $receiptId,
+                ],
                 $lines
             );
 
             if ($this->goodsReceiptItemModel->insertBatch($rows) === false) {
-                throw new RuntimeException('Gagal menyimpan detail Goods Receipt.');
+                throw new RuntimeException(
+                    'Gagal menyimpan detail Goods Receipt.'
+                );
             }
 
             return (int) $receiptId;
         });
     }
+
 
     /**
      * Soft delete Goods Receipt.
@@ -616,7 +940,24 @@ class ProcurementService
 
     private function validateGoodsReceiptPayload(array $data): array
     {
-        $receiptNumber = $this->requiredString($data, 'receipt_number', 50); // sesuaikan panjang kolom
+        // $receiptNumber = $this->requiredString($data, 'receipt_number', 50); // sesuaikan panjang kolom
+        $numberMode = $data['number_mode'] ?? (
+            isset($data['receipt_number'])
+    && trim((string) $data['receipt_number']) !== ''
+        ? 'manual'
+        : 'auto'
+        );
+
+        if (!in_array($numberMode, ['auto', 'manual'], true)) {
+            throw DomainException::validation(
+                'Mode nomor Goods Receipt tidak valid.'
+            );
+        }
+
+        $receiptNumber = $numberMode === 'manual'
+            ? $this->requiredString($data, 'receipt_number', 50)
+            : null;
+
         $receivedDate = $this->requiredString($data, 'received_date', 10);
 
         if (!$this->isValidDate($receivedDate)) {
@@ -682,6 +1023,7 @@ class ProcurementService
         }
 
         return [
+            'number_mode'              => $numberMode,
             'receipt_number'           => $receiptNumber,
             'received_date'            => $receivedDate,
             'purchase_order_id'        => $purchaseOrderId,
