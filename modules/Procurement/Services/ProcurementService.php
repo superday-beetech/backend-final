@@ -821,6 +821,7 @@ class ProcurementService
                 'organization_unit_id'     => $tenant['organization_unit_id'],
                 'receipt_number'           => $receiptNumber,
                 'purchase_order_id'        => $purchaseOrderId,
+                'supplier_id'              => (int) $order['supplier_id'],
                 'received_date'            => $data['received_date'],
                 'supplier_delivery_number' => $data['supplier_delivery_number'] ?? null,
                 'status'                   => 'draft',
