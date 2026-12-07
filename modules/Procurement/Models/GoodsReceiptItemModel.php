@@ -17,6 +17,9 @@ class GoodsReceiptItemModel extends MasterModel
         'quantity_received',
         'unit_id',
         'conversion_factor',
+        'quantity_base',
+        'batch_number',
+        'expired_at',
         'unit_cost',
         'notes',
     ];
