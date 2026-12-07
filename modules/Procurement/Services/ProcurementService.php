@@ -281,6 +281,93 @@ class ProcurementService
     private const GR_ALLOWED_PO_STATUS = ['approved', 'ordered', 'partial'];
 
     /**
+ * Detail PO untuk form Goods Receipt.
+ * Menyertakan progress penerimaan per item (draft + posted).
+ */
+    public function getPurchaseOrderForReceipt(int $orderId): array
+    {
+        $tenant = $this->currentTenant();
+
+        // JOIN supplier agar nama supplier tersedia untuk form.
+        $order = $this->db->table('purchase_orders po')
+            ->select('po.*, s.name AS supplier_name')
+            ->join(
+                'suppliers s',
+                's.id = po.supplier_id AND s.organization_id = po.organization_id',
+                'left'
+            )
+            ->where('po.id', $orderId)
+            ->where('po.organization_id', $tenant['organization_id'])
+            ->where('po.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('po.deleted_at', null)
+            ->get()
+            ->getRowArray();
+
+        if (!$order) {
+            throw DomainException::notFound('Purchase Order tidak ditemukan.');
+        }
+
+        // Hitung received per item (logika sama dengan createGoodsReceipt).
+        $receivedRows = $this->db->query(
+            "SELECT gri.purchase_order_item_id AS id, SUM(gri.quantity_received) AS received
+         FROM goods_receipt_items gri
+         INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+         WHERE gr.purchase_order_id = ?
+           AND gr.organization_id = ?
+           AND gr.organization_unit_id = ?
+           AND gr.deleted_at IS NULL
+           AND gr.status IN ('draft', 'posted')
+         GROUP BY gri.purchase_order_item_id",
+            [$orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        $received = [];
+        foreach ($receivedRows as $row) {
+            $received[(int) $row['id']] = (string) $row['received'];
+        }
+
+        // JOIN produk agar nama & SKU tersedia untuk form.
+        $items = $this->db->table('purchase_order_items poi')
+            ->select('poi.*, p.name AS product_name, p.sku')
+            ->join('products p', 'p.id = poi.product_id', 'left')
+            ->where('poi.purchase_order_id', $orderId)
+            ->orderBy('poi.id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $mappedItems = [];
+        foreach ($items as $item) {
+            $ordered = bcadd((string) $item['quantity'], '0', self::QTY_SCALE);
+            $already = bcadd($received[(int) $item['id']] ?? '0', '0', self::QTY_SCALE);
+            $remaining = bcsub($ordered, $already, self::QTY_SCALE);
+
+            $mappedItems[] = [
+                'id'                 => (int) $item['id'],
+                'product_id'         => (int) $item['product_id'],
+                'product_name'       => $item['product_name'] ?? null,
+                'sku'                => $item['sku'] ?? null,
+                'unit_id'            => (int) $item['unit_id'],
+                'quantity'           => $ordered,
+                'quantity_received'  => $already,
+                'quantity_remaining' => $remaining,
+                'unit_cost'          => (string) $item['unit_cost'],
+            ];
+        }
+
+        $canReceive = in_array($order['status'] ?? null, self::GR_ALLOWED_PO_STATUS, true)
+            && $mappedItems !== []
+            && array_filter($mappedItems, fn ($i) => bccomp($i['quantity_remaining'], '0', self::QTY_SCALE) > 0) !== [];
+
+        return [
+            'id'            => (int) $order['id'],
+            'order_number'  => $order['order_number'],
+            'supplier_name' => $order['supplier_name'] ?? null,
+            'status'        => $order['status'],
+            'can_receive'   => $canReceive,
+            'items'         => $mappedItems,
+        ];
+    }
+    /**
      * Membuat Goods Receipt berstatus draft.
      *
      * Aturan:
