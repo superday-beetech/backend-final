@@ -6,15 +6,10 @@ namespace Modules\Procurement\Controllers\API\V1;
 
 use App\Core\ApiController;
 use App\Enum\ApiErrorCode;
-use Config\Database;
 use CodeIgniter\HTTP\ResponseInterface;
+use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
-use Modules\Procurement\Models\PurchaseOrderItemModel;
-use Modules\Procurement\Models\PurchaseOrderModel;
-use Modules\Inventory\Services\InventoryService;
 use Modules\Procurement\Services\ProcurementService;
-use RuntimeException;
 use Throwable;
 
 class PurchaseApiController extends ApiController
@@ -22,26 +17,18 @@ class PurchaseApiController extends ApiController
     protected $db;
 
     protected ProcurementService $procurementService;
-    protected InventoryService $inventoryService;
-
-    protected PurchaseOrderModel $purchaseOrderModel;
-    protected PurchaseOrderItemModel $purchaseOrderItemModel;
-
-    protected DatabaseConnect $dbGroup;
 
     public function __construct()
     {
-        $this->dbGroup = config(DatabaseConnect::class);
-
-        $this->db = Database::connect($this->dbGroup->con);
+        $dbGroup = config(DatabaseConnect::class);
+        $this->db = Database::connect($dbGroup->con);
 
         $this->procurementService = new ProcurementService();
-        $this->inventoryService = new InventoryService();
-
-        $this->purchaseOrderModel = new PurchaseOrderModel();
-        $this->purchaseOrderItemModel = new PurchaseOrderItemModel();
-
     }
+
+    /* ------------------------------------------------------------------
+     | Helper
+     * ----------------------------------------------------------------- */
 
     /**
      * Adapter error agar seluruh endpoint memakai kontrak ApiController (RFC 9457).
@@ -55,100 +42,252 @@ class PurchaseApiController extends ApiController
         );
     }
 
-    private function currentTenant(): array
+    /**
+     * Header + item PO, dibatasi tenant. Dipakai bersama oleh detail/create/update/approve
+     * agar bentuk response konsisten.
+     */
+    private function loadOrderDetail(int $id, array $tenant): ?array
     {
-        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
-        if ($userId < 1) {
-            throw new RuntimeException('User tidak terautentikasi.');
+        $order = $this->db->table('purchase_orders po')
+            ->select([
+                'po.*',
+                's.name AS supplier_name',
+                's.phone AS supplier_phone',
+                's.email AS supplier_email',
+                's.address AS supplier_address',
+            ])
+            ->join(
+                'suppliers s',
+                's.id = po.supplier_id AND s.organization_id = po.organization_id',
+                'left'
+            )
+            ->where('po.id', $id)
+            ->where('po.organization_id', $tenant['organization_id'])
+            ->where('po.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('po.deleted_at', null)
+            ->get()
+            ->getRowArray();
+
+        if (!$order) {
+            return null;
         }
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
-        $organizationId = (int) ($context['organization']['id'] ?? 0);
-        $unitId = (int) ($context['unit']['id'] ?? 0);
-        if ($organizationId < 1 || $unitId < 1) {
-            throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
+
+        $items = $this->db->table('purchase_order_items poi')
+            ->select([
+                'poi.*',
+                'p.sku',
+                'p.name AS product_name',
+                'p.barcode',
+                'u.name AS unit_name',
+                'u.abbreviation AS unit_abbreviation',
+                'pu.is_base',
+                'pu.is_purchase_unit',
+                'pu.is_sale_unit',
+            ])
+            ->join(
+                'products p',
+                'p.id = poi.product_id AND p.organization_id = ' . (int) $tenant['organization_id'],
+                'left'
+            )
+            ->join('units u', 'u.id = poi.unit_id', 'left')
+            ->join(
+                'product_units pu',
+                'pu.product_id = poi.product_id AND pu.unit_id = poi.unit_id',
+                'left'
+            )
+            ->where('poi.purchase_order_id', $id)
+            ->orderBy('poi.id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $progress = $this->loadPurchaseOrderItemProgress($id, $tenant);
+
+        $hasRemaining = false;
+
+        foreach ($items as &$item) {
+            $itemId = (int) $item['id'];
+
+            $ordered = bcadd(
+                (string) $item['quantity'],
+                '0',
+                4
+            );
+
+            $received = bcadd(
+                $progress[$itemId]['quantity_received'] ?? '0',
+                '0',
+                4
+            );
+
+            $reserved = bcadd(
+                $progress[$itemId]['quantity_reserved'] ?? '0',
+                '0',
+                4
+            );
+
+            $allocated = bcadd($received, $reserved, 4);
+
+            $remaining = bcsub($ordered, $allocated, 4);
+
+            if (bccomp($remaining, '0', 4) < 0) {
+                $remaining = '0.0000';
+            }
+
+            $item['quantity_received'] = $received;
+            $item['quantity_reserved'] = $reserved;
+            $item['quantity_remaining'] = $remaining;
+
+            if (bccomp($remaining, '0', 4) > 0) {
+                $hasRemaining = true;
+            }
         }
-        return [
-            'organization_id' => $organizationId,
-            'organization_unit_id' => $unitId,
-        ];
+
+        unset($item);
+
+        $allowedStatuses = ['approved', 'ordered', 'partial'];
+
+        $order['can_receive'] =
+            in_array($order['status'], $allowedStatuses, true)
+            && $hasRemaining;
+
+        $order['items'] = $items;
+
+        return $order;
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | PURCHASE ORDER
-    |--------------------------------------------------------------------------
-    */
+    private function loadPurchaseOrderItemProgress(
+        int $purchaseOrderId,
+        array $tenant
+    ): array {
+        $rows = $this->db->query(
+            <<<'SQL'
+        SELECT
+            gri.purchase_order_item_id,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN gr.status = 'posted'
+                        THEN gri.quantity_received
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS quantity_received,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN gr.status = 'draft'
+                        THEN gri.quantity_received
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS quantity_reserved
+
+        FROM goods_receipt_items gri
+
+        INNER JOIN goods_receipts gr
+            ON gr.id = gri.goods_receipt_id
+           AND gr.organization_id = ?
+           AND gr.organization_unit_id = ?
+           AND gr.deleted_at IS NULL
+
+        WHERE gr.purchase_order_id = ?
+
+        GROUP BY gri.purchase_order_item_id
+        SQL,
+            [
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $purchaseOrderId,
+            ]
+        )->getResultArray();
+
+        $progress = [];
+
+        foreach ($rows as $row) {
+            $progress[(int) $row['purchase_order_item_id']] = [
+                'quantity_received' => (string) $row['quantity_received'],
+                'quantity_reserved' => (string) $row['quantity_reserved'],
+            ];
+        }
+
+        return $progress;
+    }
+
+    /* ------------------------------------------------------------------
+     | Endpoint
+     * ----------------------------------------------------------------- */
 
     /**
-     * GET /api/v1/pharmacy/purchase-orders
-     *
-     * Query:
-     * - search
-     * - status
-     * - supplier_id
-     * - page
-     * - per_page
+     * GET /purchase-orders
+     * Query: search, status, supplier_id, page, per_page
      */
     public function index()
     {
         try {
+            $tenant = $this->procurementService->currentTenant();
+
             $page = max(1, (int) $this->request->getGet('page'));
+            $perPage = min(100, max(1, (int) ($this->request->getGet('per_page') ?: 10)));
 
-            $perPage = (int) ($this->request->getGet('per_page') ?: 10);
-            $perPage = min(100, max(1, $perPage));
-
-            $tenant = $this->currentTenant();
             $builder = $this->db->table('purchase_orders po')
+                ->select(['po.*', 's.name AS supplier_name'])
+                ->join('suppliers s', 's.id = po.supplier_id AND s.organization_id = po.organization_id', 'left')
                 ->where('po.organization_id', $tenant['organization_id'])
-                ->where('po.organization_unit_id', $tenant['organization_unit_id']);
+                ->where('po.organization_unit_id', $tenant['organization_unit_id'])
+                ->where('po.deleted_at', null);
 
-            $builder->select([
-                'po.*',
-                's.name AS supplier_name',
-            ]);
-
-            $builder->join(
-                'suppliers s',
-                's.id = po.supplier_id',
-                'left'
-            );
-
-            // Search
-            if ($search = trim((string) $this->request->getGet('search'))) {
+            $search = trim((string) $this->request->getGet('search'));
+            if ($search !== '') {
                 $builder->groupStart()
                     ->like('po.order_number', $search)
                     ->orLike('s.name', $search)
                     ->groupEnd();
             }
 
-            // Filter status
-            if ($status = $this->request->getGet('status')) {
+            $status = trim((string) $this->request->getGet('status'));
+            if ($status !== '') {
+                if (!preg_match('/^[a-z_]{1,30}$/', $status)) {
+                    return $this->respondError('Status tidak valid.', 400);
+                }
                 $builder->where('po.status', $status);
             }
 
-            // Filter supplier
-            if ($supplierId = $this->request->getGet('supplier_id')) {
-                $builder->where('po.supplier_id', (int) $supplierId);
+            $rawSupplierId = $this->request->getGet('supplier_id');
+            if ($rawSupplierId !== null && $rawSupplierId !== '') {
+                $supplierId = $this->validId($rawSupplierId);
+                if ($supplierId === null) {
+                    return $this->respondError('supplier_id tidak valid.', 400);
+                }
+                $builder->where('po.supplier_id', $supplierId);
             }
 
-            // Count total records without changing the original builder
-            $countBuilder = clone $builder;
-            $total = $countBuilder->countAllResults();
-
-            // Calculate pagination
+            $total = (clone $builder)->countAllResults();
             $totalPages = (int) ceil($total / $perPage);
-            $offset = ($page - 1) * $perPage;
 
-            // Fetch current page
             $orders = $builder
                 ->orderBy('po.id', 'DESC')
-                ->limit($perPage, $offset)
+                ->limit($perPage, ($page - 1) * $perPage)
                 ->get()
                 ->getResultArray();
 
+            $orders = array_map(function (array $order) use ($tenant): array {
+                $detail = $this->loadOrderDetail(
+                    (int) $order['id'],
+                    $tenant
+                );
+
+                $order['can_receive'] = (bool) ($detail['can_receive'] ?? false);
+
+                return $order;
+            }, $orders);
+
             return $this->apiOk(
                 [
-                    'items' => $orders,
+                    'items'      => $orders,
                     'pagination' => [
                         'page'        => $page,
                         'per_page'    => $perPage,
@@ -161,284 +300,128 @@ class PurchaseApiController extends ApiController
                 'Data Purchase Order berhasil diambil.'
             );
         } catch (Throwable $e) {
-            log_message(
-                'error',
-                '[ProcurementApiController::purchaseOrders] ' . $e->getMessage()
-            );
-
-            return $this->respondError(
-                'Gagal mengambil data Purchase Order.',
-                500
-            );
+            return $this->handleException($e, 'Gagal mengambil data Purchase Order.');
         }
     }
 
     /**
-     * GET /api/v1/pharmacy/purchase-orders/{id}
+     * GET /purchase-orders/{id}
      */
-
-    public function detail(int $id)
+    public function detail($id = null)
     {
-
-        $id = filter_var($id, FILTER_VALIDATE_INT, [
-                'options' => ['min_range' => 1],
-            ]);
-
-        if ($id === false) {
+        $id = $this->validId($id);
+        if ($id === null) {
             return $this->respondError('ID Purchase Order tidak valid.', 400);
         }
 
         try {
-            $tenant = $this->currentTenant();
-            $order = $this->db->table('purchase_orders po')
-                ->select([
-                    'po.*',
-                    's.name AS supplier_name',
-                    's.phone AS supplier_phone',
-                    's.email AS supplier_email',
-                    's.address AS supplier_address',
-                ])
-                ->join('suppliers s', 's.id = po.supplier_id', 'left')
-                ->where('po.id', $id)
-                ->where('po.organization_id', $tenant['organization_id'])
-                ->where('po.organization_unit_id', $tenant['organization_unit_id'])
-                ->get()
-                ->getRowArray();
+            $order = $this->loadOrderDetail($id, $this->procurementService->currentTenant());
 
-            if (!$order) {
-                return $this->respondError(
-                    'Purchase Order tidak ditemukan.',
-                    404
-                );
+            if ($order === null) {
+                return $this->respondError('Purchase Order tidak ditemukan.', 404);
             }
 
-            $items = $this->db->table('purchase_order_items poi')
-                ->select([
-                    'poi.*',
-                    'p.sku',
-                    'p.name AS product_name',
-                    'p.barcode',
-
-                    // Informasi satuan transaksi.
-                    'u.name AS unit_name',
-                    'u.abbreviation AS unit_abbreviation',
-
-                    // Konfigurasi satuan produk.
-                    'pu.is_base',
-                    'pu.is_purchase_unit',
-                    'pu.is_sale_unit',
-                ])
-                ->join(
-                    'products p',
-                    'p.id = poi.product_id',
-                    'left'
-                )
-                ->join(
-                    'units u',
-                    'u.id = poi.unit_id',
-                    'left'
-                )
-                ->join(
-                    'product_units pu',
-                    'pu.product_id = poi.product_id
-                 AND pu.unit_id = poi.unit_id',
-                    'left'
-                )
-                ->where('poi.purchase_order_id', $id)
-                ->orderBy('poi.id', 'ASC')
-                ->get()
-                ->getResultArray();
-
-            $order['items'] = $items;
-
-            return $this->apiOk(
-                $order,
-                'Detail Purchase Order berhasil diambil.'
-            );
+            return $this->apiOk($order, 'Detail Purchase Order berhasil diambil.');
         } catch (Throwable $e) {
-            log_message(
-                'error',
-                '[ProcurementApiController::purchaseOrderDetail] ' . $e->getMessage()
-            );
-
-            return $this->respondError(
-                'Gagal mengambil detail Purchase Order.',
-                500
-            );
+            return $this->handleException($e, 'Gagal mengambil detail Purchase Order.');
         }
     }
 
     /**
-     * POST /api/v1/pharmacy/purchase-orders
+     * POST /purchase-orders
      */
     public function create()
     {
         try {
             $data = $this->getRequestData();
-
             if ($data === null) {
                 return $this->respondError('Payload JSON tidak valid.', 400);
             }
 
-            $orderId = $this->procurementService->createPurchaseOrder(
-                $data,
-                (int) auth()->id()
-            );
-
-            $tenant = $this->currentTenant();
-            $order = $this->purchaseOrderModel
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->find($orderId);
+            $userId = $this->procurementService->currentUserId();
+            $orderId = $this->procurementService->createPurchaseOrder($data, $userId);
 
             return $this->apiOk(
-                $order,
+                $this->loadOrderDetail($orderId, $this->procurementService->currentTenant()),
                 'Purchase Order berhasil dibuat.',
                 201
             );
-        } catch (RuntimeException $e) {
-            return $this->respondError(
-                $e->getMessage(),
-                422
-            );
         } catch (Throwable $e) {
-            log_message('error', '[ProcurementApiController::createPurchaseOrder] ' . $e->getMessage());
-
-            return $this->respondError(
-                'Terjadi kesalahan saat membuat Purchase Order.',
-                500
-            );
+            return $this->handleException($e, 'Terjadi kesalahan saat membuat Purchase Order.');
         }
     }
 
     /**
-     * PUT /api/v1/pharmacy/procurement-api/updatePurchaseOrder/{id}
+     * PUT /purchase-orders/{id}
      */
     public function update($id = null)
     {
-        $id = filter_var($id, FILTER_VALIDATE_INT, [
-                'options' => ['min_range' => 1],
-            ]);
-
-        if ($id === false) {
+        $id = $this->validId($id);
+        if ($id === null) {
             return $this->respondError('ID Purchase Order tidak valid.', 400);
         }
 
         try {
             $data = $this->getRequestData();
-
             if ($data === null) {
                 return $this->respondError('Payload JSON tidak valid.', 400);
             }
 
-            $this->procurementService->updatePurchaseOrder(
-                $id,
-                $data,
-                (int) auth()->id()
-            );
-
-            $tenant = $this->currentTenant();
-            $order = $this->purchaseOrderModel
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->find($id);
+            $userId = $this->procurementService->currentUserId();
+            $this->procurementService->updatePurchaseOrder($id, $data, $userId);
 
             return $this->apiOk(
-                $order,
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
                 'Purchase Order berhasil diperbarui.'
             );
-        } catch (RuntimeException $e) {
-            return $this->respondError(
-                $e->getMessage(),
-                422
-            );
         } catch (Throwable $e) {
-            log_message(
-                'error',
-                '[ProcurementApiController::updatePurchaseOrder] ' . $e->getMessage()
-            );
-
-            return $this->respondError(
-                'Terjadi kesalahan saat memperbarui Purchase Order.',
-                500
-            );
+            return $this->handleException($e, 'Terjadi kesalahan saat memperbarui Purchase Order.');
         }
     }
 
     /**
-     * POST /api/v1/procurement/purchase-api/approve/{id}
+     * POST /purchase-orders/{id}/approve   (sesuaikan dengan Routes.php)
      * Transisi draft -> approved.
+     *
+     * Pasang filter permission di route (mis. procurement.approve);
+     * controller ini tidak mengecek permission sendiri.
      */
     public function approve($id = null)
     {
-        $id = filter_var($id, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => 1],
-        ]);
-
-        if ($id === false) {
+        $id = $this->validId($id);
+        if ($id === null) {
             return $this->respondError('ID Purchase Order tidak valid.', 400);
         }
 
         try {
-            $this->procurementService->approvePurchaseOrder(
-                $id,
-                (int) auth()->id()
-            );
-
-            $tenant = $this->currentTenant();
-            $order = $this->purchaseOrderModel
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->find($id);
+            $userId = $this->procurementService->currentUserId();
+            $this->procurementService->approvePurchaseOrder($id, $userId);
 
             return $this->apiOk(
-                $order,
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
                 'Purchase Order berhasil disetujui.'
             );
-        } catch (RuntimeException $e) {
-            return $this->respondError($e->getMessage(), 422);
         } catch (Throwable $e) {
-            log_message('error', '[PurchaseApiController::approve] ' . $e->getMessage());
-            return $this->respondError('Terjadi kesalahan saat menyetujui Purchase Order.', 500);
+            return $this->handleException($e, 'Terjadi kesalahan saat menyetujui Purchase Order.');
         }
     }
 
     /**
-     * DELETE /api/v1/pharmacy/procurement-api/deletePurchaseOrder/{id}
+     * DELETE /purchase-orders/{id}
      */
     public function delete($id = null)
     {
-        $id = filter_var($id, FILTER_VALIDATE_INT, [
-                'options' => ['min_range' => 1],
-            ]);
-
-        if ($id === false) {
+        $id = $this->validId($id);
+        if ($id === null) {
             return $this->respondError('ID Purchase Order tidak valid.', 400);
         }
 
         try {
             $this->procurementService->deletePurchaseOrder($id);
 
-            return $this->apiOk(
-                null,
-                'Purchase Order berhasil dihapus.'
-            );
-        } catch (RuntimeException $e) {
-            return $this->respondError(
-                $e->getMessage(),
-                422
-            );
+            return $this->apiOk(null, 'Purchase Order berhasil dihapus.');
         } catch (Throwable $e) {
-            log_message(
-                'error',
-                '[ProcurementApiController::deletePurchaseOrder] ' . $e->getMessage()
-            );
-
-            return $this->respondError(
-                'Terjadi kesalahan saat menghapus Purchase Order.',
-                500
-            );
+            return $this->handleException($e, 'Terjadi kesalahan saat menghapus Purchase Order.');
         }
     }
-
 }
