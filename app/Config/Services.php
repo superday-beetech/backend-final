@@ -20,7 +20,9 @@ use App\Services\Storage\StorageService;
 use App\Services\Storage\StorageValidationService;
 use Modules\Core\Services\OrganizationContextService;
 use Config\AuthPolicy;
+use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Contracts\OrganizationContextInterface;
+use Modules\Core\Services\DocumentNumberService;
 use Modules\Core\Services\OrganizationContextResolver;
 use Modules\Core\Services\OrganizationSettingsService;
 
@@ -61,6 +63,21 @@ class Services extends BaseService
         );
     }
 
+    public static function DocumentNumberService(
+        bool $getShared = true
+    ): DocumentNumberService {
+        if ($getShared) {
+            return static::getSharedInstance('DocumentNumberService');
+        }
+
+        $databaseConfig = config(DatabaseConnect::class);
+
+        return new DocumentNumberService(
+            Database::connect($databaseConfig->con)
+        );
+    }
+
+
 
     public static function routeRegistryAccess(
         bool $getShared = true
@@ -84,6 +101,7 @@ class Services extends BaseService
 
         return new OrganizationSettingsService();
     }
+
     public static function accessControl(
         bool $getShared = true
     ): AccessControlService {
