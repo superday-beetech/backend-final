@@ -365,4 +365,22 @@ class GoodsReceiptApiController extends ApiController
             return $this->handleException($e, 'Terjadi kesalahan saat menghapus Goods Receipt.');
         }
     }
+
+    public function numberPreview()
+    {
+        try {
+            return $this->apiOk(
+                [
+                    'receipt_number' => $this->procurementService
+                        ->previewGoodsReceiptNumber(),
+                ],
+                'Preview nomor Goods Receipt berhasil dibuat.'
+            );
+        } catch (\Throwable $e) {
+            return $this->handleException(
+                $e,
+                'Gagal membuat preview nomor Goods Receipt.'
+            );
+        }
+    }
 }
