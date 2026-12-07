@@ -72,7 +72,8 @@ final class DocumentNumberService
         }
 
         // Satu sumber waktu untuk date_key dan timestamp.
-        $now = new \DateTimeImmutable('now');
+        // $now = new \DateTimeImmutable('now');
+        $now = ($this->clock)();
 
         $dateKey = $now->format('Ymd');
         $timestamp = $now->format('Y-m-d H:i:s');
@@ -105,6 +106,88 @@ final class DocumentNumberService
             $nextNumber
         );
     }
+
+
+    /**
+     * Preview nomor berikutnya tanpa membuat atau menaikkan counter.
+     */
+    public function preview(
+        string $documentType,
+        string $locationCode,
+        ?int $organizationId = null,
+        ?int $organizationUnitId = null
+    ): string {
+        $documentType = strtolower(trim($documentType));
+        $locationCode = strtoupper(trim($locationCode));
+
+        $this->validateDocumentType($documentType);
+        $this->validateLocationCode($locationCode);
+
+        if ($organizationId === null && $organizationUnitId === null) {
+            $scope = [
+                'organization_id' => 0,
+                'organization_unit_id' => 0,
+                'location_code' => $locationCode,
+            ];
+        } else {
+            if (($organizationId ?? 0) < 1 || ($organizationUnitId ?? 0) < 1) {
+                throw new InvalidArgumentException(
+                    'Organisasi dan unit harus diisi bersamaan dan valid.'
+                );
+            }
+
+            $scope = [
+                'organization_id' => $organizationId,
+                'organization_unit_id' => $organizationUnitId,
+                'location_code' => '',
+            ];
+        }
+
+        $now = ($this->clock)();
+        $dateKey = $now->format('Ymd');
+
+        $prefix = $this->getActivePrefix($documentType);
+
+        $query = $this->db->query(
+            'SELECT next_number
+         FROM document_number_counters
+         WHERE document_type = ?
+           AND date_key = ?
+           AND organization_id = ?
+           AND organization_unit_id = ?
+           AND location_code = ?
+         LIMIT 1',
+            [
+                $documentType,
+                $dateKey,
+                $scope['organization_id'],
+                $scope['organization_unit_id'],
+                $scope['location_code'],
+            ]
+        );
+
+        if ($query === false) {
+            $this->throwDatabaseError('Membaca preview nomor dokumen');
+        }
+
+        $row = $query->getRowArray();
+        $nextNumber = (int) ($row['next_number'] ?? 1);
+
+        if ($nextNumber < 1 || $nextNumber > self::MAX_SEQUENCE) {
+            throw new RuntimeException(
+                'Batas nomor dokumen harian telah tercapai.'
+            );
+        }
+
+        return sprintf(
+            '%s-%s-%s-%06d',
+            $prefix,
+            $locationCode,
+            $dateKey,
+            $nextNumber
+        );
+    }
+
 
     /**
      * Ensure allocation runs inside a transaction.
