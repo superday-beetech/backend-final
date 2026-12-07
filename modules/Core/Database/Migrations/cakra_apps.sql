@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 07, 2026 at 07:28 AM
+-- Generation Time: Dec 07, 2026 at 07:49 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -406,6 +406,7 @@ INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `cr
 ('good_receipt', 'GR', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
 ('inventory', 'INV', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
 ('procurement', 'PRC', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('purchase_invoice', 'PI', 1, '2026-12-07 14:42:08', '2026-12-07 14:42:08'),
 ('sales', 'POS', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10');
 
 -- --------------------------------------------------------
@@ -462,7 +463,8 @@ CREATE TABLE `expenses` (
 CREATE TABLE `goods_receipts` (
   `id` bigint UNSIGNED NOT NULL,
   `receipt_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `purchase_order_id` bigint UNSIGNED NOT NULL,
+  `purchase_order_id` bigint UNSIGNED DEFAULT NULL,
+  `supplier_id` bigint UNSIGNED NOT NULL,
   `received_date` date NOT NULL,
   `supplier_delivery_number` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
@@ -481,15 +483,15 @@ CREATE TABLE `goods_receipts` (
 -- Dumping data for table `goods_receipts`
 --
 
-INSERT INTO `goods_receipts` (`id`, `receipt_number`, `purchase_order_id`, `received_date`, `supplier_delivery_number`, `status`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `deleted_at`, `deleted_by`) VALUES
-(1, 'GR-2026-001', 2, '2026-11-06', 'SJ-2026-001', 'posted', NULL, 1, 1, '2026-11-06 20:02:55', '2026-11-06 20:24:37', 2, 3, NULL, NULL),
-(3, 'GR-2026-002', 3, '2026-11-09', 'sp-002', 'posted', '95 heula', 1, 1, '2026-11-09 22:10:12', '2026-11-09 22:10:36', 2, 3, NULL, NULL),
-(5, 'GR-2026-004', 3, '2026-11-19', '-', 'draft', NULL, 1, 1, '2026-11-19 10:38:51', '2026-11-19 10:38:51', 2, 3, NULL, NULL),
-(6, 'GR-2026-005', 4, '2026-11-19', NULL, 'draft', NULL, 1, 1, '2026-11-19 10:39:26', '2026-11-19 10:39:26', 2, 3, NULL, NULL),
-(7, 'GR-DUMP-20-PRODUCTS', 5, '2026-11-20', 'SJ-DUMP-001', 'posted', 'Dump stok awal', 1, 1, '2026-11-20 23:51:15', '2026-11-20 23:51:15', 2, 3, NULL, NULL),
-(8, 'GR-CAB-MAJ-20261207-000001', 7, '2026-12-07', NULL, 'draft', 'baru 4', 1, 1, '2026-12-07 12:44:12', '2026-12-07 12:44:12', 2, 3, NULL, NULL),
-(9, 'GR-CAB-MAJ-20261207-000002', 7, '2026-12-07', '-', 'draft', 'd', 1, 1, '2026-12-07 12:46:32', '2026-12-07 12:46:32', 2, 3, NULL, NULL),
-(10, 'GR-CAB-MAJ-20261207-000003', 7, '2026-12-07', '-', 'posted', '3', 1, 1, '2026-12-07 12:51:13', '2026-12-07 12:55:49', 2, 3, NULL, NULL);
+INSERT INTO `goods_receipts` (`id`, `receipt_number`, `purchase_order_id`, `supplier_id`, `received_date`, `supplier_delivery_number`, `status`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `deleted_at`, `deleted_by`) VALUES
+(1, 'GR-2026-001', 2, 1, '2026-11-06', 'SJ-2026-001', 'posted', NULL, 1, 1, '2026-11-06 20:02:55', '2026-11-06 20:24:37', 2, 3, NULL, NULL),
+(3, 'GR-2026-002', 3, 1, '2026-11-09', 'sp-002', 'posted', '95 heula', 1, 1, '2026-11-09 22:10:12', '2026-11-09 22:10:36', 2, 3, NULL, NULL),
+(5, 'GR-2026-004', 3, 1, '2026-11-19', '-', 'draft', NULL, 1, 1, '2026-11-19 10:38:51', '2026-11-19 10:38:51', 2, 3, NULL, NULL),
+(6, 'GR-2026-005', 4, 1, '2026-11-19', NULL, 'draft', NULL, 1, 1, '2026-11-19 10:39:26', '2026-11-19 10:39:26', 2, 3, NULL, NULL),
+(7, 'GR-DUMP-20-PRODUCTS', 5, 1, '2026-11-20', 'SJ-DUMP-001', 'posted', 'Dump stok awal', 1, 1, '2026-11-20 23:51:15', '2026-11-20 23:51:15', 2, 3, NULL, NULL),
+(8, 'GR-CAB-MAJ-20261207-000001', 7, 2, '2026-12-07', NULL, 'draft', 'baru 4', 1, 1, '2026-12-07 12:44:12', '2026-12-07 12:44:12', 2, 3, NULL, NULL),
+(9, 'GR-CAB-MAJ-20261207-000002', 7, 2, '2026-12-07', '-', 'draft', 'd', 1, 1, '2026-12-07 12:46:32', '2026-12-07 12:46:32', 2, 3, NULL, NULL),
+(10, 'GR-CAB-MAJ-20261207-000003', 7, 2, '2026-12-07', '-', 'posted', '3', 1, 1, '2026-12-07 12:51:13', '2026-12-07 12:55:49', 2, 3, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -1091,6 +1093,87 @@ INSERT INTO `product_units` (`id`, `product_id`, `unit_id`, `conversion_factor`,
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `purchase_invoices`
+--
+
+CREATE TABLE `purchase_invoices` (
+  `id` bigint UNSIGNED NOT NULL,
+  `invoice_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `supplier_invoice_number` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `supplier_id` bigint UNSIGNED NOT NULL,
+  `source_type` enum('purchase_order','direct') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'purchase_order',
+  `purchase_order_id` bigint UNSIGNED DEFAULT NULL,
+  `invoice_date` date NOT NULL,
+  `due_date` date DEFAULT NULL,
+  `subtotal` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `discount_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `tax_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `other_charges` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `receipt_verification_status` enum('pending','verified','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `verified_by` bigint UNSIGNED DEFAULT NULL,
+  `verified_at` datetime DEFAULT NULL,
+  `status` enum('draft','verified','posted','void') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `void_reason` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_at` datetime DEFAULT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL,
+  `deleted_at` datetime DEFAULT NULL,
+  `deleted_by` bigint UNSIGNED DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `purchase_invoice_items`
+--
+
+CREATE TABLE `purchase_invoice_items` (
+  `id` bigint UNSIGNED NOT NULL,
+  `purchase_invoice_id` bigint UNSIGNED NOT NULL,
+  `purchase_order_item_id` bigint UNSIGNED DEFAULT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `unit_id` bigint UNSIGNED NOT NULL,
+  `quantity` decimal(16,3) NOT NULL,
+  `conversion_factor` decimal(18,6) NOT NULL DEFAULT '1.000000',
+  `quantity_base` decimal(18,3) GENERATED ALWAYS AS (round((`quantity` * `conversion_factor`),3)) STORED,
+  `unit_price` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `discount_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `tax_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `subtotal` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `purchase_invoice_receipt_allocations`
+--
+
+CREATE TABLE `purchase_invoice_receipt_allocations` (
+  `id` bigint UNSIGNED NOT NULL,
+  `purchase_invoice_item_id` bigint UNSIGNED NOT NULL,
+  `goods_receipt_item_id` bigint UNSIGNED NOT NULL,
+  `quantity_base_allocated` decimal(18,3) NOT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `purchase_orders`
 --
 
@@ -1621,6 +1704,26 @@ CREATE TABLE `supplier_payments` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `supplier_payment_allocations`
+--
+
+CREATE TABLE `supplier_payment_allocations` (
+  `id` bigint UNSIGNED NOT NULL,
+  `supplier_payment_id` bigint UNSIGNED NOT NULL,
+  `purchase_invoice_id` bigint UNSIGNED NOT NULL,
+  `allocated_amount` decimal(18,2) NOT NULL,
+  `allocation_date` date NOT NULL,
+  `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `units`
 --
 
@@ -1800,7 +1903,8 @@ ALTER TABLE `goods_receipts`
   ADD KEY `received_date` (`received_date`),
   ADD KEY `status` (`status`),
   ADD KEY `idx_goods_receipts_tenant_unit` (`organization_id`,`organization_unit_id`),
-  ADD KEY `idx_gr_deleted_at` (`deleted_at`);
+  ADD KEY `idx_gr_deleted_at` (`deleted_at`),
+  ADD KEY `idx_gr_supplier_tenant` (`supplier_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `goods_receipt_items`
@@ -1951,6 +2055,36 @@ ALTER TABLE `product_units`
   ADD UNIQUE KEY `uq_product_units_barcode` (`barcode`),
   ADD KEY `idx_product_units_unit` (`unit_id`),
   ADD KEY `idx_product_units_product_active` (`product_id`,`is_active`);
+
+--
+-- Indexes for table `purchase_invoices`
+--
+ALTER TABLE `purchase_invoices`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_pi_number_tenant` (`organization_id`,`organization_unit_id`,`invoice_number`),
+  ADD UNIQUE KEY `uq_pi_supplier_invoice` (`organization_id`,`supplier_id`,`supplier_invoice_number`),
+  ADD KEY `idx_pi_supplier_date` (`supplier_id`,`invoice_date`),
+  ADD KEY `idx_pi_purchase_order` (`purchase_order_id`),
+  ADD KEY `idx_pi_status` (`organization_id`,`organization_unit_id`,`status`),
+  ADD KEY `idx_pi_due_date` (`organization_id`,`organization_unit_id`,`due_date`);
+
+--
+-- Indexes for table `purchase_invoice_items`
+--
+ALTER TABLE `purchase_invoice_items`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_pii_invoice` (`purchase_invoice_id`),
+  ADD KEY `idx_pii_product_unit` (`product_id`,`unit_id`),
+  ADD KEY `idx_pii_po_item` (`purchase_order_item_id`);
+
+--
+-- Indexes for table `purchase_invoice_receipt_allocations`
+--
+ALTER TABLE `purchase_invoice_receipt_allocations`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_pira_invoice_gr` (`purchase_invoice_item_id`,`goods_receipt_item_id`),
+  ADD KEY `idx_pira_gr_item` (`goods_receipt_item_id`),
+  ADD KEY `idx_pira_tenant` (`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `purchase_orders`
@@ -2149,6 +2283,15 @@ ALTER TABLE `supplier_payments`
   ADD KEY `idx_supplier_payments_tenant_unit` (`organization_id`,`organization_unit_id`);
 
 --
+-- Indexes for table `supplier_payment_allocations`
+--
+ALTER TABLE `supplier_payment_allocations`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_spa_payment_invoice` (`supplier_payment_id`,`purchase_invoice_id`),
+  ADD KEY `idx_spa_invoice` (`purchase_invoice_id`),
+  ADD KEY `idx_spa_tenant` (`organization_id`,`organization_unit_id`);
+
+--
 -- Indexes for table `units`
 --
 ALTER TABLE `units`
@@ -2335,6 +2478,24 @@ ALTER TABLE `product_units`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `purchase_invoices`
+--
+ALTER TABLE `purchase_invoices`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `purchase_invoice_items`
+--
+ALTER TABLE `purchase_invoice_items`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `purchase_invoice_receipt_allocations`
+--
+ALTER TABLE `purchase_invoice_receipt_allocations`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `purchase_orders`
 --
 ALTER TABLE `purchase_orders`
@@ -2443,6 +2604,12 @@ ALTER TABLE `supplier_payments`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `supplier_payment_allocations`
+--
+ALTER TABLE `supplier_payment_allocations`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `units`
 --
 ALTER TABLE `units`
@@ -2504,6 +2671,7 @@ ALTER TABLE `drug_interactions`
 -- Constraints for table `goods_receipts`
 --
 ALTER TABLE `goods_receipts`
+  ADD CONSTRAINT `fk_gr_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `goods_receipts_purchase_order_id_foreign` FOREIGN KEY (`purchase_order_id`) REFERENCES `purchase_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
@@ -2583,6 +2751,28 @@ ALTER TABLE `product_recall_products`
 ALTER TABLE `product_units`
   ADD CONSTRAINT `fk_product_units_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_product_units_unit` FOREIGN KEY (`unit_id`) REFERENCES `units` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `purchase_invoices`
+--
+ALTER TABLE `purchase_invoices`
+  ADD CONSTRAINT `fk_pi_purchase_order` FOREIGN KEY (`purchase_order_id`) REFERENCES `purchase_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_pi_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `purchase_invoice_items`
+--
+ALTER TABLE `purchase_invoice_items`
+  ADD CONSTRAINT `fk_pii_invoice` FOREIGN KEY (`purchase_invoice_id`) REFERENCES `purchase_invoices` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_pii_po_item` FOREIGN KEY (`purchase_order_item_id`) REFERENCES `purchase_order_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_pii_product_unit` FOREIGN KEY (`product_id`,`unit_id`) REFERENCES `product_units` (`product_id`, `unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `purchase_invoice_receipt_allocations`
+--
+ALTER TABLE `purchase_invoice_receipt_allocations`
+  ADD CONSTRAINT `fk_pira_gr_item` FOREIGN KEY (`goods_receipt_item_id`) REFERENCES `goods_receipt_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_pira_invoice_item` FOREIGN KEY (`purchase_invoice_item_id`) REFERENCES `purchase_invoice_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `purchase_orders`
@@ -2696,6 +2886,13 @@ ALTER TABLE `stock_opname_items`
 ALTER TABLE `supplier_payments`
   ADD CONSTRAINT `supplier_payments_purchase_order_id_foreign` FOREIGN KEY (`purchase_order_id`) REFERENCES `purchase_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `supplier_payments_supplier_id_foreign` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `supplier_payment_allocations`
+--
+ALTER TABLE `supplier_payment_allocations`
+  ADD CONSTRAINT `fk_spa_purchase_invoice` FOREIGN KEY (`purchase_invoice_id`) REFERENCES `purchase_invoices` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_spa_supplier_payment` FOREIGN KEY (`supplier_payment_id`) REFERENCES `supplier_payments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
