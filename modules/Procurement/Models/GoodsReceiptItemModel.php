@@ -10,18 +10,6 @@ class GoodsReceiptItemModel extends MasterModel
 {
     protected $table = 'goods_receipt_items';
 
-  <?php
-
-declare(strict_types=1);
-
-namespace Modules\Procurement\Models;
-
-use Modules\Master\Models\MasterModel;
-
-class GoodsReceiptItemModel extends MasterModel
-{
-    protected $table = 'goods_receipt_items';
-
     protected $allowedFields = [
     'goods_receipt_id',
     'purchase_order_item_id',
@@ -34,10 +22,6 @@ class GoodsReceiptItemModel extends MasterModel
     'unit_cost',
     'notes',
 ];
-
-    protected $useTimestamps = true;
-}
-
 
     protected $useTimestamps = true;
 }

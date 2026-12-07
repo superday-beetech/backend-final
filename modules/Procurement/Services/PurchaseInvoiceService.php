@@ -1,0 +1,840 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Procurement\Services;
+
+use Config\Database;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Exceptions\DomainException;
+use Modules\Core\Services\OrganizationContextService;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Supplier invoice and accounts-payable application service.
+ * All writes are tenant-scoped and transactional. Quantities and money use BCMath.
+ */
+final class PurchaseInvoiceService
+{
+    private const QTY_SCALE = 3;
+    private const MONEY_SCALE = 2;
+    private const MAX_ITEMS = 200;
+
+    private $db;
+    private ?array $tenant = null;
+
+    public function __construct()
+    {
+        $group = config(DatabaseConnect::class);
+        $this->db = Database::connect($group->con);
+    }
+
+    public function currentUserId(): int
+    {
+        $id = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($id < 1) {
+            throw DomainException::unauthorized('User tidak terautentikasi.');
+        }
+        return $id;
+    }
+
+    /** @return array{organization_id:int,organization_unit_id:int} */
+    public function currentTenant(): array
+    {
+        if ($this->tenant !== null) {
+            return $this->tenant;
+        }
+        $context = (new OrganizationContextService())->getCurrentContext($this->currentUserId());
+        $org = (int) ($context['organization']['id'] ?? 0);
+        $unit = (int) ($context['unit']['id'] ?? 0);
+        if ($org < 1 || $unit < 1) {
+            throw DomainException::forbidden('Konteks organisasi dan unit aktif wajib dipilih.');
+        }
+        return $this->tenant = ['organization_id' => $org, 'organization_unit_id' => $unit];
+    }
+
+    public function index(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
+        $builder = $this->db->table('purchase_invoices pi')
+            ->select("pi.*, s.name AS supplier_name,
+                (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id) AS allocated_payment_amount,
+                (pi.total_amount - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id)) AS outstanding_amount")
+            ->join('suppliers s', 's.id = pi.supplier_id AND s.organization_id = pi.organization_id', 'inner', false)
+            ->where('pi.organization_id', $tenant['organization_id'])
+            ->where('pi.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('pi.deleted_at', null);
+        if (!empty($filters['status'])) {
+            $builder->where('pi.status', (string) $filters['status']);
+        }
+        if (!empty($filters['supplier_id'])) {
+            $builder->where('pi.supplier_id', (int) $filters['supplier_id']);
+        }
+        if (!empty($filters['search'])) {
+            $search = trim((string) $filters['search']);
+            $builder->groupStart()->like('pi.invoice_number', $search)
+                ->orLike('pi.supplier_invoice_number', $search)
+                ->orLike('s.name', $search)->groupEnd();
+        }
+        $total = (clone $builder)->countAllResults();
+        $items = $builder->orderBy('pi.invoice_date', 'DESC')->orderBy('pi.id', 'DESC')
+            ->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        return ['items' => $items, 'pagination' => [
+            'page' => $page, 'per_page' => $perPage, 'total' => $total,
+            'total_pages' => (int) ceil($total / $perPage),
+        ]];
+    }
+
+    /**
+     * Posted receipt lines that still have an unbilled quantity.
+     * Draft and verified invoices reserve quantity; void invoices release it.
+     * This endpoint is the source for the invoice-entry screen.
+     */
+    public function availableReceipts(?int $supplierId = null): array
+    {
+        $tenant = $this->currentTenant();
+        $headers = $this->db->table('goods_receipts gr')
+            ->select('gr.id, gr.receipt_number, gr.received_date, gr.supplier_id, gr.purchase_order_id, po.order_number, s.name AS supplier_name')
+            ->join('purchase_orders po', 'po.id = gr.purchase_order_id', 'left')
+            ->join('suppliers s', 's.id = gr.supplier_id', 'inner')
+            ->where('gr.organization_id', $tenant['organization_id'])
+            ->where('gr.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('gr.status', 'posted')
+            ->where('gr.purchase_order_id IS NOT NULL', null, false);
+
+        if ($supplierId !== null && $supplierId > 0) {
+            $headers->where('gr.supplier_id', $supplierId);
+        }
+
+        $receipts = $headers->orderBy('gr.received_date', 'DESC')->orderBy('gr.id', 'DESC')
+            ->limit(200)->get()->getResultArray();
+
+        foreach ($receipts as &$receipt) {
+            $receipt['items'] = $this->db->query(
+                "SELECT gri.id AS goods_receipt_item_id, gri.purchase_order_item_id,
+                        gri.product_id, gri.unit_id, gri.quantity_received,
+                        gri.conversion_factor, gri.quantity_base, gri.unit_cost,
+                        p.sku, p.name AS product_name, u.name AS unit_name,
+                        COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0) AS billed_quantity_base,
+                        GREATEST(gri.quantity_base - COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0), 0) AS remaining_quantity_base
+                 FROM goods_receipt_items gri
+                 INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                 LEFT JOIN products p ON p.id = gri.product_id
+                 LEFT JOIN units u ON u.id = gri.unit_id
+                 LEFT JOIN purchase_invoice_receipt_allocations pira ON pira.goods_receipt_item_id = gri.id
+                    AND pira.organization_id = ? AND pira.organization_unit_id = ?
+                 LEFT JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                 LEFT JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                    AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                 WHERE gri.goods_receipt_id = ?
+                   AND gr.organization_id = ? AND gr.organization_unit_id = ?
+                   AND gr.status = 'posted'
+                 GROUP BY gri.id, gri.purchase_order_item_id, gri.product_id, gri.unit_id,
+                          gri.quantity_received, gri.conversion_factor, gri.quantity_base,
+                          gri.unit_cost, p.sku, p.name, u.name
+                 HAVING remaining_quantity_base > 0
+                 ORDER BY gri.id",
+                [
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    (int) $receipt['id'], $tenant['organization_id'], $tenant['organization_unit_id'],
+                ]
+            )->getResultArray();
+        }
+        unset($receipt);
+
+        return array_values(array_filter($receipts, static fn ($row) => !empty($row['items'])));
+    }
+
+    public function show(int $invoiceId): array
+    {
+        $tenant = $this->currentTenant();
+        $invoice = $this->db->table('purchase_invoices pi')
+            ->select('pi.*, s.name AS supplier_name, po.order_number')
+            ->join('suppliers s', 's.id = pi.supplier_id AND s.organization_id = pi.organization_id', 'inner', false)
+            ->join('purchase_orders po', 'po.id = pi.purchase_order_id', 'left')
+            ->where('pi.id', $invoiceId)
+            ->where('pi.organization_id', $tenant['organization_id'])
+            ->where('pi.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('pi.deleted_at', null)->get()->getRowArray();
+        if (!$invoice) {
+            throw DomainException::notFound('Invoice pembelian tidak ditemukan.');
+        }
+        $invoice['items'] = $this->db->table('purchase_invoice_items pii')
+            ->select('pii.*, p.sku, p.name AS product_name, u.name AS unit_name')
+            ->join('products p', 'p.id = pii.product_id', 'left')
+            ->join('units u', 'u.id = pii.unit_id', 'left')
+            ->where('pii.purchase_invoice_id', $invoiceId)->orderBy('pii.id')->get()->getResultArray();
+        foreach ($invoice['items'] as &$line) {
+            $line['receipt_allocations'] = $this->db->table('purchase_invoice_receipt_allocations pira')
+                ->select('pira.*, gri.goods_receipt_id, gr.receipt_number, gr.status AS receipt_status')
+                ->join('goods_receipt_items gri', 'gri.id = pira.goods_receipt_item_id')
+                ->join('goods_receipts gr', 'gr.id = gri.goods_receipt_id')
+                ->where('pira.purchase_invoice_item_id', (int) $line['id'])
+                ->orderBy('pira.id')->get()->getResultArray();
+        }
+        unset($line);
+        $paid = $this->db->table('supplier_payment_allocations')
+            ->selectSum('allocated_amount', 'paid_amount')->where('purchase_invoice_id', $invoiceId)
+            ->get()->getRowArray();
+        $invoice['allocated_payment_amount'] = (string) ($paid['paid_amount'] ?? '0.00');
+        $invoice['outstanding_amount'] = bcsub((string) $invoice['total_amount'], $invoice['allocated_payment_amount'], 2);
+        return $invoice;
+    }
+
+    /** Create a draft invoice with explicit allocations to posted GR item rows. */
+    public function create(array $data, int $userId): int
+    {
+        $tenant = $this->currentTenant();
+        $supplierId = (int) ($data['supplier_id'] ?? 0);
+        $source = (string) ($data['source_type'] ?? 'purchase_order');
+        $poId = !empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
+        $items = $data['items'] ?? null;
+        if ($supplierId < 1 || !in_array($source, ['purchase_order', 'direct'], true)
+            || !is_array($items) || $items === [] || count($items) > self::MAX_ITEMS) {
+            throw DomainException::validation('Supplier, sumber pembelian, dan minimal satu item invoice wajib diisi.');
+        }
+        if (($source === 'purchase_order') !== ($poId !== null)) {
+            throw DomainException::validation('purchase_order_id wajib untuk invoice PO dan harus kosong untuk pembelian langsung.');
+        }
+        $invoiceDate = $this->date((string) ($data['invoice_date'] ?? ''));
+        $dueDate = !empty($data['due_date']) ? $this->date((string) $data['due_date']) : null;
+
+        return $this->transaction(function () use ($data, $tenant, $supplierId, $source, $poId, $items, $invoiceDate, $dueDate, $userId): int {
+            $supplier = $this->db->query(
+                'SELECT id, name, organization_id, is_active FROM suppliers WHERE id = ? FOR UPDATE',
+                [$supplierId]
+            )->getRowArray();
+            if (!$supplier || (int) $supplier['organization_id'] !== $tenant['organization_id']) {
+                throw DomainException::notFound('Supplier tidak ditemukan pada organisasi aktif.');
+            }
+            if ((int) $supplier['is_active'] !== 1) {
+                throw DomainException::conflict('Supplier sedang tidak aktif.');
+            }
+
+            $po = null;
+            $poItems = [];
+            if ($poId !== null) {
+                $po = $this->db->query(
+                    'SELECT * FROM purchase_orders WHERE id = ? AND organization_id = ? AND organization_unit_id = ? AND deleted_at IS NULL FOR UPDATE',
+                    [$poId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if (!$po || (int) $po['supplier_id'] !== $supplierId) {
+                    throw DomainException::conflict('Purchase Order tidak ditemukan pada unit aktif atau supplier tidak sesuai.');
+                }
+                if (!in_array($po['status'], ['approved', 'ordered', 'partial', 'received', 'completed'], true)) {
+                    throw DomainException::conflict('Invoice tidak dapat dibuat dari PO yang belum disetujui.');
+                }
+                $poRows = $this->db->query(
+                    'SELECT * FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id FOR UPDATE',
+                    [$poId]
+                )->getResultArray();
+                foreach ($poRows as $row) {
+                    $poItems[(int) $row['id']] = $row;
+                }
+            }
+
+            $prepared = [];
+            $allGrItemIds = [];
+            $subtotal = '0.00';
+            foreach ($items as $i => $line) {
+                if (!is_array($line)) {
+                    throw DomainException::validation('Format item invoice tidak valid.');
+                }
+                $productId = (int) ($line['product_id'] ?? 0);
+                $unitId = (int) ($line['unit_id'] ?? 0);
+                $qty = $this->positiveDecimal($line['quantity'] ?? null, "Kuantitas item " . ($i + 1), 3);
+                $factor = $this->positiveDecimal($line['conversion_factor'] ?? '1', "Konversi item " . ($i + 1), 6);
+                $unitPrice = $this->nonNegativeMoney($line['unit_price'] ?? null, 'Harga satuan');
+                $discount = $this->nonNegativeMoney($line['discount_amount'] ?? '0', 'Diskon item');
+                $tax = $this->nonNegativeMoney($line['tax_amount'] ?? '0', 'Pajak item');
+                if ($productId < 1 || $unitId < 1) {
+                    throw DomainException::validation('Produk dan satuan item wajib diisi.');
+                }
+                $baseQty = bcmul($qty, $factor, 9);
+                $baseQty = bcadd($baseQty, '0', 3);
+                $lineGross = bcmul($qty, $unitPrice, 6);
+                $lineSubtotal = bcsub($lineGross, $discount, 2);
+                if (bccomp($lineSubtotal, '0', 2) < 0) {
+                    throw DomainException::validation('Diskon item melebihi nilai bruto.');
+                }
+                $lineTotal = bcadd($lineSubtotal, $tax, 2);
+                $subtotal = bcadd($subtotal, $lineSubtotal, 2);
+
+                $poItemId = !empty($line['purchase_order_item_id']) ? (int) $line['purchase_order_item_id'] : null;
+                if ($poId !== null) {
+                    $poItem = $poItemId ? ($poItems[$poItemId] ?? null) : null;
+                    if (!$poItem || (int) $poItem['product_id'] !== $productId || (int) $poItem['unit_id'] !== $unitId) {
+                        throw DomainException::validation('Setiap item invoice PO harus mengacu pada item PO dengan produk dan satuan yang sama.');
+                    }
+                } elseif ($poItemId !== null) {
+                    throw DomainException::validation('Invoice langsung tidak boleh mengacu pada item PO.');
+                }
+
+                $allocations = $line['receipt_allocations'] ?? [];
+                if (!is_array($allocations) || $allocations === []) {
+                    throw DomainException::validation('Setiap item invoice wajib dialokasikan ke Goods Receipt yang sudah diposting.');
+                }
+                $allocated = '0.000';
+                $seenGrItems = [];
+                foreach ($allocations as $allocation) {
+                    $grItemId = (int) ($allocation['goods_receipt_item_id'] ?? 0);
+                    $allocQty = $this->positiveDecimal($allocation['quantity_base_allocated'] ?? null, 'Kuantitas alokasi GR', 3);
+                    if ($grItemId < 1) {
+                        throw DomainException::validation('goods_receipt_item_id tidak valid.');
+                    }
+                    if (isset($seenGrItems[$grItemId])) {
+                        throw DomainException::validation('Baris Goods Receipt tidak boleh diulang pada satu item invoice.');
+                    }
+                    $seenGrItems[$grItemId] = true;
+                    $allGrItemIds[$grItemId] = $grItemId;
+                    $allocated = bcadd($allocated, $allocQty, 3);
+                }
+                if (bccomp($allocated, $baseQty, 3) !== 0) {
+                    throw DomainException::validation('Total alokasi Goods Receipt harus sama dengan kuantitas dasar item invoice.');
+                }
+                $prepared[] = [
+                    'product_id' => $productId, 'unit_id' => $unitId,
+                    'purchase_order_item_id' => $poItemId,
+                    'quantity' => $qty, 'conversion_factor' => $factor,
+                    'unit_price' => $unitPrice, 'discount_amount' => $discount,
+                    'tax_amount' => $tax, 'subtotal' => $lineSubtotal,
+                    'total_amount' => $lineTotal, 'notes' => $line['notes'] ?? null,
+                    'allocations' => $allocations,
+                ];
+            }
+
+            // Global lock order: identify GR headers without locks, lock GR headers,
+            // then lock their item rows in ascending ID order.
+            $grItemRefs = [];
+            if ($allGrItemIds !== []) {
+                $ids = array_values($allGrItemIds);
+                $marks = implode(',', array_fill(0, count($ids), '?'));
+                $grItemRefs = $this->db->query(
+                    "SELECT id, goods_receipt_id FROM goods_receipt_items WHERE id IN ({$marks}) ORDER BY goods_receipt_id, id",
+                    $ids
+                )->getResultArray();
+            }
+            if (count($grItemRefs) !== count($allGrItemIds)) {
+                throw DomainException::notFound('Salah satu baris Goods Receipt tidak ditemukan.');
+            }
+            $grIds = array_values(array_unique(array_map(static fn ($r) => (int) $r['goods_receipt_id'], $grItemRefs)));
+            $grHeaders = $this->lockReceiptHeaders($grIds, $tenant);
+            if (count($grHeaders) !== count($grIds)) {
+                throw DomainException::notFound('Goods Receipt tidak ditemukan pada organisasi/unit aktif.');
+            }
+            $grItemRows = $this->lockReceiptItems(array_values($allGrItemIds), $tenant);
+            if (count($grItemRows) !== count($allGrItemIds)) {
+                throw DomainException::notFound('Baris Goods Receipt tidak ditemukan pada organisasi/unit aktif.');
+            }
+            $grById = [];
+            foreach ($grHeaders as $gr) {
+                $grById[(int) $gr['id']] = $gr;
+            }
+            $grItemById = [];
+            foreach ($grItemRows as $row) {
+                $grItemById[(int) $row['id']] = $row;
+            }
+
+            $requestedByGrItem = [];
+            foreach ($prepared as $line) {
+                foreach ($line['allocations'] as $allocation) {
+                    $grItem = $grItemById[(int) $allocation['goods_receipt_item_id']];
+                    $gr = $grById[(int) $grItem['goods_receipt_id']] ?? null;
+                    if (!$gr || $gr['status'] !== 'posted' || (int) $gr['supplier_id'] !== $supplierId) {
+                        throw DomainException::conflict('Alokasi invoice hanya boleh menggunakan Goods Receipt posted milik supplier yang sama.');
+                    }
+                    if ($poId !== null && (int) $gr['purchase_order_id'] !== $poId) {
+                        throw DomainException::conflict('Goods Receipt tidak berasal dari Purchase Order invoice ini.');
+                    }
+                    if ($poId === null && $gr['purchase_order_id'] !== null) {
+                        throw DomainException::conflict('Invoice langsung hanya boleh memakai Goods Receipt tanpa Purchase Order.');
+                    }
+                    if ((int) $grItem['product_id'] !== $line['product_id'] || (int) $grItem['unit_id'] !== $line['unit_id']) {
+                        throw DomainException::validation('Produk/satuan invoice tidak cocok dengan baris Goods Receipt.');
+                    }
+                    if ($poId !== null && (int) ($grItem['purchase_order_item_id'] ?? 0) !== (int) $line['purchase_order_item_id']) {
+                        throw DomainException::validation('Baris Goods Receipt tidak berasal dari item PO yang dipilih pada invoice.');
+                    }
+                    $grItemId = (int) $grItem['id'];
+                    $requestedByGrItem[$grItemId] = bcadd(
+                        $requestedByGrItem[$grItemId] ?? '0.000',
+                        (string) $allocation['quantity_base_allocated'],
+                        3
+                    );
+                }
+            }
+            foreach ($requestedByGrItem as $grItemId => $requestedQty) {
+                $this->assertReceiptQuantityAvailable(
+                    (int) $grItemId,
+                    $requestedQty,
+                    (string) $grItemById[(int) $grItemId]['quantity_base']
+                );
+            }
+
+            $discountHeader = $this->nonNegativeMoney($data['discount_amount'] ?? '0', 'Diskon invoice');
+            $taxHeader = $this->nonNegativeMoney($data['tax_amount'] ?? '0', 'Pajak invoice');
+            $other = $this->nonNegativeMoney($data['other_charges'] ?? '0', 'Biaya tambahan');
+            if (bccomp($discountHeader, $subtotal, 2) > 0) {
+                throw DomainException::validation('Diskon invoice melebihi subtotal.');
+            }
+            $total = bcadd(bcsub(bcadd($subtotal, $taxHeader, 2), $discountHeader, 2), $other, 2);
+            if (bccomp($total, '0', 2) <= 0) {
+                throw DomainException::validation('Total invoice harus lebih besar dari nol.');
+            }
+
+            $context = (new OrganizationContextService())->getCurrentContext($this->currentUserId());
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw DomainException::forbidden('Kode unit aktif belum tersedia.');
+            }
+            $invoiceNumber = service('DocumentNumberService')->next(
+                'purchase_invoice',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
+
+            $this->db->table('purchase_invoices')->insert([
+                'invoice_number' => $invoiceNumber,
+                'supplier_invoice_number' => $this->nullableString($data['supplier_invoice_number'] ?? null),
+                'supplier_id' => $supplierId, 'source_type' => $source, 'purchase_order_id' => $poId,
+                'invoice_date' => $invoiceDate, 'due_date' => $dueDate,
+                'subtotal' => $subtotal, 'discount_amount' => $discountHeader,
+                'tax_amount' => $taxHeader, 'other_charges' => $other, 'total_amount' => $total,
+                'receipt_verification_status' => 'pending', 'status' => 'draft',
+                'notes' => $this->nullableString($data['notes'] ?? null),
+                'created_by' => $userId, 'updated_by' => $userId,
+                'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
+                'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $invoiceId = (int) $this->db->insertID();
+            if ($invoiceId < 1) {
+                throw new RuntimeException('Gagal menyimpan header invoice pembelian.');
+            }
+
+            foreach ($prepared as $line) {
+                $allocations = $line['allocations'];
+                unset($line['allocations']);
+                $line['purchase_invoice_id'] = $invoiceId;
+                $line['created_at'] = date('Y-m-d H:i:s');
+                $line['updated_at'] = date('Y-m-d H:i:s');
+                $this->db->table('purchase_invoice_items')->insert($line);
+                $lineId = (int) $this->db->insertID();
+                if ($lineId < 1) {
+                    throw new RuntimeException('Gagal menyimpan detail invoice pembelian.');
+                }
+                foreach ($allocations as $allocation) {
+                    $this->db->table('purchase_invoice_receipt_allocations')->insert([
+                        'purchase_invoice_item_id' => $lineId,
+                        'goods_receipt_item_id' => (int) $allocation['goods_receipt_item_id'],
+                        'quantity_base_allocated' => $allocation['quantity_base_allocated'],
+                        'created_by' => $userId,
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+                }
+            }
+            return $invoiceId;
+        });
+    }
+
+    public function verify(int $invoiceId, int $userId): void
+    {
+        $this->transaction(function () use ($invoiceId, $userId): void {
+            $tenant = $this->currentTenant();
+            $invoice = $this->findInvoice($invoiceId, $tenant);
+            if ($invoice['status'] !== 'draft') {
+                throw DomainException::conflict('Hanya invoice draft yang dapat diverifikasi.');
+            }
+            $this->lockInvoiceDependencies($invoice, $tenant);
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if ($invoice['status'] !== 'draft') {
+                throw DomainException::conflict('Invoice draft telah berubah oleh proses lain.');
+            }
+            $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
+                'receipt_verification_status' => 'verified', 'verified_by' => $userId,
+                'verified_at' => date('Y-m-d H:i:s'), 'status' => 'verified',
+                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        });
+    }
+
+    public function post(int $invoiceId, int $userId): void
+    {
+        $this->transaction(function () use ($invoiceId, $userId): void {
+            $tenant = $this->currentTenant();
+            $invoice = $this->findInvoice($invoiceId, $tenant);
+            if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
+                throw DomainException::conflict('Invoice harus diverifikasi sebelum diposting.');
+            }
+            $this->lockInvoiceDependencies($invoice, $tenant);
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
+                throw DomainException::conflict('Status invoice berubah sebelum posting.');
+            }
+            $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
+                'status' => 'posted', 'posted_by' => $userId, 'posted_at' => date('Y-m-d H:i:s'),
+                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        });
+    }
+
+    public function void(int $invoiceId, int $userId, string $reason): void
+    {
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw DomainException::validation('Alasan void wajib diisi.');
+        }
+        $this->transaction(function () use ($invoiceId, $userId, $reason): void {
+            $tenant = $this->currentTenant();
+            $invoice = $this->findInvoice($invoiceId, $tenant);
+            if ($invoice['status'] === 'void') {
+                throw DomainException::conflict('Invoice sudah void.');
+            }
+            $payment = $this->db->table('supplier_payment_allocations')->where('purchase_invoice_id', $invoiceId)->countAllResults();
+            if ($payment > 0) {
+                throw DomainException::conflict('Invoice yang sudah memiliki alokasi pembayaran tidak dapat di-void. Lepaskan/alihkan alokasi pembayaran terlebih dahulu.');
+            }
+            $this->lockInvoiceDependencies($invoice, $tenant);
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if ($invoice['status'] === 'void') {
+                throw DomainException::conflict('Invoice sudah void.');
+            }
+            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
+                'status' => 'void', 'void_reason' => $reason,
+                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        });
+    }
+
+    public function allocatePayment(int $invoiceId, array $data, int $userId): int
+    {
+        $paymentId = (int) ($data['supplier_payment_id'] ?? 0);
+        $amount = $this->positiveDecimal($data['allocated_amount'] ?? null, 'Nominal alokasi pembayaran', 2);
+        $date = $this->date((string) ($data['allocation_date'] ?? date('Y-m-d')));
+        if ($paymentId < 1) {
+            throw DomainException::validation('supplier_payment_id wajib diisi.');
+        }
+        return $this->transaction(function () use ($invoiceId, $paymentId, $amount, $date, $data, $userId): int {
+            $tenant = $this->currentTenant();
+            // Payment and invoice rows are locked before aggregate checks to serialize competing allocations.
+            $payment = $this->db->query(
+                'SELECT * FROM supplier_payments WHERE id = ? AND organization_id = ? AND organization_unit_id = ? FOR UPDATE',
+                [$paymentId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if (!$payment || !$invoice) {
+                throw DomainException::notFound('Pembayaran supplier atau invoice tidak ditemukan pada unit aktif.');
+            }
+            if ($invoice['status'] !== 'posted') {
+                throw DomainException::conflict('Pembayaran hanya dapat dialokasikan ke invoice posted.');
+            }
+            if ((int) $payment['supplier_id'] !== (int) $invoice['supplier_id']) {
+                throw DomainException::conflict('Supplier pembayaran tidak sama dengan supplier invoice.');
+            }
+            $paymentUsed = $this->db->query(
+                'SELECT COALESCE(SUM(allocated_amount),0) AS total FROM supplier_payment_allocations WHERE supplier_payment_id = ?',
+                [$paymentId]
+            )->getRowArray();
+            $invoiceUsed = $this->db->query(
+                'SELECT COALESCE(SUM(allocated_amount),0) AS total FROM supplier_payment_allocations WHERE purchase_invoice_id = ?',
+                [$invoiceId]
+            )->getRowArray();
+            $paymentRemaining = bcsub((string) $payment['amount'], (string) $paymentUsed['total'], 2);
+            $invoiceRemaining = bcsub((string) $invoice['total_amount'], (string) $invoiceUsed['total'], 2);
+            if (bccomp($amount, $paymentRemaining, 2) > 0) {
+                throw DomainException::conflict('Alokasi melebihi sisa pembayaran supplier.');
+            }
+            if (bccomp($amount, $invoiceRemaining, 2) > 0) {
+                throw DomainException::conflict('Alokasi melebihi sisa utang invoice.');
+            }
+            $existingAllocation = $this->db->table('supplier_payment_allocations')
+                ->where('supplier_payment_id', $paymentId)
+                ->where('purchase_invoice_id', $invoiceId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->get()->getRowArray();
+            if ($existingAllocation) {
+                $this->db->table('supplier_payment_allocations')->where('id', (int) $existingAllocation['id'])->update([
+                    'allocated_amount' => bcadd((string) $existingAllocation['allocated_amount'], $amount, 2),
+                    'allocation_date' => $date,
+                    'notes' => $this->nullableString($data['notes'] ?? null),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                return (int) $existingAllocation['id'];
+            }
+            $this->db->table('supplier_payment_allocations')->insert([
+                'supplier_payment_id' => $paymentId, 'purchase_invoice_id' => $invoiceId,
+                'allocated_amount' => $amount, 'allocation_date' => $date,
+                'notes' => $this->nullableString($data['notes'] ?? null), 'created_by' => $userId,
+                'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
+                'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            return (int) $this->db->insertID();
+        });
+    }
+
+    /** Existing supplier payments that still have an unallocated balance. */
+    public function availablePayments(int $supplierId): array
+    {
+        $tenant = $this->currentTenant();
+        $supplier = $this->db->table('suppliers')
+            ->where('id', $supplierId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->get()->getRowArray();
+        if (!$supplier) {
+            throw DomainException::notFound('Supplier tidak ditemukan pada organisasi aktif.');
+        }
+
+        return $this->db->query(
+            "SELECT sp.id, sp.payment_number, sp.supplier_id, sp.payment_date,
+                    sp.amount, sp.payment_method, sp.reference_number,
+                    COALESCE(SUM(spa.allocated_amount), 0) AS allocated_amount,
+                    GREATEST(sp.amount - COALESCE(SUM(spa.allocated_amount), 0), 0) AS remaining_amount
+             FROM supplier_payments sp
+             LEFT JOIN supplier_payment_allocations spa
+                ON spa.supplier_payment_id = sp.id
+                AND spa.organization_id = ? AND spa.organization_unit_id = ?
+             WHERE sp.supplier_id = ?
+               AND sp.organization_id = ? AND sp.organization_unit_id = ?
+             GROUP BY sp.id, sp.payment_number, sp.supplier_id, sp.payment_date,
+                      sp.amount, sp.payment_method, sp.reference_number
+             HAVING remaining_amount > 0
+             ORDER BY sp.payment_date DESC, sp.id DESC
+             LIMIT 200",
+            [
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $supplierId, $tenant['organization_id'], $tenant['organization_unit_id'],
+            ]
+        )->getResultArray();
+    }
+
+    public function supplierPayables(int $supplierId): array
+    {
+        $tenant = $this->currentTenant();
+        $supplier = $this->db->table('suppliers')->where('id', $supplierId)
+            ->where('organization_id', $tenant['organization_id'])->get()->getRowArray();
+        if (!$supplier) {
+            throw DomainException::notFound('Supplier tidak ditemukan.');
+        }
+        $invoice = $this->db->query(
+            "SELECT COALESCE(SUM(total_amount),0) AS total FROM purchase_invoices
+             WHERE supplier_id = ? AND organization_id = ? AND organization_unit_id = ?
+               AND status = 'posted' AND deleted_at IS NULL",
+            [$supplierId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        $paid = $this->db->query(
+            'SELECT COALESCE(SUM(spa.allocated_amount),0) AS total
+             FROM supplier_payment_allocations spa
+             INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
+             WHERE pi.supplier_id = ? AND spa.organization_id = ? AND spa.organization_unit_id = ? AND pi.status = \'posted\'',
+            [$supplierId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        $returns = $this->db->query(
+            "SELECT COALESCE(SUM(pr.total_amount),0) AS total
+             FROM purchase_returns pr
+             WHERE pr.supplier_id = ? AND pr.organization_id = ? AND pr.organization_unit_id = ?
+               AND pr.status IN ('approved','posted')",
+            [$supplierId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        $total = (string) ($invoice['total'] ?? '0.00');
+        $allocated = (string) ($paid['total'] ?? '0.00');
+        $credit = (string) ($returns['total'] ?? '0.00');
+        $outstanding = bcsub(bcsub($total, $allocated, 2), $credit, 2);
+        if (bccomp($outstanding, '0', 2) < 0) {
+            $outstanding = '0.00';
+        }
+        return [
+            'supplier_id' => $supplierId, 'supplier_name' => $supplier['name'],
+            'posted_invoice_total' => $total, 'allocated_payment_total' => $allocated,
+            'approved_return_credit_total' => $credit, 'outstanding_amount' => $outstanding,
+        ];
+    }
+
+    private function lockInvoiceDependencies(array $invoice, array $tenant): void
+    {
+        if (!empty($invoice['purchase_order_id'])) {
+            $po = $this->db->query(
+                'SELECT id FROM purchase_orders WHERE id = ? AND organization_id = ? AND organization_unit_id = ? FOR UPDATE',
+                [(int) $invoice['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$po) {
+                throw DomainException::conflict('Purchase Order sumber invoice tidak lagi tersedia.');
+            }
+            $this->db->query('SELECT id FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id FOR UPDATE', [(int) $invoice['purchase_order_id']])->getResultArray();
+        }
+        $rows = $this->db->query(
+            'SELECT DISTINCT gri.goods_receipt_id FROM purchase_invoice_receipt_allocations pira
+             INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+             INNER JOIN goods_receipt_items gri ON gri.id = pira.goods_receipt_item_id
+             WHERE pii.purchase_invoice_id = ? ORDER BY gri.goods_receipt_id',
+            [$invoice['id']]
+        )->getResultArray();
+        $grIds = array_map(static fn ($r) => (int) $r['goods_receipt_id'], $rows);
+        if ($grIds !== []) {
+            $this->lockReceiptHeaders($grIds, $tenant);
+            $ids = $this->db->query(
+                'SELECT pira.goods_receipt_item_id FROM purchase_invoice_receipt_allocations pira
+                 INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                 WHERE pii.purchase_invoice_id = ? ORDER BY pira.goods_receipt_item_id',
+                [$invoice['id']]
+            )->getResultArray();
+            $this->lockReceiptItems(array_map(static fn ($r) => (int) $r['goods_receipt_item_id'], $ids), $tenant);
+        }
+    }
+
+    private function assertInvoiceAllocationsComplete(int $invoiceId, array $tenant): void
+    {
+        $lines = $this->db->query(
+            'SELECT pii.id, pii.quantity_base, COALESCE(SUM(pira.quantity_base_allocated),0) AS allocated
+             FROM purchase_invoice_items pii
+             LEFT JOIN purchase_invoice_receipt_allocations pira ON pira.purchase_invoice_item_id = pii.id
+             WHERE pii.purchase_invoice_id = ? GROUP BY pii.id, pii.quantity_base',
+            [$invoiceId]
+        )->getResultArray();
+        if ($lines === []) {
+            throw DomainException::conflict('Invoice tidak memiliki detail.');
+        }
+        foreach ($lines as $line) {
+            if (bccomp((string) $line['quantity_base'], (string) $line['allocated'], 3) !== 0) {
+                throw DomainException::conflict('Alokasi Goods Receipt belum sama dengan kuantitas item invoice.');
+            }
+        }
+        $invalid = $this->db->query(
+            "SELECT COUNT(*) AS total FROM purchase_invoice_receipt_allocations pira
+             INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+             INNER JOIN goods_receipt_items gri ON gri.id = pira.goods_receipt_item_id
+             INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+             WHERE pii.purchase_invoice_id = ? AND (gr.status <> 'posted'
+               OR gr.organization_id <> ? OR gr.organization_unit_id <> ?)",
+            [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        if ((int) ($invalid['total'] ?? 0) > 0) {
+            throw DomainException::conflict('Semua Goods Receipt invoice harus posted dan berada pada tenant aktif.');
+        }
+    }
+
+    private function assertReceiptQuantityAvailable(int $grItemId, string $requested, string $receiptQty): void
+    {
+        $used = $this->db->query(
+            "SELECT COALESCE(SUM(pira.quantity_base_allocated),0) AS total
+             FROM purchase_invoice_receipt_allocations pira
+             INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+             INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+             WHERE pira.goods_receipt_item_id = ? AND pi.status <> 'void' AND pi.deleted_at IS NULL",
+            [$grItemId]
+        )->getRowArray();
+        $remaining = bcsub($receiptQty, (string) ($used['total'] ?? '0'), 3);
+        if (bccomp($requested, $remaining, 3) > 0) {
+            throw DomainException::conflict('Kuantitas alokasi melebihi sisa kuantitas Goods Receipt yang belum ditagihkan.');
+        }
+    }
+
+    private function findInvoice(int $id, array $tenant, bool $forUpdate = false): array
+    {
+        $sql = 'SELECT * FROM purchase_invoices WHERE id = ? AND organization_id = ? AND organization_unit_id = ? AND deleted_at IS NULL';
+        if ($forUpdate) {
+            $sql .= ' FOR UPDATE';
+        }
+        $row = $this->db->query($sql, [$id, $tenant['organization_id'], $tenant['organization_unit_id']])->getRowArray();
+        if (!$row) {
+            throw DomainException::notFound('Invoice pembelian tidak ditemukan.');
+        }
+        return $row;
+    }
+
+    private function lockReceiptHeaders(array $ids, array $tenant): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if ($ids === []) {
+            return [];
+        }
+        sort($ids);
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        return $this->db->query(
+            "SELECT * FROM goods_receipts WHERE id IN ({$marks}) AND organization_id = ? AND organization_unit_id = ? ORDER BY id FOR UPDATE",
+            array_merge($ids, [$tenant['organization_id'], $tenant['organization_unit_id']])
+        )->getResultArray();
+    }
+
+    private function lockReceiptItems(array $ids, array $tenant): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if ($ids === []) {
+            return [];
+        }
+        sort($ids);
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        return $this->db->query(
+            "SELECT gri.* FROM goods_receipt_items gri INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+             WHERE gri.id IN ({$marks}) AND gr.organization_id = ? AND gr.organization_unit_id = ?
+             ORDER BY gri.id FOR UPDATE",
+            array_merge($ids, [$tenant['organization_id'], $tenant['organization_unit_id']])
+        )->getResultArray();
+    }
+
+    private function transaction(callable $callback): mixed
+    {
+        $this->db->transBegin();
+        try {
+            $result = $callback();
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi database gagal.');
+            }
+            $this->db->transCommit();
+            return $result;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    private function positiveDecimal(mixed $value, string $label, int $scale): string
+    {
+        if (!is_numeric($value) || !is_finite((float) $value)) {
+            throw DomainException::validation("{$label} tidak valid.");
+        }
+        $number = bcadd((string) $value, '0', $scale);
+        if (bccomp($number, '0', $scale) <= 0) {
+            throw DomainException::validation("{$label} harus lebih besar dari nol.");
+        }
+        return $number;
+    }
+
+    private function nonNegativeMoney(mixed $value, string $label): string
+    {
+        if ($value === null || !is_numeric($value) || !is_finite((float) $value)) {
+            throw DomainException::validation("{$label} tidak valid.");
+        }
+        $number = bcadd((string) $value, '0', self::MONEY_SCALE);
+        if (bccomp($number, '0', self::MONEY_SCALE) < 0) {
+            throw DomainException::validation("{$label} tidak boleh negatif.");
+        }
+        return $number;
+    }
+
+    private function date(string $value): string
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        if (!$date || $date->format('Y-m-d') !== $value) {
+            throw DomainException::validation('Format tanggal harus YYYY-MM-DD.');
+        }
+        return $value;
+    }
+
+    private function nullableString(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $value = trim((string) $value);
+        return $value === '' ? null : $value;
+    }
+}

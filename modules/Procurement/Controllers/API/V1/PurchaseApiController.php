@@ -424,4 +424,34 @@ class PurchaseApiController extends ApiController
             return $this->handleException($e, 'Terjadi kesalahan saat menghapus Purchase Order.');
         }
     }
+
+    /**
+ * GET /purchase-orders/{id}/for-receipt
+ *
+ * Detail PO untuk form Goods Receipt.
+ * Menyertakan quantity_received, quantity_remaining, dan can_receive
+ * per item (draft + posted), agar frontend bisa membatasi input
+ * dan menentukan PO mana yang masih bisa menerima barang.
+ */
+    public function purchaseOrderForReceipt($id = null)
+    {
+        $id = $this->validId($id);
+
+        if ($id === null) {
+            return $this->respondError('ID Purchase Order tidak valid.', 400);
+        }
+
+        try {
+            $result = $this->procurementService->getPurchaseOrderForReceipt($id);
+
+            return $this->apiOk($result, 'Detail Purchase Order untuk penerimaan berhasil diambil.');
+        } catch (Throwable $e) {
+            return $this->handleException(
+                $e,
+                'Gagal mengambil detail Purchase Order untuk penerimaan.'
+            );
+        }
+    }
+
+
 }

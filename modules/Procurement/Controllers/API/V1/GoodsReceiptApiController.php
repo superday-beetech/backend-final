@@ -48,9 +48,17 @@ class GoodsReceiptApiController extends ApiController
         );
     }
 
+
     /**
      * Header + item GR, dibatasi tenant.
-     * ASUMSI: suppliers punya organization_id (hapus kondisi join ke-2 jika katalog global).
+     *
+     * Progress item:
+     * - quantity_received_total: akumulasi GR posted.
+     * - quantity_reserved_total: akumulasi GR draft.
+     * - quantity_remaining: sisa PO setelah posted dan draft.
+     *
+     * Batch ditampilkan dalam satuan dasar produk karena product_batches
+     * menyimpan received_quantity dalam satuan dasar.
      */
     private function loadReceiptDetail(int $id, array $tenant): ?array
     {
@@ -71,7 +79,11 @@ class GoodsReceiptApiController extends ApiController
                     . ' AND po.organization_unit_id = gr.organization_unit_id',
                 'left'
             )
-            ->join('suppliers s', 's.id = po.supplier_id AND s.organization_id = po.organization_id', 'left')
+            ->join(
+                'suppliers s',
+                's.id = po.supplier_id AND s.organization_id = po.organization_id',
+                'left'
+            )
             ->where('gr.id', $id)
             ->where('gr.organization_id', $tenant['organization_id'])
             ->where('gr.organization_unit_id', $tenant['organization_unit_id'])
@@ -83,7 +95,7 @@ class GoodsReceiptApiController extends ApiController
             return null;
         }
 
-        $receipt['items'] = $this->db->table('goods_receipt_items gri')
+        $items = $this->db->table('goods_receipt_items gri')
             ->select([
                 'gri.id',
                 'gri.goods_receipt_id',
@@ -95,23 +107,178 @@ class GoodsReceiptApiController extends ApiController
                 'gri.quantity_base',
                 'gri.unit_cost',
                 'gri.notes',
+
                 'poi.quantity AS ordered_quantity',
                 'poi.quantity_base AS ordered_quantity_base',
+
                 'p.sku',
                 'p.name AS product_name',
+
                 'u.name AS unit_name',
                 'u.abbreviation AS unit_abbreviation',
             ])
-            ->join('purchase_order_items poi', 'poi.id = gri.purchase_order_item_id', 'left')
-            ->join('products p', 'p.id = gri.product_id', 'left')
-            ->join('units u', 'u.id = gri.unit_id', 'left')
+            ->join(
+                'purchase_order_items poi',
+                'poi.id = gri.purchase_order_item_id',
+                'left'
+            )
+            ->join(
+                'products p',
+                'p.id = gri.product_id',
+                'left'
+            )
+            ->join(
+                'units u',
+                'u.id = gri.unit_id',
+                'left'
+            )
             ->where('gri.goods_receipt_id', $id)
             ->orderBy('gri.id', 'ASC')
             ->get()
             ->getResultArray();
 
+        if (empty($items)) {
+            $receipt['items'] = [];
+            return $receipt;
+        }
+
+        /*
+         * Ambil progres seluruh GR untuk PO yang sama.
+         * GR posted = penerimaan aktual.
+         * GR draft  = kuantitas yang sedang direservasi.
+         *
+         * Semua angka di sini memakai satuan item GR/PO,
+         * konsisten dengan quantity_received pada PO detail.
+         */
+        $progressRows = $this->db->query(
+            <<<'SQL'
+        SELECT
+            gri.purchase_order_item_id,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN gr.status = 'posted'
+                        THEN gri.quantity_received
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS quantity_received_total,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN gr.status = 'draft'
+                        THEN gri.quantity_received
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS quantity_reserved_total
+
+        FROM goods_receipt_items gri
+
+        INNER JOIN goods_receipts gr
+            ON gr.id = gri.goods_receipt_id
+           AND gr.organization_id = ?
+           AND gr.organization_unit_id = ?
+           AND gr.deleted_at IS NULL
+
+        WHERE gr.purchase_order_id = ?
+
+        GROUP BY gri.purchase_order_item_id
+        SQL,
+            [
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $receipt['purchase_order_id'],
+            ]
+        )->getResultArray();
+
+        $progress = [];
+
+        foreach ($progressRows as $row) {
+            $progress[(int) $row['purchase_order_item_id']] = [
+                'quantity_received_total' => (string) $row['quantity_received_total'],
+                'quantity_reserved_total' => (string) $row['quantity_reserved_total'],
+            ];
+        }
+
+        /*
+         * Ambil batch yang dibuat dari setiap item GR ini.
+         * received_quantity dan quantity_remaining pada product_batches
+         * disimpan dalam satuan dasar produk.
+         */
+        $receiptItemIds = array_map(
+            static fn (array $item): int => (int) $item['id'],
+            $items
+        );
+
+        $batchRows = $this->db->table('product_batches pb')
+            ->select([
+                'pb.id',
+                'pb.goods_receipt_item_id',
+                'pb.batch_number',
+                'pb.expired_at',
+                'pb.received_quantity',
+                'pb.quantity_remaining',
+                'pb.unit_cost',
+                'pb.status',
+            ])
+            ->where('pb.organization_id', $tenant['organization_id'])
+            ->where('pb.organization_unit_id', $tenant['organization_unit_id'])
+            ->whereIn('pb.goods_receipt_item_id', $receiptItemIds)
+            ->orderBy('pb.id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $batchesByReceiptItem = [];
+
+        foreach ($batchRows as $batch) {
+            $receiptItemId = (int) $batch['goods_receipt_item_id'];
+
+            $batchesByReceiptItem[$receiptItemId][] = $batch;
+        }
+
+        foreach ($items as &$item) {
+            $itemId = (int) $item['id'];
+            $poItemId = (int) $item['purchase_order_item_id'];
+
+            $itemProgress = $progress[$poItemId] ?? [
+                'quantity_received_total' => '0',
+                'quantity_reserved_total' => '0',
+            ];
+
+            $ordered = (float) ($item['ordered_quantity'] ?? 0);
+            $received = (float) $itemProgress['quantity_received_total'];
+            $reserved = (float) $itemProgress['quantity_reserved_total'];
+
+            $remaining = max(0, $ordered - $received - $reserved);
+
+            $item['quantity_received_total'] =
+                $itemProgress['quantity_received_total'];
+
+            $item['quantity_reserved_total'] =
+                $itemProgress['quantity_reserved_total'];
+
+            $item['quantity_remaining'] = number_format(
+                $remaining,
+                4,
+                '.',
+                ''
+            );
+
+            $item['batches'] = $batchesByReceiptItem[$itemId] ?? [];
+        }
+
+        unset($item);
+
+        $receipt['items'] = $items;
+
         return $receipt;
     }
+
 
     /**
      * GET /goods-receipts
