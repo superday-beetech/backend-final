@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Master\\Services;
+namespace Modules\Master\Services;
 
-use CodeIgniter\\Database\\BaseConnection;
+use CodeIgniter\Database\BaseConnection;
 use DomainException;
 use RuntimeException;
 
@@ -152,7 +152,7 @@ final class MasterCodeGeneratorService
             $this->db->transCommit();
 
             return sprintf('%s-%05d', $config['prefix'], $nextNumber);
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
         }
