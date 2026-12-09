@@ -55,6 +55,19 @@ class DistributionService
     }
 
     /**
+     * Preview nomor berikutnya tanpa menaikkan counter.
+     */
+    public function previewOrderNumber(): string
+    {
+        $tenant = $this->currentTenant();
+
+        return (new DocumentNumberService($this->db))->preview(
+            'distribution',
+            $tenant['location_code']
+        );
+    }
+
+    /**
      * Membuat pesanan distribusi.
      */
     public function createDistributionOrder(
@@ -69,12 +82,35 @@ class DistributionService
         $this->db->transBegin();
 
         try {
-            // Nomor pesanan tetap unik secara global sesuai UNIQUE(order_number)
-            // pada skema distribution_orders. Counter dibagi berdasarkan kode lokasi.
-            $orderNumber = (new DocumentNumberService($this->db))->next(
-                'distribution',
-                $tenant['location_code']
-            );
+            $numberMode = strtolower(trim((string) ($data['number_mode'] ?? 'automatic')));
+
+            if ($numberMode === 'manual') {
+                $orderNumber = trim((string) ($data['order_number'] ?? ''));
+
+                if (
+                    $orderNumber === ''
+                    || strlen($orderNumber) > 60
+                    || preg_match('/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,59}$/D', $orderNumber) !== 1
+                ) {
+                    throw new InvalidArgumentException('Nomor pesanan manual tidak valid.');
+                }
+
+                $duplicate = $this->db->table('distribution_orders')
+                    ->where('order_number', $orderNumber)
+                    ->countAllResults();
+
+                if ($duplicate > 0) {
+                    throw new InvalidArgumentException('Nomor pesanan sudah digunakan.');
+                }
+            } elseif ($numberMode === 'automatic') {
+                // Nomor otomatis dihasilkan backend dalam transaksi.
+                $orderNumber = (new DocumentNumberService($this->db))->next(
+                    'distribution',
+                    $tenant['location_code']
+                );
+            } else {
+                throw new InvalidArgumentException('Mode nomor pesanan tidak valid.');
+            }
 
             $customerId = (int) $data['customer_id'];
 
