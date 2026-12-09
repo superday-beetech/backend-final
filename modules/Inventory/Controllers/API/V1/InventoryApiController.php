@@ -526,6 +526,192 @@ class InventoryApiController extends ApiController
     /**
      * Ekspor seluruh riwayat mutasi sesuai filter yang sama dengan movements().
      */
+
+    public function stockOverviewCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getStockOverviewExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN RINGKASAN STOK']);
+            fputcsv($stream, ['Total Produk', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch']);
+
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, [
+                    $index + 1,
+                    $this->exportSafeText($item['sku'] ?? ''),
+                    $this->exportSafeText($item['barcode'] ?? ''),
+                    $this->exportSafeText($item['product_name'] ?? ''),
+                    (float) ($item['available_stock'] ?? 0),
+                    (float) ($item['expired_stock'] ?? 0),
+                    (int) ($item['batch_count'] ?? 0),
+                ]);
+            }
+
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+
+            return $this->movementExportDownload('ringkasan-stok.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function stockOverviewExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+
+        try {
+            $data = $this->getStockOverviewExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Ringkasan Stok');
+            $headers = ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch'];
+            $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN RINGKASAN STOK');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Produk: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+            }
+
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                $values = [
+                    $index + 1,
+                    (string) ($item['sku'] ?? ''),
+                    (string) ($item['barcode'] ?? ''),
+                    (string) ($item['product_name'] ?? ''),
+                    (float) ($item['available_stock'] ?? 0),
+                    (float) ($item['expired_stock'] ?? 0),
+                    (int) ($item['batch_count'] ?? 0),
+                ];
+                foreach ($values as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value) || is_float($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($headers)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+
+            $stream = fopen('php://temp', 'r+');
+            (new Xlsx($spreadsheet))->save($stream);
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+
+            return $this->movementExportDownload(
+                'ringkasan-stok.xlsx',
+                $content,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            );
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function stockOverviewPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getStockOverviewExportData();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:9px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:5px;text-align:left}
+                th{background:#eee}
+            </style></head><body><h1>Laporan Ringkasan Stok</h1>';
+            $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
+            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th></tr></thead><tbody>';
+
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr><td>' . ($index + 1) . '</td>';
+                foreach (['sku', 'barcode', 'product_name'] as $field) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '<td>' . (float) ($item['available_stock'] ?? 0) . '</td>';
+                $html .= '<td>' . (float) ($item['expired_stock'] ?? 0) . '</td>';
+                $html .= '<td>' . (int) ($item['batch_count'] ?? 0) . '</td></tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+
+            return $this->movementExportDownload('ringkasan-stok.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getStockOverviewExportData(): array
+    {
+        $filters = ['search' => trim((string) ($this->request->getGet('search') ?? ''))];
+        $pageSize = 100;
+        $first = $this->inventoryService->getStockOverview(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 produk. Persempit pencarian terlebih dahulu.'
+            );
+        }
+
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getStockOverview(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+
+        if (count($items) !== $total) {
+            throw new RuntimeException(
+                'Jumlah produk berubah saat ekspor. Silakan ulangi ekspor.'
+            );
+        }
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function exportSafeText($value): string
+    {
+        $value = (string) ($value ?? '');
+        return preg_match('/^[\s]*[=+\-@]/u', $value) ? "'" . $value : $value;
+    }
+
     public function movementsCsv(): ResponseInterface
     {
         try {
