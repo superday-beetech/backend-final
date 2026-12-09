@@ -264,7 +264,6 @@ final class PurchaseInvoiceApiController extends ApiController
             while (ob_get_level() > $bufferLevel) {
                 ob_end_clean();
             }
-            if (ob_get_level() > 0) ob_end_clean();
             return $this->exportError($e);
         } finally {
             if ($spreadsheet instanceof Spreadsheet) $spreadsheet->disconnectWorksheets();
