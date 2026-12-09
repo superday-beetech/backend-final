@@ -103,6 +103,7 @@ class CustomerApiController extends ApiController
 
             $applyFilters = static function ($builder) use (
                 $search,
+                $customerTypeId,
                 $customerType,
                 $isActive,
                 $organizationId
