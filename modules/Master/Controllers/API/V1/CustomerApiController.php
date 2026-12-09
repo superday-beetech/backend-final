@@ -40,6 +40,36 @@ class CustomerApiController extends ApiController
         return ['organization_id' => $organizationId, 'organization_unit_id' => $unitId, 'organization_code' => $organizationCode];
     }
 
+    private function resolveCustomerType($value, int $organizationId, bool $allowInactive = false): ?array
+    {
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+
+        $builder = db_connect('apps')->table('customer_types')
+            ->groupStart()
+                ->where('organization_id', null)
+                ->orWhere('organization_id', $organizationId)
+            ->groupEnd();
+
+        if (is_numeric($value)) {
+            $builder->where('id', (int) $value);
+        } else {
+            $builder->where('name', trim((string) $value));
+        }
+
+        if (!$allowInactive) {
+            $builder->where('is_active', 1);
+        }
+
+        $type = $builder->get()->getRowArray();
+        if (!$type) {
+            throw new RuntimeException('Jenis customer tidak ditemukan atau sudah dinonaktifkan.');
+        }
+
+        return $type;
+    }
+
     /**
      * GET /customer-api
      */
@@ -54,9 +84,8 @@ class CustomerApiController extends ApiController
 
             $search = trim((string) ($this->request->getGet('search') ?? ''));
 
-            $customerType = trim(
-                (string) ($this->request->getGet('customer_type') ?? '')
-            );
+            $customerTypeId = trim((string) ($this->request->getGet('customer_type_id') ?? ''));
+            $customerType = trim((string) ($this->request->getGet('customer_type') ?? ''));
 
             $isActive = $this->request->getGet('is_active');
             $organizationId = (int) $tenant['organization_id'];
@@ -94,11 +123,10 @@ class CustomerApiController extends ApiController
                         ->groupEnd();
                 }
 
-                if ($customerType !== '') {
-                    $builder->where(
-                        'customers.customer_type',
-                        $customerType
-                    );
+                if ($customerTypeId !== '') {
+                    $builder->where('customers.customer_type_id', (int) $customerTypeId);
+                } elseif ($customerType !== '') {
+                    $builder->where('customers.customer_type', $customerType);
                 }
 
                 if ($isActive !== null && $isActive !== '') {
@@ -218,8 +246,9 @@ class CustomerApiController extends ApiController
             $code = $autoCode ? '' : strtoupper(trim((string) ($data['code'] ?? '')));
             $name = trim((string) ($data['name'] ?? ''));
 
-            $customerType = trim(
-                (string) ($data['customer_type'] ?? '')
+            $customerType = $this->resolveCustomerType(
+                $data['customer_type_id'] ?? ($data['customer_type'] ?? null),
+                (int) $tenant['organization_id']
             );
 
             $phone = trim((string) ($data['phone'] ?? ''));
@@ -240,12 +269,6 @@ class CustomerApiController extends ApiController
                 );
             }
 
-            if (strlen($customerType) > 30) {
-                return $this->apiFail(
-                    'Jenis customer maksimal 30 karakter.',
-                    422
-                );
-            }
 
             if (strlen($phone) > 30) {
                 return $this->apiFail(
@@ -288,7 +311,8 @@ class CustomerApiController extends ApiController
                 'organization_id' => $tenant['organization_id'],
                 'code'          => $code,
                 'name'          => $name,
-                'customer_type' => $customerType !== '' ? $customerType : null,
+                'customer_type_id' => $customerType['id'] ?? null,
+                'customer_type' => $customerType['name'] ?? null,
                 'phone'         => $phone !== '' ? $phone : null,
                 'email'         => $email !== '' ? $email : null,
                 'address'       => $address !== '' ? $address : null,
@@ -371,6 +395,7 @@ class CustomerApiController extends ApiController
                 'code',
                 'name',
                 'customer_type',
+                'customer_type_id',
                 'phone',
                 'email',
                 'address',
@@ -422,17 +447,14 @@ class CustomerApiController extends ApiController
                 $updateData['name'] = $name;
             }
 
-            if (array_key_exists('customer_type', $updateData)) {
-                $type = trim((string) ($updateData['customer_type'] ?? ''));
-
-                if (strlen($type) > 30) {
-                    return $this->apiFail(
-                        'Jenis customer maksimal 30 karakter.',
-                        422
-                    );
-                }
-
-                $updateData['customer_type'] = $type !== '' ? $type : null;
+            if (array_key_exists('customer_type_id', $updateData) || array_key_exists('customer_type', $updateData)) {
+                $typeValue = $updateData['customer_type_id'] ?? $updateData['customer_type'];
+                $type = $this->resolveCustomerType(
+                    $typeValue,
+                    (int) $tenant['organization_id']
+                );
+                $updateData['customer_type_id'] = $type['id'] ?? null;
+                $updateData['customer_type'] = $type['name'] ?? null;
             }
 
             if (array_key_exists('phone', $updateData)) {
