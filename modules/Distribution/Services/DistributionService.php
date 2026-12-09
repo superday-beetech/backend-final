@@ -81,24 +81,16 @@ class DistributionService
             $customer = $this->db->table('customers')
                 ->where('id', $customerId)
                 ->where('is_active', 1)
+                ->groupStart()
+                    ->where('organization_id', null)
+                    ->orWhere('organization_id', $tenant['organization_id'])
+                ->groupEnd()
                 ->get()
                 ->getRowArray();
 
             if (!$customer) {
                 throw new InvalidArgumentException(
                     'Pelanggan tidak ditemukan atau tidak aktif.'
-                );
-            }
-
-            $exists = $this->db->table('distribution_orders')
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->where('order_number', $orderNumber)
-                ->countAllResults();
-
-            if ($exists > 0) {
-                throw new InvalidArgumentException(
-                    'Nomor pesanan distribusi sudah digunakan.'
                 );
             }
 
@@ -112,6 +104,11 @@ class DistributionService
                 $product = $this->db->table('products')
                     ->where('id', $productId)
                     ->where('is_active', 1)
+                    ->where('deleted_at', null)
+                    ->groupStart()
+                        ->where('organization_id', null)
+                        ->orWhere('organization_id', $tenant['organization_id'])
+                    ->groupEnd()
                     ->get()
                     ->getRowArray();
 
