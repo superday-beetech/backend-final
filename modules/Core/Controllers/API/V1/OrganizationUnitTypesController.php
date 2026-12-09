@@ -130,6 +130,29 @@ final class OrganizationUnitTypesController extends ApiController
         }
     }
 
+    public function activate(int $id): ResponseInterface
+    {
+        $userId = $this->getUserId();
+        if ($userId instanceof ResponseInterface) return $userId;
+
+        $input = $this->getRequestData();
+        $organizationId = $this->validId($input['organization_id'] ?? null);
+        if ($organizationId === null || $id <= 0) {
+            return $this->apiFail('VALIDATION_ERROR', 'Organization ID atau jenis unit tidak valid.', 422);
+        }
+        if (! $this->hasPermission('core.organization_units.update')) {
+            return $this->apiFail('FORBIDDEN', 'Tidak memiliki izin mengaktifkan jenis unit.', 403);
+        }
+        if ($error = $this->requireActiveOrganization($userId, $organizationId)) return $error;
+
+        try {
+            $this->service->activate($userId, $organizationId, $id);
+            return $this->apiOk(['id' => $id, 'status' => 'active'], 'Jenis unit berhasil diaktifkan.');
+        } catch (Throwable $e) {
+            return $this->handleTypeException($e, 'Gagal mengaktifkan jenis unit.');
+        }
+    }
+
     private function requireActiveOrganization(int $userId, int $organizationId): ?ResponseInterface
     {
         try {
