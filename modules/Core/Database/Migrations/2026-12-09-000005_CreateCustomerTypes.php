@@ -19,6 +19,10 @@ final class CreateCustomerTypes extends Migration
     {
         $apps = Database::connect('apps');
 
+        if (!$this->appsFieldExists($apps, 'customers', 'customer_type')) {
+            throw new RuntimeException('Customer type migration aborted: customers.customer_type does not exist.');
+        }
+
         $apps->query("
             CREATE TABLE IF NOT EXISTS customer_types (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -67,10 +71,6 @@ final class CreateCustomerTypes extends Migration
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
             }
-        }
-
-        if (!$this->appsFieldExists($apps, 'customers', 'customer_type')) {
-            throw new RuntimeException('Customer type migration aborted: customers.customer_type does not exist.');
         }
 
         $legacyTypeColumn = $apps->query(
