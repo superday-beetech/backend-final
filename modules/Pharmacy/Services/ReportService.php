@@ -599,7 +599,6 @@ class ReportService
             $builder->where('pb.quantity_remaining >', 0);
         }
 
-        $days = max(1, min(3650, (int) ($filters['days'] ?? 90)));
         $expiryStatus = $filters['expiry_status'] ?? 'all';
 
         if ($expiryStatus === 'expired') {
