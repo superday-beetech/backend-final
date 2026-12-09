@@ -453,12 +453,9 @@ class ProductApiController extends ApiController
                     ->setAutoSize(true);
             }
 
-            $writer = new Xlsx($spreadsheet);
-            $stream = fopen('php://temp', 'r+');
-            $writer->save($stream);
-            rewind($stream);
-            $xlsx = (string) stream_get_contents($stream);
-            fclose($stream);
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $xlsx = (string) ob_get_clean();
 
             return $this->productExportDownload(
                 'master-produk.xlsx',
