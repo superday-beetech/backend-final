@@ -85,10 +85,13 @@ final class CustomerTypeApiController extends ApiController
                 return $this->apiFail('Kode jenis customer tidak valid.', 422);
             }
 
-            $duplicate = $this->db->table('customer_types')
-                ->where('organization_id', $tenant['organization_id'])
-                ->groupStart()->where('code', $code)->orWhere('name', $name)->groupEnd()
-                ->countAllResults();
+            $duplicateBuilder = $this->db->table('customer_types')
+                ->groupStart()
+                    ->where('organization_id', null)
+                    ->orWhere('organization_id', $tenant['organization_id'])
+                ->groupEnd()
+                ->groupStart()->where('code', $code)->orWhere('name', $name)->groupEnd();
+            $duplicate = $duplicateBuilder->countAllResults();
             if ($duplicate > 0) {
                 return $this->apiFail('Kode atau nama jenis customer sudah digunakan.', 409);
             }
@@ -150,6 +153,20 @@ final class CustomerTypeApiController extends ApiController
             if ($update === []) {
                 return $this->apiFail('Tidak ada data yang diperbarui.', 400);
             }
+            if (isset($update['name'])) {
+                $duplicate = $this->db->table('customer_types')
+                    ->groupStart()
+                        ->where('organization_id', null)
+                        ->orWhere('organization_id', $tenant['organization_id'])
+                    ->groupEnd()
+                    ->where('name', $update['name'])
+                    ->where('id !=', $id)
+                    ->countAllResults();
+                if ($duplicate > 0) {
+                    return $this->apiFail('Nama jenis customer sudah digunakan.', 409);
+                }
+            }
+
             $update['updated_by'] = $tenant['user_id'];
             $update['updated_at'] = date('Y-m-d H:i:s');
             $this->db->table('customer_types')->where('id', $id)->update($update);
