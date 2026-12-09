@@ -8,6 +8,7 @@ use Config\Database;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\DocumentNumberService;
 use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 use Throwable;
@@ -40,14 +41,16 @@ class DistributionService
         $context = (new OrganizationContextService())->getCurrentContext($userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
+        $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
 
-        if ($organizationId < 1 || $unitId < 1) {
+        if ($organizationId < 1 || $unitId < 1 || $locationCode === '') {
             throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
         }
 
         return $this->tenantContext = [
             'organization_id' => $organizationId,
             'organization_unit_id' => $unitId,
+            'location_code' => $locationCode,
         ];
     }
 
@@ -57,7 +60,7 @@ class DistributionService
     public function createDistributionOrder(
         array $data,
         int $userId
-    ): int {
+    ): array {
         $this->validateOrderData($data);
         $tenant = $this->currentTenant();
 
@@ -66,6 +69,13 @@ class DistributionService
         $this->db->transBegin();
 
         try {
+            $orderNumber = (new DocumentNumberService($this->db))->next(
+                'distribution',
+                $tenant['location_code'],
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
+
             $customerId = (int) $data['customer_id'];
 
             $customer = $this->db->table('customers')
@@ -83,7 +93,7 @@ class DistributionService
             $exists = $this->db->table('distribution_orders')
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->where('order_number', trim($data['order_number']))
+                ->where('order_number', $orderNumber)
                 ->countAllResults();
 
             if ($exists > 0) {
@@ -159,7 +169,7 @@ class DistributionService
             $totalAmount = $subtotal - $totalDiscount + $taxAmount;
 
             $this->db->table('distribution_orders')->insert([
-                'order_number' => trim($data['order_number']),
+                'order_number' => $orderNumber,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'customer_id' => $customerId,
@@ -187,7 +197,10 @@ class DistributionService
 
             $this->completeTransaction();
 
-            return $orderId;
+            return [
+                'id' => $orderId,
+                'order_number' => $orderNumber,
+            ];
         } catch (Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -199,7 +212,7 @@ class DistributionService
      */
     private function validateOrderData(array $data): void
     {
-        foreach (['order_number', 'customer_id', 'order_date', 'items'] as $field) {
+        foreach (['customer_id', 'order_date', 'items'] as $field) {
             if (
                 !isset($data[$field])
                 || $data[$field] === ''
@@ -214,12 +227,6 @@ class DistributionService
         if ((int) $data['customer_id'] <= 0) {
             throw new InvalidArgumentException(
                 'Pelanggan tidak valid.'
-            );
-        }
-
-        if (trim((string) $data['order_number']) === '') {
-            throw new InvalidArgumentException(
-                'Nomor pesanan wajib diisi.'
             );
         }
 
