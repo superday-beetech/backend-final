@@ -10,13 +10,13 @@ use Throwable;
 
 class SupplierApiController extends ApiController
 {
-    private SupplierModel $supplierModel;
+    private SupplierModel $supplierModel;\n    private MasterCodeGeneratorService $codeGenerator;
 
     public function initController($request, $response, $logger)
     {
         parent::initController($request, $response, $logger);
 
-        $this->supplierModel = new SupplierModel();
+        $this->supplierModel = new SupplierModel();\n        $this->codeGenerator = new MasterCodeGeneratorService();
     }
 
     /**
@@ -179,7 +179,7 @@ class SupplierApiController extends ApiController
             }
 
             // Cek duplikasi kode.
-            if ($this->supplierModel->where('code', $code)->first()) {
+            if (!$this->codeGenerator->isAvailable('supplier', $code)) {
                 return $this->apiFail(
                     'Kode supplier sudah digunakan.',
                     409
