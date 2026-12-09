@@ -19,6 +19,12 @@ use Modules\Sales\Services\SalesService;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Throwable;
+use Dompdf\Options;
+use Dompdf\Dompdf;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use Modules\Core\Exceptions\DomainException as CoreDomainException;
 
 class SalesApiController extends ApiController
@@ -1082,4 +1088,197 @@ class SalesApiController extends ApiController
             ], JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR),
         ]);
     }
+
+    public function exportCsv(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+
+        try {
+            $data = $this->getSalesExportData($userId);
+            $columns = $this->salesExportColumns();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN PENJUALAN']);
+            fputcsv($stream, ['Total Transaksi', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, array_column($columns, 'label'));
+            foreach ($data['items'] as $item) {
+                $row = [];
+                foreach ($columns as $column) {
+                    $value = $item[$column['field']] ?? '';
+                    $row[] = $column['type'] === 'number' ? (float) $value : $this->salesExportSafeText($value);
+                }
+                fputcsv($stream, $row);
+            }
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->salesExportDownload('penjualan.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->salesExportError($e);
+        }
+    }
+
+    public function exportExcel(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        $bufferLevel = ob_get_level();
+        $spreadsheet = null;
+        try {
+            $data = $this->getSalesExportData($userId);
+            $columns = $this->salesExportColumns();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Penjualan');
+            $lastColumn = Coordinate::stringFromColumnIndex(count($columns));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN PENJUALAN');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Transaksi: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($columns as $index => $column) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $column['label']);
+            }
+            $rowNumber = 6;
+            foreach ($data['items'] as $item) {
+                foreach ($columns as $index => $column) {
+                    $cell = Coordinate::stringFromColumnIndex($index + 1) . $rowNumber;
+                    $value = $item[$column['field']] ?? '';
+                    if ($column['type'] === 'number') {
+                        $sheet->setCellValue($cell, (float) $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, (string) $value, DataType::TYPE_STRING);
+                    }
+                }
+                $rowNumber++;
+            }
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $rowNumber - 1));
+            foreach (range(1, count($columns)) as $index) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($index))->setAutoSize(true);
+            }
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+            return $this->salesExportDownload('penjualan.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (Throwable $e) {
+            while (ob_get_level() > $bufferLevel) ob_end_clean();
+            return $this->salesExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) $spreadsheet->disconnectWorksheets();
+        }
+    }
+
+    public function exportPdf(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        try {
+            $data = $this->getSalesExportData($userId);
+            $columns = $this->salesExportColumns();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:8px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px;text-align:left}th{background:#eee}</style></head><body><h1>Laporan Penjualan</h1>';
+            $html .= '<p>Total transaksi: ' . (int) $data['total'] . ' | Dicetak: ' . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p><table><thead><tr>';
+            foreach ($columns as $column) $html .= '<th>' . htmlspecialchars($column['label'], ENT_QUOTES, 'UTF-8') . '</th>';
+            $html .= '</tr></thead><tbody>';
+            foreach ($data['items'] as $item) {
+                $html .= '<tr>';
+                foreach ($columns as $column) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$column['field']] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+            return $this->salesExportDownload('penjualan.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->salesExportError($e);
+        }
+    }
+
+    private function getSalesExportData(int $userId): array
+    {
+        $status = trim((string) ($this->request->getGet('status') ?? ''));
+        if ($status !== '' && !in_array($status, ['draft', 'held', 'posted', 'cancelled'], true)) {
+            throw new InvalidArgumentException('Filter status penjualan tidak valid.');
+        }
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'status' => $status,
+            'page' => 1,
+            'per_page' => 100,
+        ];
+        $first = $this->salesService->getSales($filters, $userId);
+        $total = (int) ($first['pagination']['total'] ?? 0);
+        if ($total > 5000) {
+            throw new InvalidArgumentException('Hasil ekspor melebihi batas 5.000 transaksi. Persempit filter terlebih dahulu.');
+        }
+        $items = $first['data'] ?? [];
+        $pages = (int) ceil($total / 100);
+        for ($page = 2; $page <= $pages; $page++) {
+            $filters['page'] = $page;
+            $result = $this->salesService->getSales($filters, $userId);
+            $items = array_merge($items, $result['data'] ?? []);
+        }
+        if (count($items) !== $total) {
+            throw new RuntimeException('Jumlah transaksi berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function salesExportColumns(): array
+    {
+        return [
+            ['label' => 'Nomor Penjualan', 'field' => 'sale_number', 'type' => 'text'],
+            ['label' => 'Tanggal', 'field' => 'sale_date', 'type' => 'text'],
+            ['label' => 'Pelanggan', 'field' => 'customer_name', 'type' => 'text'],
+            ['label' => 'Status', 'field' => 'status', 'type' => 'text'],
+            ['label' => 'Status Pembayaran', 'field' => 'payment_status', 'type' => 'text'],
+            ['label' => 'Metode Pembayaran', 'field' => 'payment_method', 'type' => 'text'],
+            ['label' => 'Penyelesaian', 'field' => 'settlement_mode', 'type' => 'text'],
+            ['label' => 'Subtotal', 'field' => 'subtotal', 'type' => 'number'],
+            ['label' => 'Diskon', 'field' => 'discount_amount', 'type' => 'number'],
+            ['label' => 'Pajak', 'field' => 'tax_amount', 'type' => 'number'],
+            ['label' => 'Total', 'field' => 'total_amount', 'type' => 'number'],
+            ['label' => 'Dibayar', 'field' => 'paid_amount', 'type' => 'number'],
+            ['label' => 'Uang Diterima', 'field' => 'amount_received', 'type' => 'number'],
+            ['label' => 'Kembalian', 'field' => 'change_amount', 'type' => 'number'],
+            ['label' => 'Jatuh Tempo', 'field' => 'due_date', 'type' => 'text'],
+            ['label' => 'Catatan', 'field' => 'notes', 'type' => 'text'],
+        ];
+    }
+
+    private function salesExportSafeText(mixed $value): string
+    {
+        $text = (string) ($value ?? '');
+        return preg_match('/^[\\s]*[=+\\-@]/u', $text) ? "'" . $text : $text;
+    }
+
+    private function salesExportDownload(string $filename, string $content, string $mime): ResponseInterface
+    {
+        return $this->response->setStatusCode(200)
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Content-Length', (string) strlen($content))
+            ->setBody($content);
+    }
+
+    private function salesExportError(Throwable $e): ResponseInterface
+    {
+        if ($e instanceof InvalidArgumentException) {
+            return $this->apiFail(ApiErrorCode::fromHttpStatus(422), $e->getMessage(), statusOverride: 422);
+        }
+        return $this->failFromException('export', $e, 'Gagal mengekspor laporan penjualan.');
+    }
+
 }
