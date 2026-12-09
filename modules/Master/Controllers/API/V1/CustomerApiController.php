@@ -33,10 +33,11 @@ class CustomerApiController extends ApiController
         $context = (new OrganizationContextService())->getCurrentContext($userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
-        if ($organizationId < 1 || $unitId < 1) {
+        $organizationCode = (string) ($context['organization']['code'] ?? '');
+        if ($organizationId < 1 || $unitId < 1 || $organizationCode === '') {
             throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
         }
-        return ['organization_id' => $organizationId, 'organization_unit_id' => $unitId];
+        return ['organization_id' => $organizationId, 'organization_unit_id' => $unitId, 'organization_code' => $organizationCode];
     }
 
     /**
@@ -273,7 +274,7 @@ class CustomerApiController extends ApiController
             }
 
             if ($autoCode) {
-                $code = $this->codeGenerator->nextCode('customer');
+                $code = $this->codeGenerator->nextCode('customer', (int) $tenant['organization_id'], (string) $tenant['organization_code']);
             }
 
             if (!$this->codeGenerator->isAvailable('customer', $code)) {
