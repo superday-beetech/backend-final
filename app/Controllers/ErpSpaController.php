@@ -5,91 +5,131 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use CodeIgniter\Exceptions\PageNotFoundException;
+use JsonException;
 
 class ErpSpaController extends BaseController
 {
+    private const VITE_DEV_HOSTS = [
+        '127.0.0.1',
+        'localhost',
+        '::1',
+    ];
+
+    private const VITE_DEV_PORT = 5173;
+
+    private const VITE_MANIFEST_PATH = 'acn/.vite/manifest.json';
+
+    private const VITE_ENTRY_KEY = 'index.html';
+
     public function index()
     {
-        $uri = trim(service('uri')->getPath(), '/');
+        // Development mode:
+        // Prefer Vite Dev Server when available.
+        if ($this->shouldUseViteDevServer()) {
+            log_message('debug', 'ERP SPA: using Vite Dev Server.');
 
-        if (
-            auth()->loggedIn()
-            && in_array($uri, ['acn', 'acn/login'], true)
-        ) {
-            return redirect()->to(site_url('acn/dashboard'));
-        }
-
-        $manifestPath = FCPATH . 'acn/.vite/manifest.json';
-        $hasManifest  = is_file($manifestPath);
-
-        // Auto-deteksi: dev server hidup? (hanya dicek di non-production)
-        $isDev = ENVIRONMENT !== 'production' && $this->isViteDevServerRunning();
-        log_message('debug', 'VITE: env=' . ENVIRONMENT . ' dev=' . var_export($isDev, true) . ' manifest=' . var_export($hasManifest, true));
-        // ==== KEPUTUSAN OTOMATIS ====
-        // 1. Dev server hidup → pakai view dev (load dari :5173)
-        if ($isDev) {
             return view('acn_dev');
         }
-        if (! $hasManifest) {
-            throw PageNotFoundException::forPageNotFound(
-                'ERP frontend belum dibuild. Jalankan npm run build terlebih dahulu.'
-            );
-        }
-        $manifestContent = file_get_contents($manifestPath);
 
-        if ($manifestContent === false) {
-            throw PageNotFoundException::forPageNotFound(
-                'Manifest Vite tidak dapat dibaca.'
-            );
-        }
+        // Production mode or development fallback:
+        // Serve the compiled frontend from the Vite manifest.
+        $manifest = $this->loadViteManifest();
 
-        $manifest = json_decode(
-            $manifestContent,
-            true,
-            512,
-            JSON_THROW_ON_ERROR
-        );
+        $entry = $manifest[self::VITE_ENTRY_KEY] ?? null;
 
-        if (! is_array($manifest)) {
-            throw PageNotFoundException::forPageNotFound(
-                'Format manifest Vite tidak valid.'
-            );
-        }
-
-        // $entry = $manifest['src/main.ts'] ?? null;
-        $entry = $manifest['index.html'] ?? null;
         if (
             ! is_array($entry)
             || empty($entry['isEntry'])
-            || empty($entry['file'])
+            || ! is_string($entry['file'] ?? null)
         ) {
             throw PageNotFoundException::forPageNotFound(
                 'Entry point Vue tidak ditemukan dalam manifest Vite.'
             );
         }
 
+        log_message('debug', 'ERP SPA: using compiled Vite assets.');
+
         return view('acn_app', [
             'entry'    => $entry,
             'manifest' => $manifest,
         ]);
+    }
 
-        // 3. Dua-duanya tidak ada → error jelas
-        /* throw PageNotFoundException::forPageNotFound(
-            'ERP frontend belum dibuild. Jalankan `npm run dev` atau `npm run build` dulu.'
-        ); */
+    private function shouldUseViteDevServer(): bool
+    {
+        return ENVIRONMENT !== 'production'
+            && $this->isViteDevServerRunning();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function loadViteManifest(): array
+    {
+        $manifestPath = FCPATH . self::VITE_MANIFEST_PATH;
+
+        if (! is_file($manifestPath) || ! is_readable($manifestPath)) {
+            throw PageNotFoundException::forPageNotFound(
+                'ERP frontend belum tersedia. Jalankan npm run dev atau npm run build.'
+            );
+        }
+
+        $content = file_get_contents($manifestPath);
+
+        if ($content === false || trim($content) === '') {
+            throw PageNotFoundException::forPageNotFound(
+                'Manifest Vite tidak dapat dibaca atau kosong.'
+            );
+        }
+
+        try {
+            $manifest = json_decode(
+                $content,
+                true,
+                512,
+                JSON_THROW_ON_ERROR
+            );
+        } catch (JsonException $exception) {
+            log_message(
+                'error',
+                'ERP SPA: invalid Vite manifest JSON. {message}',
+                ['message' => $exception->getMessage()]
+            );
+
+            throw PageNotFoundException::forPageNotFound(
+                'Format manifest Vite tidak valid.'
+            );
+        }
+
+        if (! is_array($manifest)) {
+            throw PageNotFoundException::forPageNotFound(
+                'Struktur manifest Vite tidak valid.'
+            );
+        }
+
+        return $manifest;
     }
 
     private function isViteDevServerRunning(): bool
     {
-        $port = 5173;
-        foreach (['127.0.0.1', 'localhost', '::1'] as $host) {
-            $conn = @fsockopen($host, $port, $errno, $errstr, 0.2);
-            if (is_resource($conn)) {
-                fclose($conn);
-                return true;
+        foreach (self::VITE_DEV_HOSTS as $host) {
+            $connection = @fsockopen(
+                $host,
+                self::VITE_DEV_PORT,
+                $errorCode,
+                $errorMessage,
+                0.2
+            );
+
+            if (! is_resource($connection)) {
+                continue;
             }
+
+            fclose($connection);
+
+            return true;
         }
+
         return false;
     }
-
 }
