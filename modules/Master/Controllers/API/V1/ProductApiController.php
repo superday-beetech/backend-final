@@ -12,12 +12,12 @@ use Modules\Master\Services\ProductUnitService;
 use Throwable;
 use InvalidArgumentException;
 use RuntimeException;
-use Dompdf\\Dompdf;
-use Dompdf\\Options;
-use PhpOffice\\PhpSpreadsheet\\Spreadsheet;
-use PhpOffice\\PhpSpreadsheet\\Cell\\Coordinate;
-use PhpOffice\\PhpSpreadsheet\\Cell\\DataType;
-use PhpOffice\\PhpSpreadsheet\\Writer\\Xlsx;
+use Dompdf\Dompdf;
+use Dompdf\Options;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ProductApiController extends ApiController
 {
@@ -379,7 +379,7 @@ class ProductApiController extends ApiController
         try {
             $data = $this->getProductExportData();
             $stream = fopen('php://temp', 'r+');
-            fwrite($stream, "\\xEF\\xBB\\xBF");
+            fwrite($stream, "\xEF\xBB\xBF");
             fputcsv($stream, ['LAPORAN MASTER PRODUK']);
             fputcsv($stream, ['Total Produk', $data['total']]);
             fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
@@ -588,7 +588,7 @@ class ProductApiController extends ApiController
     {
         $text = static function ($value) use ($neutralizeFormula): string {
             $value = (string) ($value ?? '');
-            if ($neutralizeFormula && preg_match('/^[\\s]*[=+\\-@]/u', $value)) {
+            if ($neutralizeFormula && preg_match('/^[\s]*[=+\-@]/u', $value)) {
                 return "'" . $value;
             }
             return $value;
