@@ -243,6 +243,20 @@ class InventoryService
         $page = max(1, (int) ($filters['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 10)));
 
+        foreach (['date_from', 'date_to'] as $field) {
+            if (!empty($filters[$field]) && !$this->isValidDate((string) $filters[$field])) {
+                throw new InvalidArgumentException("Format {$field} harus YYYY-MM-DD.");
+            }
+        }
+
+        $dateFrom = $filters['date_from'] ?? null;
+        $dateTo = $filters['date_to'] ?? null;
+        if ($dateFrom && $dateTo && $dateFrom > $dateTo) {
+            throw new InvalidArgumentException(
+                'Tanggal mulai tidak boleh melebihi tanggal akhir.'
+            );
+        }
+
         $tenant = $this->currentTenant();
 
         $builder = $this->db->table('stock_movements sm')
