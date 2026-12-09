@@ -103,7 +103,7 @@ final class MasterCodeGeneratorService
                 $this->db->transCommit();
             }
 
-            return sprintf('%s%s%05d', $prefix, '', $nextNumber);
+            return sprintf('%s%05d', $prefix, $nextNumber);
         } catch (Throwable $e) {
             if ($allocate) {
                 $this->db->transRollback();
