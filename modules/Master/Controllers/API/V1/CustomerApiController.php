@@ -211,7 +211,11 @@ class CustomerApiController extends ApiController
                 return $this->apiFail('Tidak ada data yang diperbarui.', 400);
             }
 
+            $tenant = $this->currentTenant();
             $code = strtoupper(trim((string) ($data['code'] ?? '')));
+            if ($code === '') {
+                $code = $this->codeGenerator->nextCode('customer');
+            }
             $name = trim((string) ($data['name'] ?? ''));
 
             $customerType = trim(
@@ -260,14 +264,7 @@ class CustomerApiController extends ApiController
                 );
             }
 
-            $tenant = $this->currentTenant();
-            if ($this->customerModel
-                ->groupStart()
-                    ->where('organization_id', null)
-                    ->orWhere('organization_id', $tenant['organization_id'])
-                ->groupEnd()
-                ->where('code', $code)
-                ->first()) {
+            if (!$this->codeGenerator->isAvailable('customer', $code)) {
                 return $this->apiFail(
                     'Kode customer sudah digunakan.',
                     409
@@ -398,16 +395,7 @@ class CustomerApiController extends ApiController
                     );
                 }
 
-                $duplicate = $this->customerModel
-                    ->groupStart()
-                        ->where('organization_id', null)
-                        ->orWhere('organization_id', $tenant['organization_id'])
-                    ->groupEnd()
-                    ->where('code', $code)
-                    ->where('id !=', $customerId)
-                    ->first();
-
-                if ($duplicate) {
+                if (!$this->codeGenerator->isAvailable('customer', $code, null, $customerId)) {
                     return $this->apiFail(
                         'Kode customer sudah digunakan.',
                         409
