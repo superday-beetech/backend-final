@@ -11,6 +11,7 @@ use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Procurement\Services\ProcurementService;
 use Throwable;
+use RuntimeException;
 use InvalidArgumentException;
 use Dompdf\Options;
 use Dompdf\Dompdf;
