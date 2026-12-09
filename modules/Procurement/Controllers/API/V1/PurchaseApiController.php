@@ -500,6 +500,7 @@ class PurchaseApiController extends ApiController
     public function exportExcel(): ResponseInterface
     {
         $spreadsheet = null;
+        $bufferLevel = ob_get_level();
         try {
             $data = $this->getPurchaseOrderExportData();
             $columns = $this->purchaseOrderExportColumns();
@@ -540,6 +541,9 @@ class PurchaseApiController extends ApiController
             $content = (string) ob_get_clean();
             return $this->exportDownload('purchase-order.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         } catch (Throwable $e) {
+            while (ob_get_level() > $bufferLevel) {
+                ob_end_clean();
+            }
             if (ob_get_level() > 0) {
                 ob_end_clean();
             }
