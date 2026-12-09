@@ -58,6 +58,11 @@ final class CustomerTypeApiController extends ApiController
 
             $items = $builder->orderBy('is_system', 'DESC')
                 ->orderBy('name', 'ASC')->get()->getResultArray();
+            $canManage = (bool) (auth()->user()?->inGroup('superadmin', 'admin') ?? false);
+            foreach ($items as &$item) {
+                $item['can_manage'] = $canManage;
+            }
+            unset($item);
 
             return $this->apiOk($items, 'Daftar jenis customer berhasil diambil.');
         } catch (Throwable $e) {
