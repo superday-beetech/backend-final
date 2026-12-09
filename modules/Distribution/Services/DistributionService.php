@@ -235,7 +235,19 @@ class DistributionService
                 'order_number' => $orderNumber,
             ];
         } catch (Throwable $e) {
+            $databaseError = $this->db->error();
             $this->db->transRollback();
+
+            // Tetap aman terhadap race condition: UNIQUE(order_number)
+            // menjadi penjaga terakhir untuk nomor manual yang dikirim bersamaan.
+            if ((int) ($databaseError['code'] ?? 0) === 1062) {
+                throw new InvalidArgumentException(
+                    'Nomor pesanan sudah digunakan.',
+                    0,
+                    $e
+                );
+            }
+
             throw $e;
         }
     }
