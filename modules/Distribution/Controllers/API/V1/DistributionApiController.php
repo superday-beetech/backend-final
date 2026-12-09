@@ -155,7 +155,7 @@ class DistributionApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/distribution-api/previewNumber
+     * GET /api/v1/pharmacy/distribution-api/preview-number
      */
     public function previewNumber(): ResponseInterface
     {
