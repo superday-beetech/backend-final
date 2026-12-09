@@ -155,6 +155,31 @@ class DistributionApiController extends ApiController
     }
 
     /**
+     * GET /api/v1/pharmacy/distribution-api/previewNumber
+     */
+    public function previewNumber(): ResponseInterface
+    {
+        try {
+            $orderNumber = $this->distributionService->previewOrderNumber();
+
+            return $this->apiOk(
+                ['order_number' => $orderNumber],
+                'Preview nomor Distribution Order berhasil diambil.'
+            );
+        } catch (Throwable $e) {
+            log_message(
+                'error',
+                '[DistributionApiController::previewNumber] ' . $e->getMessage()
+            );
+
+            return $this->apiFail(
+                'Gagal mengambil preview nomor Distribution Order.',
+                500
+            );
+        }
+    }
+
+    /**
      * POST /api/v1/pharmacy/distribution-api/create
      */
     public function create(): ResponseInterface
