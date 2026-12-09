@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Master\\Controllers\\API\\V1;
+namespace Modules\Master\Controllers\API\V1;
 
-use App\\Core\\ApiController;
-use Modules\\Core\\Services\\OrganizationContextService;
-use Modules\\Master\\Services\\MasterCodeGeneratorService;
+use App\Core\ApiController;
+use Modules\Core\Services\OrganizationContextService;
+use Modules\Master\Services\MasterCodeGeneratorService;
 use RuntimeException;
 use Throwable;
 
