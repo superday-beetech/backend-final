@@ -348,9 +348,10 @@ class CustomerApiController extends ApiController
                 '[CustomerApiController::create] ' . $e->getMessage()
             );
 
+            $invalidType = str_contains($e->getMessage(), 'Jenis customer');
             return $this->apiFail(
-                'Gagal menambahkan customer.',
-                500
+                $invalidType ? $e->getMessage() : 'Gagal menambahkan customer.',
+                $invalidType ? 422 : 500
             );
         }
     }
@@ -530,9 +531,10 @@ class CustomerApiController extends ApiController
                 '[CustomerApiController::update] ' . $e->getMessage()
             );
 
+            $invalidType = str_contains($e->getMessage(), 'Jenis customer');
             return $this->apiFail(
-                'Gagal memperbarui customer.',
-                500
+                $invalidType ? $e->getMessage() : 'Gagal memperbarui customer.',
+                $invalidType ? 422 : 500
             );
         }
     }
