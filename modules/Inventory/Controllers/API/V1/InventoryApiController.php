@@ -527,6 +527,176 @@ class InventoryApiController extends ApiController
      * Ekspor seluruh riwayat mutasi sesuai filter yang sama dengan movements().
      */
 
+
+    public function batchesCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getBatchExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN PRODUCT BATCH']);
+            fputcsv($stream, ['Total Batch', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, ['No', 'SKU', 'Produk', 'Nomor Batch', 'Kedaluwarsa', 'Diterima', 'Sisa Stok', 'Biaya / Unit', 'Status']);
+
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, [
+                    $index + 1,
+                    $this->exportSafeText($item['sku'] ?? ''),
+                    $this->exportSafeText($item['product_name'] ?? ''),
+                    $this->exportSafeText($item['batch_number'] ?? ''),
+                    (string) ($item['expired_at'] ?? ''),
+                    (float) ($item['received_quantity'] ?? 0),
+                    (float) ($item['quantity_remaining'] ?? 0),
+                    (float) ($item['unit_cost'] ?? 0),
+                    $this->exportSafeText($item['status'] ?? ''),
+                ]);
+            }
+
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->movementExportDownload('product-batch.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function batchesExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+        try {
+            $data = $this->getBatchExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Product Batch');
+            $headers = ['No', 'SKU', 'Produk', 'Nomor Batch', 'Kedaluwarsa', 'Diterima', 'Sisa Stok', 'Biaya / Unit', 'Status'];
+            $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN PRODUCT BATCH');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Batch: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+            }
+
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                $values = [
+                    $index + 1,
+                    (string) ($item['sku'] ?? ''),
+                    (string) ($item['product_name'] ?? ''),
+                    (string) ($item['batch_number'] ?? ''),
+                    (string) ($item['expired_at'] ?? ''),
+                    (float) ($item['received_quantity'] ?? 0),
+                    (float) ($item['quantity_remaining'] ?? 0),
+                    (float) ($item['unit_cost'] ?? 0),
+                    (string) ($item['status'] ?? ''),
+                ];
+                foreach ($values as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value) || is_float($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($headers)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+
+            $stream = fopen('php://temp', 'r+');
+            (new Xlsx($spreadsheet))->save($stream);
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->movementExportDownload('product-batch.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function batchesPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getBatchExportData();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:8px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:4px;text-align:left}th{background:#eee}
+            </style></head><body><h1>Laporan Product Batch</h1>';
+            $html .= '<p>Total batch: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
+            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Produk</th><th>Nomor Batch</th><th>Kedaluwarsa</th><th>Diterima</th><th>Sisa Stok</th><th>Biaya / Unit</th><th>Status</th></tr></thead><tbody>';
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr><td>' . ($index + 1) . '</td>';
+                foreach (['sku', 'product_name', 'batch_number', 'expired_at'] as $field) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '<td>' . (float) ($item['received_quantity'] ?? 0) . '</td>';
+                $html .= '<td>' . (float) ($item['quantity_remaining'] ?? 0) . '</td>';
+                $html .= '<td>' . (float) ($item['unit_cost'] ?? 0) . '</td>';
+                $html .= '<td>' . htmlspecialchars((string) ($item['status'] ?? ''), ENT_QUOTES, 'UTF-8') . '</td></tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+            return $this->movementExportDownload('product-batch.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getBatchExportData(): array
+    {
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'status' => trim((string) ($this->request->getGet('status') ?? '')),
+        ];
+        $pageSize = 100;
+        $first = $this->inventoryService->getBatches(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 batch. Persempit filter terlebih dahulu.'
+            );
+        }
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getBatches(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+        if (count($items) !== $total) {
+            throw new RuntimeException('Jumlah batch berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        return ['items' => $items, 'total' => $total];
+    }
+
     public function stockOverviewCsv(): ResponseInterface
     {
         try {
