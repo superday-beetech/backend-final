@@ -47,7 +47,10 @@ final class MasterCodeApiController extends ApiController
                 throw new RuntimeException('Konteks organisasi aktif tidak ditemukan.');
             }
 
-            $code = $this->generator->nextCode(\n                $entity,\n                $entity === 'supplier' ? $organizationId : null\n            );
+            $code = $this->generator->nextCode(
+                $entity,
+                $entity === 'supplier' ? $organizationId : null
+            );
 
             return $this->apiOk(
                 ['code' => $code],
