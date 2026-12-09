@@ -5,12 +5,31 @@ declare(strict_types=1);
 namespace Modules\Master\Controllers\API\V1;
 
 use App\Core\ApiController;
+use Modules\Core\Services\OrganizationContextService;
 use Modules\Master\Models\SupplierModel;
+use RuntimeException;
 use Throwable;
 
 class SupplierApiController extends ApiController
 {
     private SupplierModel $supplierModel;\n    private MasterCodeGeneratorService $codeGenerator;
+
+    private function currentTenant(): array
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) {
+            throw new RuntimeException('User tidak terautentikasi.');
+        }
+
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+        $unitId = (int) ($context['unit']['id'] ?? 0);
+        if ($organizationId < 1 || $unitId < 1) {
+            throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
+        }
+
+        return ['organization_id' => $organizationId, 'organization_unit_id' => $unitId];
+    }
 
     public function initController($request, $response, $logger)
     {
@@ -113,7 +132,10 @@ class SupplierApiController extends ApiController
                 return $this->apiFail('ID supplier tidak valid.', 400);
             }
 
-            $supplier = $this->supplierModel->find($supplierId);
+            $tenant = $this->currentTenant();
+            $supplier = $this->supplierModel
+                ->where('organization_id', $tenant['organization_id'])
+                ->find($supplierId);
 
             if (!$supplier) {
                 return $this->apiFail('Supplier tidak ditemukan.', 404);
@@ -179,7 +201,7 @@ class SupplierApiController extends ApiController
             }
 
             // Cek duplikasi kode.
-            if (!$this->codeGenerator->isAvailable('supplier', $code)) {
+            if (!$this->codeGenerator->isAvailable('supplier', $code, (int) $tenant['organization_id'])) {
                 return $this->apiFail(
                     'Kode supplier sudah digunakan.',
                     409
@@ -243,7 +265,10 @@ class SupplierApiController extends ApiController
                 return $this->apiFail('ID supplier tidak valid.', 400);
             }
 
-            $supplier = $this->supplierModel->find($supplierId);
+            $tenant = $this->currentTenant();
+            $supplier = $this->supplierModel
+                ->where('organization_id', $tenant['organization_id'])
+                ->find($supplierId);
 
             if (!$supplier) {
                 return $this->apiFail('Supplier tidak ditemukan.', 404);
@@ -360,7 +385,9 @@ class SupplierApiController extends ApiController
             }
 
             return $this->apiOk(
-                $this->supplierModel->find($supplierId),
+                $this->supplierModel
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->find($supplierId),
                 'Supplier berhasil diperbarui.'
             );
         } catch (Throwable $e) {
@@ -389,7 +416,10 @@ class SupplierApiController extends ApiController
                 return $this->apiFail('ID supplier tidak valid.', 400);
             }
 
-            $supplier = $this->supplierModel->find($supplierId);
+            $tenant = $this->currentTenant();
+            $supplier = $this->supplierModel
+                ->where('organization_id', $tenant['organization_id'])
+                ->find($supplierId);
 
             if (!$supplier) {
                 return $this->apiFail('Supplier tidak ditemukan.', 404);
