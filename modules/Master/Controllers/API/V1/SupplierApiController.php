@@ -176,17 +176,16 @@ class SupplierApiController extends ApiController
             }
 
             $tenant = $this->currentTenant();
-            $code = strtoupper(trim((string) ($data['code'] ?? '')));
-            if ($code === '') {
-                $code = $this->codeGenerator->nextCode('supplier', (int) $tenant['organization_id']);
-            }
+            $autoCode = filter_var($data['code_auto'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                || trim((string) ($data['code'] ?? '')) === '';
+            $code = $autoCode ? '' : strtoupper(trim((string) ($data['code'] ?? '')));
             $name = trim((string) ($data['name'] ?? ''));
 
             $phone = trim((string) ($data['phone'] ?? ''));
             $email = trim((string) ($data['email'] ?? ''));
             $address = trim((string) ($data['address'] ?? ''));
 
-            if ($code === '' || strlen($code) > 30) {
+            if ((!$autoCode && $code === '') || (!$autoCode && strlen($code) > 30)) {
                 return $this->apiFail(
                     'Kode supplier wajib diisi dan maksimal 30 karakter.',
                     422
@@ -211,18 +210,21 @@ class SupplierApiController extends ApiController
                 return $this->apiFail('Format email tidak valid.', 422);
             }
 
-            // Cek duplikasi kode.
+            $isActive = $data['is_active'] ?? 1;
+
+            if (!in_array((string) $isActive, ['0', '1'], true)) {
+                return $this->apiFail('Status supplier tidak valid.', 422);
+            }
+
+            if ($autoCode) {
+                $code = $this->codeGenerator->nextCode('supplier', (int) $tenant['organization_id']);
+            }
+
             if (!$this->codeGenerator->isAvailable('supplier', $code, (int) $tenant['organization_id'])) {
                 return $this->apiFail(
                     'Kode supplier sudah digunakan.',
                     409
                 );
-            }
-
-            $isActive = $data['is_active'] ?? 1;
-
-            if (!in_array((string) $isActive, ['0', '1'], true)) {
-                return $this->apiFail('Status supplier tidak valid.', 422);
             }
 
             $insertData = [
