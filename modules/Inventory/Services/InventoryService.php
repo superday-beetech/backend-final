@@ -13,6 +13,7 @@ use Modules\Inventory\Models\StockOpnameItemModel;
 use Modules\Procurement\Models\GoodsReceiptModel;
 use Modules\Procurement\Models\PurchaseOrderModel;
 use InvalidArgumentException;
+use DateTimeImmutable;
 use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
@@ -243,6 +244,20 @@ class InventoryService
         $page = max(1, (int) ($filters['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 10)));
 
+        foreach (['date_from', 'date_to'] as $field) {
+            if (!empty($filters[$field]) && !$this->isValidDate((string) $filters[$field])) {
+                throw new InvalidArgumentException("Format {$field} harus YYYY-MM-DD.");
+            }
+        }
+
+        $dateFrom = $filters['date_from'] ?? null;
+        $dateTo = $filters['date_to'] ?? null;
+        if ($dateFrom && $dateTo && $dateFrom > $dateTo) {
+            throw new InvalidArgumentException(
+                'Tanggal mulai tidak boleh melebihi tanggal akhir.'
+            );
+        }
+
         $tenant = $this->currentTenant();
 
         $builder = $this->db->table('stock_movements sm')
@@ -280,12 +295,15 @@ class InventoryService
             $builder->where('sm.reference_id', (int) $filters['reference_id']);
         }
 
-        if (!empty($filters['date_from'])) {
-            $builder->where('sm.movement_date >=', $filters['date_from']);
+        if ($dateFrom) {
+            $builder->where('sm.movement_date >=', $dateFrom . ' 00:00:00');
         }
 
-        if (!empty($filters['date_to'])) {
-            $builder->where('sm.movement_date <=', $filters['date_to']);
+        if ($dateTo) {
+            $nextDate = (new DateTimeImmutable($dateTo))
+                ->modify('+1 day')
+                ->format('Y-m-d');
+            $builder->where('sm.movement_date <', $nextDate . ' 00:00:00');
         }
 
         if (!empty($filters['search'])) {
