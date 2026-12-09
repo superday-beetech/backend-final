@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\\Master\\Controllers\\API\\V1;
+
+use App\\Core\\ApiController;
+use Modules\\Core\\Services\\OrganizationContextService;
+use Modules\\Master\\Services\\MasterCodeGeneratorService;
+use RuntimeException;
+use Throwable;
+
+final class MasterCodeApiController extends ApiController
+{
+    private MasterCodeGeneratorService $generator;
+
+    public function initController($request, $response, $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->generator = new MasterCodeGeneratorService();
+    }
+
+    /**
+     * GET /master-code-api/next/{entity}
+     *
+     * This endpoint allocates a code from the Master counter. It is not a
+     * document-number reservation and does not use document-number tables.
+     */
+    public function next($entity = null)
+    {
+        $entity = strtolower(trim((string) $entity));
+
+        if (!in_array($entity, ['supplier', 'customer'], true)) {
+            return $this->apiFail('Jenis kode master tidak didukung.', 400);
+        }
+
+        try {
+            $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+            if ($userId < 1) {
+                throw new RuntimeException('User tidak terautentikasi.');
+            }
+
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $organizationId = (int) ($context['organization']['id'] ?? 0);
+
+            if ($organizationId < 1) {
+                throw new RuntimeException('Konteks organisasi aktif tidak ditemukan.');
+            }
+
+            $code = $this->generator->nextCode($entity);
+
+            return $this->apiOk(
+                ['code' => $code],
+                'Kode master berhasil dibuat.'
+            );
+        } catch (Throwable $e) {
+            log_message(
+                'error',
+                '[MasterCodeApiController::next] ' . $e->getMessage()
+            );
+
+            return $this->apiFail('Gagal membuat kode master.', 500);
+        }
+    }
+}
