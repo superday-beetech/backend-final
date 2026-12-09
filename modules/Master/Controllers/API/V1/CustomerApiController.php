@@ -12,13 +12,13 @@ use Throwable;
 
 class CustomerApiController extends ApiController
 {
-    private CustomerModel $customerModel;
+    private CustomerModel $customerModel;\n    private MasterCodeGeneratorService $codeGenerator;
 
     public function initController($request, $response, $logger)
     {
         parent::initController($request, $response, $logger);
 
-        $this->customerModel = new CustomerModel();
+        $this->customerModel = new CustomerModel();\n        $this->codeGenerator = new MasterCodeGeneratorService();
     }
 
     private function currentTenant(): array
