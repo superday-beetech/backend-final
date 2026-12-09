@@ -599,7 +599,6 @@ class ReportService
             $builder->where('pb.quantity_remaining >', 0);
         }
 
-        $expiryStatus = $filters['expiry_status'] ?? 'all';
 
         if ($expiryStatus === 'expired') {
             $builder->where('pb.expired_at <', date('Y-m-d'));
