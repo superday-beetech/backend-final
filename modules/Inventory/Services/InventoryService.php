@@ -13,6 +13,7 @@ use Modules\Inventory\Models\StockOpnameItemModel;
 use Modules\Procurement\Models\GoodsReceiptModel;
 use Modules\Procurement\Models\PurchaseOrderModel;
 use InvalidArgumentException;
+use DateTimeImmutable;
 use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
@@ -294,12 +295,15 @@ class InventoryService
             $builder->where('sm.reference_id', (int) $filters['reference_id']);
         }
 
-        if (!empty($filters['date_from'])) {
-            $builder->where('sm.movement_date >=', $filters['date_from']);
+        if ($dateFrom) {
+            $builder->where('sm.movement_date >=', $dateFrom . ' 00:00:00');
         }
 
-        if (!empty($filters['date_to'])) {
-            $builder->where('sm.movement_date <=', $filters['date_to']);
+        if ($dateTo) {
+            $nextDate = (new DateTimeImmutable($dateTo))
+                ->modify('+1 day')
+                ->format('Y-m-d');
+            $builder->where('sm.movement_date <', $nextDate . ' 00:00:00');
         }
 
         if (!empty($filters['search'])) {
