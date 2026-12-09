@@ -7,6 +7,7 @@ namespace Modules\Procurement\Controllers\API\V1;
 use App\Core\ApiController;
 use Modules\Procurement\Services\PurchaseInvoiceService;
 use Throwable;
+use RuntimeException;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
 use Dompdf\Options;
