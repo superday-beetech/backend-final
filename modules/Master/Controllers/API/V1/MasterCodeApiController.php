@@ -42,14 +42,16 @@ final class MasterCodeApiController extends ApiController
 
             $context = (new OrganizationContextService())->getCurrentContext($userId);
             $organizationId = (int) ($context['organization']['id'] ?? 0);
+            $organizationCode = (string) ($context['organization']['code'] ?? '');
 
-            if ($organizationId < 1) {
+            if ($organizationId < 1 || $organizationCode === '') {
                 throw new RuntimeException('Konteks organisasi aktif tidak ditemukan.');
             }
 
             $code = $this->generator->previewCode(
                 $entity,
-                $entity === 'supplier' ? $organizationId : null
+                $organizationId,
+                $organizationCode
             );
 
             return $this->apiOk(
