@@ -212,10 +212,9 @@ class CustomerApiController extends ApiController
             }
 
             $tenant = $this->currentTenant();
-            $code = strtoupper(trim((string) ($data['code'] ?? '')));
-            if ($code === '') {
-                $code = $this->codeGenerator->nextCode('customer');
-            }
+            $autoCode = filter_var($data['code_auto'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                || trim((string) ($data['code'] ?? '')) === '';
+            $code = $autoCode ? '' : strtoupper(trim((string) ($data['code'] ?? '')));
             $name = trim((string) ($data['name'] ?? ''));
 
             $customerType = trim(
@@ -226,7 +225,7 @@ class CustomerApiController extends ApiController
             $email = trim((string) ($data['email'] ?? ''));
             $address = trim((string) ($data['address'] ?? ''));
 
-            if ($code === '' || strlen($code) > 50) {
+            if ((!$autoCode && $code === '') || (!$autoCode && strlen($code) > 50)) {
                 return $this->apiFail(
                     'Kode customer wajib diisi dan maksimal 50 karakter.',
                     422
@@ -264,19 +263,23 @@ class CustomerApiController extends ApiController
                 );
             }
 
-            if (!$this->codeGenerator->isAvailable('customer', $code)) {
-                return $this->apiFail(
-                    'Kode customer sudah digunakan.',
-                    409
-                );
-            }
-
             $isActive = $data['is_active'] ?? 1;
 
             if (!in_array((string) $isActive, ['0', '1'], true)) {
                 return $this->apiFail(
                     'Status customer tidak valid.',
                     422
+                );
+            }
+
+            if ($autoCode) {
+                $code = $this->codeGenerator->nextCode('customer');
+            }
+
+            if (!$this->codeGenerator->isAvailable('customer', $code)) {
+                return $this->apiFail(
+                    'Kode customer sudah digunakan.',
+                    409
                 );
             }
 
