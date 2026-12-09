@@ -528,6 +528,158 @@ class InventoryApiController extends ApiController
      */
 
 
+
+    public function stockOpnamesCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getOpnameExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN STOCK OPNAME']);
+            fputcsv($stream, ['Total Opname', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, ['No', 'Nomor Opname', 'Tanggal', 'Status', 'Catatan']);
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, [
+                    $index + 1,
+                    $this->exportSafeText($item['opname_number'] ?? ''),
+                    (string) ($item['opname_date'] ?? ''),
+                    $this->exportSafeText($item['status'] ?? ''),
+                    $this->exportSafeText($item['notes'] ?? ''),
+                ]);
+            }
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->movementExportDownload('stock-opname.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function stockOpnamesExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+        try {
+            $data = $this->getOpnameExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Stock Opname');
+            $headers = ['No', 'Nomor Opname', 'Tanggal', 'Status', 'Catatan'];
+            $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN STOCK OPNAME');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Opname: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+            }
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                $values = [
+                    $index + 1,
+                    (string) ($item['opname_number'] ?? ''),
+                    (string) ($item['opname_date'] ?? ''),
+                    (string) ($item['status'] ?? ''),
+                    (string) ($item['notes'] ?? ''),
+                ];
+                foreach ($values as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($headers)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+            return $this->movementExportDownload('stock-opname.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function stockOpnamesPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getOpnameExportData();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:9px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:5px;text-align:left}th{background:#eee}
+            </style></head><body><h1>Laporan Stock Opname</h1>';
+            $html .= '<p>Total opname: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
+            $html .= '<table><thead><tr><th>No</th><th>Nomor Opname</th><th>Tanggal</th><th>Status</th><th>Catatan</th></tr></thead><tbody>';
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr><td>' . ($index + 1) . '</td>';
+                foreach (['opname_number', 'opname_date', 'status', 'notes'] as $field) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+            return $this->movementExportDownload('stock-opname.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getOpnameExportData(): array
+    {
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'status' => trim((string) ($this->request->getGet('status') ?? '')),
+        ];
+        $pageSize = 100;
+        $first = $this->inventoryService->getOpnames(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 opname. Persempit filter terlebih dahulu.'
+            );
+        }
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getOpnames(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+        if (count($items) !== $total) {
+            throw new RuntimeException('Jumlah opname berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        return ['items' => $items, 'total' => $total];
+    }
+
     public function batchesCsv(): ResponseInterface
     {
         try {
