@@ -20,3 +20,4 @@ $routes->post('organization-unit-types', $unitTypeController . 'create');
 $routes->put('organization-unit-types/(:num)', $unitTypeController . 'update/$1');
 $routes->patch('organization-unit-types/(:num)', $unitTypeController . 'update/$1');
 $routes->put('organization-unit-types/(:num)/deactivate', $unitTypeController . 'deactivate/$1');
+$routes->put('organization-unit-types/(:num)/activate', $unitTypeController . 'activate/$1');
