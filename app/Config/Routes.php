@@ -362,6 +362,7 @@ foreach ($manifest['modules'] as $module => $entry) {
             $routes->match($verbs, '(:dslug)', 'ApiRouter::route/$1');
             $routes->match($verbs, '(:dslug)/(:dparam)', 'ApiRouter::route/$1/$2');
             $routes->match($verbs, '(:dslug)/(:dparam)/(:dparam)', 'ApiRouter::route/$1/$2/$3');
+            $routes->match($verbs, '(:dslug)/(:dslug)/(:dparam)/(:dparam)', 'ApiRouter::route/$1/$2/$3/$4');
         }
     );
 }
