@@ -7,18 +7,21 @@ namespace Modules\Master\Controllers\API\V1;
 use App\Core\ApiController;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Master\Models\CustomerModel;
+use Modules\Master\Services\MasterCodeGeneratorService;
 use RuntimeException;
 use Throwable;
 
 class CustomerApiController extends ApiController
 {
-    private CustomerModel $customerModel;\n    private MasterCodeGeneratorService $codeGenerator;
+    private CustomerModel $customerModel;
+    private MasterCodeGeneratorService $codeGenerator;
 
     public function initController($request, $response, $logger)
     {
         parent::initController($request, $response, $logger);
 
-        $this->customerModel = new CustomerModel();\n        $this->codeGenerator = new MasterCodeGeneratorService();
+        $this->customerModel = new CustomerModel();
+        $this->codeGenerator = new MasterCodeGeneratorService();
     }
 
     private function currentTenant(): array
