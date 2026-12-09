@@ -7,26 +7,13 @@ namespace Modules\Master\Services;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
 use RuntimeException;
+use Throwable;
 
-/**
- * Generates human-readable identifiers for Master data.
- * This service is intentionally separate from document numbering.
- */
 final class MasterCodeGeneratorService
 {
     private const ENTITIES = [
-        'supplier' => [
-            'table' => 'suppliers',
-            'column' => 'code',
-            'prefix' => 'SUP',
-            'organization_scoped' => true,
-        ],
-        'customer' => [
-            'table' => 'customers',
-            'column' => 'code',
-            'prefix' => 'CUS',
-            'organization_scoped' => false,
-        ],
+        'supplier' => ['table' => 'suppliers', 'prefix' => 'SUP', 'organization_scoped' => true],
+        'customer' => ['table' => 'customers', 'prefix' => 'CUS', 'organization_scoped' => false],
     ];
 
     private BaseConnection $db;
@@ -36,146 +23,104 @@ final class MasterCodeGeneratorService
         $this->db = $db ?? db_connect('apps');
     }
 
-    /**
-     * Read the next candidate without writing to the counter.
-     * Used only to display a preview in the create form.
-     */
-    public function previewCode(string $entity, ?int $organizationId = null): string
+    public function previewCode(string $entity, int $organizationId, string $organizationCode): string
     {
-        $config = $this->entityConfig($entity);
-        $counterOrganizationId = !empty($config['organization_scoped'])
-            ? (int) ($organizationId ?? 0)
-            : 0;
-
-        if (!empty($config['organization_scoped']) && $counterOrganizationId < 1) {
-            throw new DomainException('Konteks organisasi wajib untuk kode supplier.');
-        }
-
-        $counter = $this->db->table('master_code_counters')
-            ->select('last_number')
-            ->where('entity_type', $entity)
-            ->where('organization_id', $counterOrganizationId)
-            ->get()
-            ->getRowArray();
-
-        $offset = strlen($config['prefix']) + 2;
-        $pattern = '^' . $config['prefix'] . '-[0-9]+$';
-
-        $sql = 'SELECT COALESCE(MAX(CAST(SUBSTRING(' . $config['column'] . ', ' . $offset . ') AS UNSIGNED)), 0) AS max_number
-                  FROM ' . $config['table'] . '
-                 WHERE ' . $config['column'] . ' REGEXP ?';
-        $bindings = [$pattern];
-
-        if (!empty($config['organization_scoped'])) {
-            $sql .= ' AND organization_id = ?';
-            $bindings[] = $counterOrganizationId;
-        }
-
-        $maxRow = $this->db->query($sql, $bindings)->getRowArray();
-        $lastNumber = max(
-            (int) ($counter['last_number'] ?? 0),
-            (int) ($maxRow['max_number'] ?? 0)
-        );
-
-        return sprintf('%s-%05d', $config['prefix'], $lastNumber + 1);
+        return $this->formatCode($entity, $organizationId, $organizationCode, false);
     }
 
-    /**
-     * Allocate the next code. Called only during record creation.
-     * The counter row lock serializes concurrent allocations.
-     */
-    public function nextCode(string $entity, ?int $organizationId = null): string
+    public function nextCode(string $entity, int $organizationId, string $organizationCode): string
+    {
+        return $this->formatCode($entity, $organizationId, $organizationCode, true);
+    }
+
+    private function formatCode(string $entity, int $organizationId, string $organizationCode, bool $allocate): string
     {
         $config = $this->entityConfig($entity);
-        $this->db->transBegin();
+        $organizationCode = $this->normalizeOrganizationCode($organizationCode);
+
+        if ($organizationId < 1) {
+            throw new DomainException('Konteks organisasi wajib untuk kode master.');
+        }
+
+        if ($allocate && !$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi generator kode master.');
+        }
 
         try {
-            $now = date('Y-m-d H:i:s');
-            $counterOrganizationId = !empty($config['organization_scoped'])
-                ? (int) ($organizationId ?? 0)
-                : 0;
+            $counterOrganizationId = $organizationId;
+            $counter = null;
 
-            if (!empty($config['organization_scoped']) && $counterOrganizationId < 1) {
-                throw new DomainException('Konteks organisasi wajib untuk kode supplier.');
+            if ($allocate) {
+                $now = date('Y-m-d H:i:s');
+                $this->db->query(
+                    'INSERT IGNORE INTO master_code_counters
+                        (entity_type, organization_id, last_number, created_at, updated_at)
+                     VALUES (?, ?, 0, ?, ?)',
+                    [$entity, $counterOrganizationId, $now, $now]
+                );
+                $counter = $this->db->query(
+                    'SELECT last_number FROM master_code_counters
+                     WHERE entity_type = ? AND organization_id = ? FOR UPDATE',
+                    [$entity, $counterOrganizationId]
+                )->getRowArray();
+
+                if (!$counter) {
+                    throw new RuntimeException('Counter kode master tidak dapat dikunci.');
+                }
+            } else {
+                $counter = $this->db->table('master_code_counters')
+                    ->select('last_number')
+                    ->where('entity_type', $entity)
+                    ->where('organization_id', $counterOrganizationId)
+                    ->get()->getRowArray();
             }
 
-            $this->db->query(
-                'INSERT IGNORE INTO master_code_counters
-                    (entity_type, organization_id, last_number, created_at, updated_at)
-                 VALUES (?, ?, 0, ?, ?)',
-                [$entity, $counterOrganizationId, $now, $now]
-            );
-
-            $counter = $this->db->query(
-                'SELECT last_number
-                   FROM master_code_counters
-                  WHERE entity_type = ? AND organization_id = ?
-                  FOR UPDATE',
-                [$entity, $counterOrganizationId]
-            )->getRowArray();
-
-            if (!$counter) {
-                throw new RuntimeException('Counter kode master tidak dapat dikunci.');
-            }
-
-            $offset = strlen($config['prefix']) + 2;
-            $pattern = '^' . $config['prefix'] . '-[0-9]+$';
-            $sql = 'SELECT COALESCE(MAX(CAST(SUBSTRING(' . $config['column'] . ', ' . $offset . ') AS UNSIGNED)), 0) AS max_number
-                      FROM ' . $config['table'] . '
-                     WHERE ' . $config['column'] . ' REGEXP ?';
+            $prefix = $config['prefix'] . '-' . $organizationCode . '-';
+            $offset = strlen($prefix) + 1;
+            $pattern = '^' . $prefix . '[0-9]+$';
+            $sql = 'SELECT COALESCE(MAX(CAST(SUBSTRING(code, ' . $offset . ') AS UNSIGNED)), 0) AS max_number
+                    FROM ' . $config['table'] . ' WHERE code REGEXP ?';
             $bindings = [$pattern];
 
-            if (!empty($config['organization_scoped'])) {
+            if ($config['organization_scoped']) {
                 $sql .= ' AND organization_id = ?';
-                $bindings[] = $counterOrganizationId;
+                $bindings[] = $organizationId;
             }
 
             $maxRow = $this->db->query($sql, $bindings)->getRowArray();
-            $lastNumber = max(
-                (int) ($counter['last_number'] ?? 0),
-                (int) ($maxRow['max_number'] ?? 0)
-            );
+            $lastNumber = max((int) ($counter['last_number'] ?? 0), (int) ($maxRow['max_number'] ?? 0));
             $nextNumber = $lastNumber + 1;
 
-            $this->db->table('master_code_counters')
-                ->where('entity_type', $entity)
-                ->where('organization_id', $counterOrganizationId)
-                ->update([
-                    'last_number' => $nextNumber,
-                    'updated_at' => $now,
-                ]);
+            if ($allocate) {
+                $this->db->table('master_code_counters')
+                    ->where('entity_type', $entity)
+                    ->where('organization_id', $counterOrganizationId)
+                    ->update(['last_number' => $nextNumber, 'updated_at' => date('Y-m-d H:i:s')]);
 
-            if ($this->db->transStatus() === false) {
-                throw new RuntimeException('Gagal menyimpan counter kode master.');
+                if ($this->db->transStatus() === false) {
+                    throw new RuntimeException('Gagal menyimpan counter kode master.');
+                }
+                $this->db->transCommit();
             }
 
-            $this->db->transCommit();
-
-            return sprintf('%s-%05d', $config['prefix'], $nextNumber);
-        } catch (\Throwable $e) {
-            $this->db->transRollback();
+            return sprintf('%s%s%05d', $prefix, '', $nextNumber);
+        } catch (Throwable $e) {
+            if ($allocate) {
+                $this->db->transRollback();
+            }
             throw $e;
         }
     }
 
-    /**
-     * Check whether a code is available in the entity's configured scope.
-     */
-    public function isAvailable(
-        string $entity,
-        string $code,
-        ?int $organizationId = null,
-        ?int $ignoreId = null
-    ): bool {
+    public function isAvailable(string $entity, string $code, ?int $organizationId = null, ?int $ignoreId = null): bool
+    {
         $config = $this->entityConfig($entity);
-        $builder = $this->db->table($config['table'])
-            ->where($config['column'], strtoupper(trim($code)));
+        $builder = $this->db->table($config['table'])->where('code', strtoupper(trim($code)));
 
-        if (!empty($config['organization_scoped'])) {
+        if ($config['organization_scoped']) {
             if (($organizationId ?? 0) < 1) {
                 throw new DomainException('Konteks organisasi wajib untuk kode supplier.');
             }
-
             $builder->where('organization_id', $organizationId);
         }
 
@@ -186,12 +131,20 @@ final class MasterCodeGeneratorService
         return $builder->countAllResults() === 0;
     }
 
+    private function normalizeOrganizationCode(string $code): string
+    {
+        $code = strtoupper(trim($code));
+        if ($code === '' || strlen($code) > 20 || preg_match('/^[A-Z0-9_-]+$/', $code) !== 1) {
+            throw new DomainException('Kode organisasi tidak valid untuk kode master.');
+        }
+        return $code;
+    }
+
     private function entityConfig(string $entity): array
     {
         if (!isset(self::ENTITIES[$entity])) {
             throw new DomainException('Jenis kode master tidak didukung.');
         }
-
         return self::ENTITIES[$entity];
     }
 }
