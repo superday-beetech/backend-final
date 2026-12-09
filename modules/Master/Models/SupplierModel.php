@@ -11,6 +11,7 @@ class SupplierModel extends MasterModel
     protected $table = 'suppliers';
 
     protected $allowedFields = [
+        'organization_id',
         'code',
         'name',
         'phone',
