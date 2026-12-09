@@ -11,6 +11,7 @@ use Modules\Master\Services\ProductImageService;
 use Modules\Master\Services\ProductUnitService;
 use Throwable;
 use InvalidArgumentException;
+use RuntimeException;
 use Dompdf\\Dompdf;
 use Dompdf\\Options;
 use PhpOffice\\PhpSpreadsheet\\Spreadsheet;
@@ -385,8 +386,8 @@ class ProductApiController extends ApiController
             fputcsv($stream, []);
             fputcsv($stream, array_column($this->productExportColumns(), 'label'));
 
-            foreach ($data['items'] as $item) {
-                fputcsv($stream, $this->productExportRow($item, true));
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, $this->productExportRow($item, true, $index + 1));
             }
 
             rewind($stream);
@@ -432,7 +433,7 @@ class ProductApiController extends ApiController
 
             $rowNumber = 6;
             foreach ($data['items'] as $item) {
-                $values = $this->productExportRow($item);
+                $values = $this->productExportRow($item, false, $rowNumber - 5);
                 foreach ($values as $index => $value) {
                     $cell = Coordinate::stringFromColumnIndex($index + 1) . $rowNumber;
                     if (is_int($value) || is_float($value)) {
@@ -497,9 +498,9 @@ class ProductApiController extends ApiController
             }
             $html .= '</tr></thead><tbody>';
 
-            foreach ($data['items'] as $item) {
+            foreach ($data['items'] as $index => $item) {
                 $html .= '<tr>';
-                foreach ($this->productExportRow($item) as $value) {
+                foreach ($this->productExportRow($item, false, $index + 1) as $value) {
                     $html .= '<td>' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</td>';
                 }
                 $html .= '</tr>';
@@ -583,7 +584,7 @@ class ProductApiController extends ApiController
         ];
     }
 
-    private function productExportRow(array $item, bool $neutralizeFormula = false): array
+    private function productExportRow(array $item, bool $neutralizeFormula = false, int $number = 0): array
     {
         $text = static function ($value) use ($neutralizeFormula): string {
             $value = (string) ($value ?? '');
@@ -594,7 +595,7 @@ class ProductApiController extends ApiController
         };
 
         return [
-            (int) ($item['export_number'] ?? 0),
+            $number,
             $text($item['name'] ?? ''),
             $text($item['sku'] ?? ''),
             $text($item['barcode'] ?? ''),
