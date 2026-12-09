@@ -139,6 +139,18 @@ final class OrganizationUnitTypeService
         return $this->model->update($id, ['status' => 'inactive']) !== false;
     }
 
+    public function activate(int $userId, int $organizationId, int $id): bool
+    {
+        $this->assertCanManage($userId, $organizationId);
+        $current = $this->findCustom($organizationId, $id);
+
+        if ($current === null) {
+            throw new RuntimeException('Jenis unit organisasi tidak ditemukan.');
+        }
+
+        return $this->model->update($id, ['status' => 'active']) !== false;
+    }
+
     public function findCustom(int $organizationId, int $id): ?array
     {
         return $this->model->where('id', $id)
