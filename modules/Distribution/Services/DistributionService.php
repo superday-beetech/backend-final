@@ -69,11 +69,11 @@ class DistributionService
         $this->db->transBegin();
 
         try {
+            // Nomor pesanan tetap unik secara global sesuai UNIQUE(order_number)
+            // pada skema distribution_orders. Counter dibagi berdasarkan kode lokasi.
             $orderNumber = (new DocumentNumberService($this->db))->next(
                 'distribution',
-                $tenant['location_code'],
-                $tenant['organization_id'],
-                $tenant['organization_unit_id']
+                $tenant['location_code']
             );
 
             $customerId = (int) $data['customer_id'];
