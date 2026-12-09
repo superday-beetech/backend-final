@@ -23,7 +23,7 @@ final class MasterCodeApiController extends ApiController
     /**
      * GET /master-code-api/next/{entity}
      *
-     * This endpoint allocates a code from the Master counter. It is not a
+     * This endpoint previews the next code without consuming the Master counter. It is not a
      * document-number reservation and does not use document-number tables.
      */
     public function next($entity = null)
@@ -47,14 +47,14 @@ final class MasterCodeApiController extends ApiController
                 throw new RuntimeException('Konteks organisasi aktif tidak ditemukan.');
             }
 
-            $code = $this->generator->nextCode(
+            $code = $this->generator->previewCode(
                 $entity,
                 $entity === 'supplier' ? $organizationId : null
             );
 
             return $this->apiOk(
                 ['code' => $code],
-                'Kode master berhasil dibuat.'
+                'Preview kode master berhasil diambil.'
             );
         } catch (Throwable $e) {
             log_message(
@@ -62,7 +62,7 @@ final class MasterCodeApiController extends ApiController
                 '[MasterCodeApiController::next] ' . $e->getMessage()
             );
 
-            return $this->apiFail('Gagal membuat kode master.', 500);
+            return $this->apiFail('Gagal mengambil preview kode master.', 500);
         }
     }
 }
