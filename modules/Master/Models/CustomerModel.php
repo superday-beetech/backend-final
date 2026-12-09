@@ -15,6 +15,7 @@ class CustomerModel extends MasterModel
         'code',
         'name',
         'customer_type',
+        'customer_type_id',
         'phone',
         'email',
         'address',
