@@ -7,12 +7,14 @@ namespace Modules\Master\Controllers\API\V1;
 use App\Core\ApiController;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Master\Models\SupplierModel;
+use Modules\Master\Services\MasterCodeGeneratorService;
 use RuntimeException;
 use Throwable;
 
 class SupplierApiController extends ApiController
 {
-    private SupplierModel $supplierModel;\n    private MasterCodeGeneratorService $codeGenerator;
+    private SupplierModel $supplierModel;
+    private MasterCodeGeneratorService $codeGenerator;
 
     private function currentTenant(): array
     {
@@ -35,7 +37,8 @@ class SupplierApiController extends ApiController
     {
         parent::initController($request, $response, $logger);
 
-        $this->supplierModel = new SupplierModel();\n        $this->codeGenerator = new MasterCodeGeneratorService();
+        $this->supplierModel = new SupplierModel();
+        $this->codeGenerator = new MasterCodeGeneratorService();
     }
 
     /**
@@ -44,6 +47,8 @@ class SupplierApiController extends ApiController
     public function index()
     {
         try {
+            $tenant = $this->currentTenant();
+            $organizationId = (int) $tenant['organization_id'];
             $page = max(1, (int) ($this->request->getGet('page') ?? 1));
 
             $perPage = (int) ($this->request->getGet('per_page') ?? 10);
@@ -63,8 +68,11 @@ class SupplierApiController extends ApiController
 
             $applyFilters = static function ($builder) use (
                 $search,
-                $isActive
+                $isActive,
+                $organizationId
             ): void {
+                $builder->where('suppliers.organization_id', $organizationId);
+
                 if ($search !== '') {
                     $builder->groupStart()
                         ->like('suppliers.code', $search)
@@ -164,11 +172,14 @@ class SupplierApiController extends ApiController
             $data = $this->getRequestData();
 
             if ($data === null || $data === []) {
-                return $this->apiFail('Data perubahan kategori wajib diisi.', 400);
+                return $this->apiFail('Data supplier wajib diisi.', 400);
             }
 
-
+            $tenant = $this->currentTenant();
             $code = strtoupper(trim((string) ($data['code'] ?? '')));
+            if ($code === '') {
+                $code = $this->codeGenerator->nextCode('supplier', (int) $tenant['organization_id']);
+            }
             $name = trim((string) ($data['name'] ?? ''));
 
             $phone = trim((string) ($data['phone'] ?? ''));
@@ -215,6 +226,7 @@ class SupplierApiController extends ApiController
             }
 
             $insertData = [
+                'organization_id' => (int) $tenant['organization_id'],
                 'code'       => $code,
                 'name'       => $name,
                 'phone'      => $phone !== '' ? $phone : null,
@@ -308,12 +320,7 @@ class SupplierApiController extends ApiController
                     );
                 }
 
-                $duplicate = $this->supplierModel
-                    ->where('code', $code)
-                    ->where('id !=', $supplierId)
-                    ->first();
-
-                if ($duplicate) {
+                if (!$this->codeGenerator->isAvailable('supplier', $code, (int) $tenant['organization_id'], $supplierId)) {
                     return $this->apiFail(
                         'Kode supplier sudah digunakan.',
                         409
