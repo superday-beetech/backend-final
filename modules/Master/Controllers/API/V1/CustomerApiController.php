@@ -252,6 +252,10 @@ class CustomerApiController extends ApiController
                 (int) $tenant['organization_id']
             );
 
+            if ($customerType === null) {
+                return $this->apiFail('Jenis customer wajib dipilih.', 422);
+            }
+
             $phone = trim((string) ($data['phone'] ?? ''));
             $email = trim((string) ($data['email'] ?? ''));
             $address = trim((string) ($data['address'] ?? ''));
