@@ -614,11 +614,9 @@ class InventoryApiController extends ApiController
                 $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
             }
 
-            $stream = fopen('php://temp', 'r+');
-            (new Xlsx($spreadsheet))->save($stream);
-            rewind($stream);
-            $content = (string) stream_get_contents($stream);
-            fclose($stream);
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
             return $this->movementExportDownload('product-batch.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         } catch (Throwable $e) {
             return $this->movementExportError($e);
@@ -782,11 +780,9 @@ class InventoryApiController extends ApiController
                 $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
             }
 
-            $stream = fopen('php://temp', 'r+');
-            (new Xlsx($spreadsheet))->save($stream);
-            rewind($stream);
-            $content = (string) stream_get_contents($stream);
-            fclose($stream);
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
 
             return $this->movementExportDownload(
                 'ringkasan-stok.xlsx',
@@ -955,11 +951,9 @@ class InventoryApiController extends ApiController
                 $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
             }
 
-            $stream = fopen('php://temp', 'r+');
-            (new Xlsx($spreadsheet))->save($stream);
-            rewind($stream);
-            $content = (string) stream_get_contents($stream);
-            fclose($stream);
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
 
             return $this->movementExportDownload(
                 'mutasi-stok.xlsx',
