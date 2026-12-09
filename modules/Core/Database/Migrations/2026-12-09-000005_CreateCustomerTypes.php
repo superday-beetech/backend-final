@@ -69,6 +69,18 @@ final class CreateCustomerTypes extends Migration
             }
         }
 
+        if (!$this->appsFieldExists($apps, 'customers', 'customer_type')) {
+            throw new RuntimeException('Customer type migration aborted: customers.customer_type does not exist.');
+        }
+
+        $legacyTypeColumn = $apps->query(
+            "SELECT CHARACTER_MAXIMUM_LENGTH AS max_length FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customers' AND COLUMN_NAME = 'customer_type'"
+        )->getRowArray();
+        if ((int) ($legacyTypeColumn['max_length'] ?? 0) < 100) {
+            $apps->query('ALTER TABLE customers MODIFY customer_type VARCHAR(100) NULL');
+        }
+
         if (!$this->appsFieldExists($apps, 'customers', 'customer_type_id')) {
             $apps->query('ALTER TABLE customers ADD COLUMN customer_type_id BIGINT UNSIGNED NULL AFTER customer_type');
         }
@@ -87,8 +99,13 @@ final class CreateCustomerTypes extends Migration
             $organizationId = $legacy['organization_id'] !== null
                 ? (int) $legacy['organization_id']
                 : null;
-            $existing = $apps->table('customer_types')
-                ->where('organization_id', $organizationId)
+            $existingBuilder = $apps->table('customer_types')
+                ->groupStart()
+                    ->where('organization_id', null);
+            if ($organizationId !== null) {
+                $existingBuilder->orWhere('organization_id', $organizationId);
+            }
+            $existing = $existingBuilder->groupEnd()
                 ->where('name', $name)
                 ->get()->getRowArray();
 
