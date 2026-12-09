@@ -10,6 +10,13 @@ use Modules\Master\Services\ProductCatalogService;
 use Modules\Master\Services\ProductImageService;
 use Modules\Master\Services\ProductUnitService;
 use Throwable;
+use InvalidArgumentException;
+use Dompdf\\Dompdf;
+use Dompdf\\Options;
+use PhpOffice\\PhpSpreadsheet\\Spreadsheet;
+use PhpOffice\\PhpSpreadsheet\\Cell\\Coordinate;
+use PhpOffice\\PhpSpreadsheet\\Cell\\DataType;
+use PhpOffice\\PhpSpreadsheet\\Writer\\Xlsx;
 
 class ProductApiController extends ApiController
 {
@@ -361,4 +368,271 @@ class ProductApiController extends ApiController
             return $this->handleException($e, 'Gagal membuat SKU.');
         }
     }
+
+    /**
+     * GET /product-api/products-csv
+     * Ekspor seluruh katalog sesuai filter yang sama dengan index().
+     */
+    public function productsCsv()
+    {
+        try {
+            $data = $this->getProductExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\\xEF\\xBB\\xBF");
+            fputcsv($stream, ['LAPORAN MASTER PRODUK']);
+            fputcsv($stream, ['Total Produk', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, array_column($this->productExportColumns(), 'label'));
+
+            foreach ($data['items'] as $item) {
+                fputcsv($stream, $this->productExportRow($item, true));
+            }
+
+            rewind($stream);
+            $csv = (string) stream_get_contents($stream);
+            fclose($stream);
+
+            return $this->productExportDownload(
+                'master-produk.csv',
+                $csv,
+                'text/csv; charset=UTF-8'
+            );
+        } catch (Throwable $e) {
+            return $this->productExportError($e);
+        }
+    }
+
+    /**
+     * GET /product-api/products-excel
+     */
+    public function productsExcel()
+    {
+        $spreadsheet = null;
+
+        try {
+            $data = $this->getProductExportData();
+            $columns = $this->productExportColumns();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Master Produk');
+            $lastColumn = Coordinate::stringFromColumnIndex(count($columns));
+
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN MASTER PRODUK');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Produk: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+
+            foreach ($columns as $index => $column) {
+                $cell = Coordinate::stringFromColumnIndex($index + 1) . '5';
+                $sheet->setCellValue($cell, $column['label']);
+            }
+
+            $rowNumber = 6;
+            foreach ($data['items'] as $item) {
+                $values = $this->productExportRow($item);
+                foreach ($values as $index => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($index + 1) . $rowNumber;
+                    if (is_int($value) || is_float($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, (string) $value, DataType::TYPE_STRING);
+                    }
+                }
+                $rowNumber++;
+            }
+
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $rowNumber - 1));
+            foreach (range(1, count($columns)) as $index) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($index))
+                    ->setAutoSize(true);
+            }
+
+            $writer = new Xlsx($spreadsheet);
+            $stream = fopen('php://temp', 'r+');
+            $writer->save($stream);
+            rewind($stream);
+            $xlsx = (string) stream_get_contents($stream);
+            fclose($stream);
+
+            return $this->productExportDownload(
+                'master-produk.xlsx',
+                $xlsx,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            );
+        } catch (Throwable $e) {
+            return $this->productExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    /**
+     * GET /product-api/products-pdf
+     */
+    public function productsPdf()
+    {
+        try {
+            $data = $this->getProductExportData();
+            $headers = $this->productExportColumns();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:8px}
+                h1{font-size:16px;margin:0 0 6px}p{margin:3px 0 12px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:4px;text-align:left}
+                th{background:#eee} .num{text-align:right}
+            </style></head><body>';
+            $html .= '<h1>Laporan Master Produk</h1>';
+            $html .= '<p>Total: ' . (int) $data['total'] . ' produk | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p><table><thead><tr>';
+
+            foreach ($headers as $header) {
+                $html .= '<th>' . htmlspecialchars($header['label'], ENT_QUOTES, 'UTF-8') . '</th>';
+            }
+            $html .= '</tr></thead><tbody>';
+
+            foreach ($data['items'] as $item) {
+                $html .= '<tr>';
+                foreach ($this->productExportRow($item) as $value) {
+                    $html .= '<td>' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+
+            return $this->productExportDownload(
+                'master-produk.pdf',
+                $pdf->output(),
+                'application/pdf'
+            );
+        } catch (Throwable $e) {
+            return $this->productExportError($e);
+        }
+    }
+
+    private function getProductExportData(): array
+    {
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'category_id' => (int) ($this->request->getGet('category_id') ?? 0),
+            'is_active' => $this->request->getGet('is_active'),
+        ];
+
+        if (
+            $filters['is_active'] !== null
+            && $filters['is_active'] !== ''
+            && !in_array((string) $filters['is_active'], ['0', '1'], true)
+        ) {
+            throw new InvalidArgumentException('Status produk tidak valid.');
+        }
+
+        $pageSize = 100;
+        $first = $this->catalogService->list($filters, 1, $pageSize);
+        $total = (int) ($first['total'] ?? 0);
+        $maximum = 5000;
+
+        if ($total > $maximum) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 produk. Persempit filter terlebih dahulu.'
+            );
+        }
+
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->catalogService->list($filters, $page, $pageSize);
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+
+        if (count($items) !== $total) {
+            throw new RuntimeException(
+                'Jumlah data katalog berubah saat ekspor. Silakan ulangi ekspor.'
+            );
+        }
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function productExportColumns(): array
+    {
+        return [
+            ['label' => 'No'],
+            ['label' => 'Nama Produk'],
+            ['label' => 'SKU'],
+            ['label' => 'Barcode'],
+            ['label' => 'Kategori'],
+            ['label' => 'Satuan'],
+            ['label' => 'Harga Beli'],
+            ['label' => 'Harga Jual'],
+            ['label' => 'Status'],
+        ];
+    }
+
+    private function productExportRow(array $item, bool $neutralizeFormula = false): array
+    {
+        $text = static function ($value) use ($neutralizeFormula): string {
+            $value = (string) ($value ?? '');
+            if ($neutralizeFormula && preg_match('/^[\\s]*[=+\\-@]/u', $value)) {
+                return "'" . $value;
+            }
+            return $value;
+        };
+
+        return [
+            (int) ($item['export_number'] ?? 0),
+            $text($item['name'] ?? ''),
+            $text($item['sku'] ?? ''),
+            $text($item['barcode'] ?? ''),
+            $text($item['category_name'] ?? ''),
+            $text($item['unit_abbreviation'] ?? $item['unit_name'] ?? ''),
+            (float) ($item['purchase_price'] ?? 0),
+            (float) ($item['selling_price'] ?? 0),
+            (int) ($item['is_active'] ?? 0) === 1 ? 'Aktif' : 'Tidak Aktif',
+        ];
+    }
+
+    private function productExportDownload(string $filename, string $content, string $mime)
+    {
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Content-Length', (string) strlen($content))
+            ->setBody($content);
+    }
+
+    private function productExportError(Throwable $e)
+    {
+        if ($e instanceof InvalidArgumentException) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+        }
+
+        log_message('error', 'Ekspor master produk gagal: {error}', [
+            'error' => $e->getMessage(),
+        ]);
+
+        return $this->response->setStatusCode(500)->setJSON([
+            'status' => 'error',
+            'message' => 'Gagal mengekspor data produk.',
+        ]);
+    }
+
 }
