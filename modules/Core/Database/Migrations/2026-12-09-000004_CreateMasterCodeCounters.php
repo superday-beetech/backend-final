@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace Modules\\Core\\Database\\Migrations;
 
 use CodeIgniter\\Database\\Migration;
+use Config\\Database;
 
 /**
  * Persistent counters for human-readable Master data codes.
  *
- * Kept separate from core_document_number_counters by design.
+ * This table belongs to cakra_apps and is intentionally separate from
+ * core_document_number_counters in the identity database.
  */
 final class CreateMasterCodeCounters extends Migration
 {
     public function up(): void
     {
-        $this->db->query("
+        $apps = Database::connect('apps');
+
+        $apps->query("
             CREATE TABLE IF NOT EXISTS master_code_counters (
                 entity_type VARCHAR(40) NOT NULL,
                 last_number BIGINT UNSIGNED NOT NULL DEFAULT 0,
@@ -30,6 +34,7 @@ final class CreateMasterCodeCounters extends Migration
 
     public function down(): void
     {
-        $this->db->query('DROP TABLE IF EXISTS master_code_counters');
+        $apps = Database::connect('apps');
+        $apps->query('DROP TABLE IF EXISTS master_code_counters');
     }
 }
