@@ -112,7 +112,7 @@ final class CustomerTypeApiController extends ApiController
             );
         } catch (Throwable $e) {
             log_message('error', '[CustomerTypeApiController::create] ' . $e->getMessage());
-            return $this->apiFail($e->getMessage(), 500);
+            return $this->apiFail($e->getMessage(), str_contains($e->getMessage(), 'Hanya admin') ? 403 : 500);
         }
     }
 
