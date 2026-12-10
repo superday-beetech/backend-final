@@ -1524,7 +1524,8 @@ CREATE TABLE `stock_movements` (
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED DEFAULT NULL
 ) ;
 
 -- --------------------------------------------------------
@@ -2197,7 +2198,8 @@ ALTER TABLE `stock_movements`
   ADD KEY `reference_type_reference_id` (`reference_type`,`reference_id`),
   ADD KEY `product_id_movement_date` (`product_id`,`movement_date`),
   ADD KEY `idx_sm_unit_ref` (`organization_unit_id`,`reference_type`,`reference_id`),
-  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_stock_movements_location` (`organization_id`,`organization_unit_id`,`location_id`,`movement_date`);
 
 --
 -- Indexes for table `stock_opnames`
