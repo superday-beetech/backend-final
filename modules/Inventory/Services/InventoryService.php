@@ -188,7 +188,8 @@ class InventoryService
             $search = trim((string) $filters['search']);
 
             $builder->groupStart()
-                ->like('pb.batch_number', $search)
+                ->like('pb.lot_code', $search)
+                ->orLike('pb.batch_number', $search)
                 ->orLike('p.sku', $search)
                 ->orLike('p.name', $search)
                 ->groupEnd();
@@ -296,6 +297,7 @@ class InventoryService
             $builder->groupStart()
                 ->like('p.sku', $search)
                 ->orLike('p.name', $search)
+                ->orLike('pb.lot_code', $search)
                 ->orLike('pb.batch_number', $search)
                 ->orLike('sm.notes', $search)
                 ->groupEnd();
@@ -1276,6 +1278,9 @@ class InventoryService
                         'organization_id'       => $tenant['organization_id'],
                         'organization_unit_id'  => $tenant['organization_unit_id'],
                         'goods_receipt_item_id' => $itemId,
+                        'source_type'           => 'goods_receipt',
+                        'source_id'             => $receiptId,
+                        'source_line_id'        => $itemId,
                         'batch_number'          => $batchNumber,
                         'expired_at'            => $expiredAt,
                         'received_quantity'     => $quantityBase,
