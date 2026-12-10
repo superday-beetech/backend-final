@@ -331,4 +331,144 @@ class FinanceApiController extends ApiController
     }
 
 
+    public function supplierPaymentsExportCsv(): ResponseInterface { return $this->exportFinance('supplier_payments', 'payment_date', 'Pembayaran Supplier', 'csv'); }
+    public function supplierPaymentsExportExcel(): ResponseInterface { return $this->exportFinance('supplier_payments', 'payment_date', 'Pembayaran Supplier', 'xlsx'); }
+    public function supplierPaymentsExportPdf(): ResponseInterface { return $this->exportFinance('supplier_payments', 'payment_date', 'Pembayaran Supplier', 'pdf'); }
+    public function customerPaymentsExportCsv(): ResponseInterface { return $this->exportFinance('customer_payments', 'payment_date', 'Pembayaran Pelanggan', 'csv'); }
+    public function customerPaymentsExportExcel(): ResponseInterface { return $this->exportFinance('customer_payments', 'payment_date', 'Pembayaran Pelanggan', 'xlsx'); }
+    public function customerPaymentsExportPdf(): ResponseInterface { return $this->exportFinance('customer_payments', 'payment_date', 'Pembayaran Pelanggan', 'pdf'); }
+    public function expensesExportCsv(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'csv'); }
+    public function expensesExportExcel(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'xlsx'); }
+    public function expensesExportPdf(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'pdf'); }
+    public function cashTransactionsExportCsv(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'csv'); }
+    public function cashTransactionsExportExcel(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'xlsx'); }
+    public function cashTransactionsExportPdf(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'pdf'); }
+
+    private function exportFinance(string $table, string $dateColumn, string $title, string $format): ResponseInterface
+    {
+        $bufferLevel = ob_get_level();
+        $spreadsheet = null;
+        try {
+            $tenant = $this->currentTenant();
+            $db = Database::connect(config(DatabaseConnect::class)->con);
+            $builder = $db->table($table)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id']);
+
+            $dateFrom = trim((string) ($this->request->getGet('date_from') ?? ''));
+            $dateTo = trim((string) ($this->request->getGet('date_to') ?? ''));
+            foreach (['date_from' => $dateFrom, 'date_to' => $dateTo] as $field => $value) {
+                if ($value === '') continue;
+                $parsed = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+                if ($parsed === false || $parsed->format('Y-m-d') !== $value) {
+                    return $this->apiFail("Format {$field} harus YYYY-MM-DD.", 422);
+                }
+            }
+            if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+                return $this->apiFail('date_from tidak boleh melebihi date_to.', 422);
+            }
+            if ($dateFrom !== '') $builder->where($dateColumn . ' >=', $dateFrom . ' 00:00:00');
+            if ($dateTo !== '') $builder->where($dateColumn . ' <=', $dateTo . ' 23:59:59');
+
+            $saleId = (int) ($this->request->getGet('sale_id') ?? 0);
+            if ($table === 'customer_payments' && $saleId > 0) $builder->where('sale_id', $saleId);
+
+            $search = trim((string) ($this->request->getGet('search') ?? ''));
+            $searchColumns = [
+                'supplier_payments' => ['payment_number', 'reference_number', 'notes'],
+                'customer_payments' => ['payment_number', 'reference_number', 'notes'],
+                'expenses' => ['expense_number', 'category', 'description', 'reference_number', 'notes'],
+                'cash_transactions' => ['transaction_number', 'reference_type', 'description'],
+            ][$table] ?? [];
+            if ($search !== '' && $searchColumns !== []) {
+                $builder->groupStart();
+                foreach ($searchColumns as $index => $column) {
+                    if ($index === 0) $builder->like($column, $search);
+                    else $builder->orLike($column, $search);
+                }
+                $builder->groupEnd();
+            }
+
+            $total = (clone $builder)->countAllResults();
+            if ($total > 5000) return $this->apiFail('Hasil ekspor melebihi batas 5.000 baris. Persempit filter terlebih dahulu.', 422);
+            $items = $builder->orderBy($dateColumn, 'DESC')->orderBy('id', 'DESC')->get()->getResultArray();
+            if (count($items) !== $total) throw new RuntimeException('Jumlah data berubah saat ekspor. Silakan ulangi.');
+
+            $columns = [];
+            foreach (array_keys($items[0] ?? []) as $key) {
+                if (in_array($key, ['organization_id', 'organization_unit_id'], true)) continue;
+                $columns[] = $key;
+            }
+            if ($format === 'csv') {
+                $stream = fopen('php://temp', 'r+');
+                fwrite($stream, "\\xEF\\xBB\\xBF");
+                fputcsv($stream, [$title]);
+                fputcsv($stream, ['Jumlah data', $total]);
+                fputcsv($stream, ['Dicetak', date('Y-m-d H:i:s')]);
+                fputcsv($stream, []);
+                fputcsv($stream, $columns);
+                foreach ($items as $item) {
+                    $row = [];
+                    foreach ($columns as $key) {
+                        $value = (string) ($item[$key] ?? '');
+                        $row[] = preg_match('/^[\\\\s]*[=+\\\\-@]/u', $value) ? "'" . $value : $value;
+                    }
+                    fputcsv($stream, $row);
+                }
+                rewind($stream); $output = (string) stream_get_contents($stream); fclose($stream);
+                return $this->financeDownload(strtolower(str_replace(' ', '-', $title)) . '.csv', $output, 'text/csv; charset=UTF-8');
+            }
+            if ($format === 'xlsx') {
+                $spreadsheet = new Spreadsheet();
+                $sheet = $spreadsheet->getActiveSheet();
+                $sheet->setTitle(substr($title, 0, 31));
+                $last = Coordinate::stringFromColumnIndex(max(1, count($columns)));
+                $sheet->mergeCells("A1:{$last}1"); $sheet->setCellValue('A1', $title);
+                $sheet->mergeCells("A2:{$last}2"); $sheet->setCellValue('A2', 'Jumlah data: ' . $total);
+                foreach ($columns as $i => $key) $sheet->setCellValue(Coordinate::stringFromColumnIndex($i + 1) . '4', $key);
+                $rowNo = 5;
+                foreach ($items as $item) {
+                    foreach ($columns as $i => $key) {
+                        $cell = Coordinate::stringFromColumnIndex($i + 1) . $rowNo;
+                        $value = $item[$key] ?? '';
+                        if (is_numeric($value) && !is_string($value)) $sheet->setCellValue($cell, $value);
+                        else $sheet->setCellValueExplicit($cell, (string) $value, DataType::TYPE_STRING);
+                    }
+                    $rowNo++;
+                }
+                $sheet->getStyle("A1:{$last}4")->getFont()->setBold(true);
+                $sheet->freezePane('A5');
+                ob_start(); (new Xlsx($spreadsheet))->save('php://output'); $output = (string) ob_get_clean();
+                return $this->financeDownload(strtolower(str_replace(' ', '-', $title)) . '.xlsx', $output, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            }
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans;font-size:8px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px;text-align:left}th{background:#eee}</style></head><body><h2>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h2><p>Jumlah: ' . $total . ' | Dicetak: ' . date('Y-m-d H:i:s') . '</p><table><thead><tr>';
+            foreach ($columns as $key) $html .= '<th>' . htmlspecialchars($key, ENT_QUOTES, 'UTF-8') . '</th>';
+            $html .= '</tr></thead><tbody>';
+            foreach ($items as $item) {
+                $html .= '<tr>';
+                foreach ($columns as $key) $html .= '<td>' . htmlspecialchars((string) ($item[$key] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options(); $options->set('isRemoteEnabled', false); $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options); $pdf->loadHtml($html, 'UTF-8'); $pdf->setPaper('A4', 'landscape'); $pdf->render();
+            return $this->financeDownload(strtolower(str_replace(' ', '-', $title)) . '.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            while (ob_get_level() > $bufferLevel) ob_end_clean();
+            log_message('error', '[FinanceApiController::exportFinance] ' . $e->getMessage());
+            return $this->apiFail('Gagal mengekspor laporan keuangan.', 500);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) $spreadsheet->disconnectWorksheets();
+        }
+    }
+
+    private function financeDownload(string $filename, string $content, string $mime): ResponseInterface
+    {
+        return $this->response->setStatusCode(200)
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Content-Length', (string) strlen($content))
+            ->setBody($content);
+    }
+
 }
