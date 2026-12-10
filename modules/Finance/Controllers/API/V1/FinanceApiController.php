@@ -434,7 +434,7 @@ class FinanceApiController extends ApiController
             ));
             if ($format === 'csv') {
                 $stream = fopen('php://temp', 'r+');
-                fwrite($stream, "\\xEF\\xBB\\xBF");
+                fwrite($stream, "\xEF\xBB\xBF");
                 fputcsv($stream, [$title]);
                 fputcsv($stream, ['Jumlah data', $total]);
                 fputcsv($stream, ['Dicetak', date('Y-m-d H:i:s')]);
