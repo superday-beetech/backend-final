@@ -12,6 +12,12 @@ use Modules\Core\Services\OrganizationContextService;
 use Modules\Finance\Services\FinanceService;
 use RuntimeException;
 use Throwable;
+use PhpOffice\\PhpSpreadsheet\\Spreadsheet;
+use PhpOffice\\PhpSpreadsheet\\Writer\\Xlsx;
+use PhpOffice\\PhpSpreadsheet\\Cell\\Coordinate;
+use PhpOffice\\PhpSpreadsheet\\Cell\\DataType;
+use Dompdf\\Dompdf;
+use Dompdf\\Options;
 
 class FinanceApiController extends ApiController
 {
