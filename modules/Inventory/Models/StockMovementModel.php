@@ -14,6 +14,7 @@ class StockMovementModel extends MasterModel
         'product_id',
         'organization_id',
         'organization_unit_id',
+        'location_id',
         'batch_id',
         'movement_date',
         'movement_type',
