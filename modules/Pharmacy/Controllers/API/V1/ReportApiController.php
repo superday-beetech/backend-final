@@ -440,6 +440,145 @@ class ReportApiController extends ApiController
     /**
      * Ambil seluruh baris Stock Summary untuk export.
      */
+    public function batchExpiryCsv()
+    {
+        try {
+            $data = $this->getBatchExpiryExportData();
+            $out = fopen('php://temp', 'r+');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['LAPORAN BATCH DAN KEDALUWARSA']);
+            fputcsv($out, ['Status', $data['filters']['expiry_status']]);
+            fputcsv($out, ['Batas hari', $data['filters']['days']]);
+            fputcsv($out, []);
+            fputcsv($out, $this->batchExpiryColumns());
+            foreach ($data['items'] as $i => $item) {
+                fputcsv($out, $this->batchExpiryRow($item, $i + 1));
+            }
+            rewind($out);
+            $content = stream_get_contents($out);
+            fclose($out);
+            return $this->downloadResponse('batch-expiry-' . date('Ymd-His') . '.csv', (string) $content, 'text/csv; charset=UTF-8');
+        } catch (InvalidArgumentException $e) {
+            return $this->errorResponse($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            return $this->handleError('Batch Expiry CSV', $e);
+        }
+    }
+
+    public function batchExpiryExcel()
+    {
+        $spreadsheet = null;
+        try {
+            $data = $this->getBatchExpiryExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Batch Expiry');
+            $columns = $this->batchExpiryColumns();
+            $last = Coordinate::stringFromColumnIndex(count($columns));
+            $sheet->mergeCells("A1:{$last}1");
+            $sheet->setCellValue('A1', 'LAPORAN BATCH DAN KEDALUWARSA');
+            $sheet->mergeCells("A2:{$last}2");
+            $sheet->setCellValue('A2', 'Status: ' . $data['filters']['expiry_status'] . ' | Batas hari: ' . $data['filters']['days'] . ' | Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($columns as $i => $label) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($i + 1) . '4', $label);
+            }
+            $row = 5;
+            foreach ($data['items'] as $i => $item) {
+                foreach ($this->batchExpiryRow($item, $i + 1) as $j => $value) {
+                    $sheet->setCellValue(Coordinate::stringFromColumnIndex($j + 1) . $row, $value);
+                }
+                $row++;
+            }
+            $sheet->getStyle("A1:{$last}1")->getFont()->setBold(true)->setSize(16);
+            $sheet->getStyle("A4:{$last}4")->getFont()->setBold(true);
+            foreach (range('A', $last) as $column) {
+                $sheet->getColumnDimension($column)->setAutoSize(true);
+            }
+            $sheet->freezePane('A5');
+            $sheet->setAutoFilter("A4:{$last}" . max(4, $row - 1));
+            $sheet->getPageSetup()->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE)->setPaperSize(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::PAPERSIZE_A4)->setFitToWidth(1)->setFitToHeight(0);
+            $sheet->getPageSetup()->setFitToPage(true);
+            $writer = new Xlsx($spreadsheet);
+            ob_start();
+            $writer->save('php://output');
+            $content = ob_get_clean();
+            return $this->downloadResponse('batch-expiry-' . date('Ymd-His') . '.xlsx', (string) $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (InvalidArgumentException $e) {
+            return $this->errorResponse($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            return $this->handleError('Batch Expiry Excel', $e);
+        } finally {
+            $spreadsheet?->disconnectWorksheets();
+        }
+    }
+
+    public function batchExpiryPdf()
+    {
+        try {
+            $data = $this->getBatchExpiryExportData();
+            $html = '<!doctype html><html lang="id"><head><meta charset="UTF-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:8px}h1{font-size:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:5px;text-align:left}th{background:#e8eef5}tr{page-break-inside:avoid}</style></head><body>';
+            $html .= '<h1>Laporan Batch dan Kedaluwarsa</h1><p>Status: ' . esc($data['filters']['expiry_status']) . ' | Batas hari: ' . (int) $data['filters']['days'] . ' | Dicetak: ' . esc(date('d-m-Y H:i:s')) . '</p><table><thead><tr>';
+            foreach ($this->batchExpiryColumns() as $label) {
+                $html .= '<th>' . esc($label) . '</th>';
+            }
+            $html .= '</tr></thead><tbody>';
+            foreach ($data['items'] as $i => $item) {
+                $html .= '<tr>';
+                foreach ($this->batchExpiryRow($item, $i + 1) as $value) {
+                    $html .= '<td>' . esc((string) $value) . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $dompdf = new Dompdf($options);
+            $dompdf->loadHtml($html, 'UTF-8');
+            $dompdf->setPaper('A4', 'landscape');
+            $dompdf->render();
+            return $this->downloadResponse('batch-expiry-' . date('Ymd-His') . '.pdf', $dompdf->output(), 'application/pdf');
+        } catch (InvalidArgumentException $e) {
+            return $this->errorResponse($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            return $this->handleError('Batch Expiry PDF', $e);
+        }
+    }
+
+    private function getBatchExpiryExportData(): array
+    {
+        $filters = $this->request->getGet();
+        $filters['page'] = 1;
+        $filters['per_page'] = 200;
+        $result = $this->reportService->getBatchExpiry($filters);
+        $total = (int) ($result['pagination']['total'] ?? 0);
+        if ($total > 5000) {
+            throw new InvalidArgumentException('Jumlah batch melebihi batas ekspor 5.000 baris. Persempit filter laporan.');
+        }
+        $items = $result['items'] ?? [];
+        $pages = (int) ($result['pagination']['total_pages'] ?? 1);
+        for ($page = 2; $page <= $pages; $page++) {
+            $filters['page'] = $page;
+            $next = $this->reportService->getBatchExpiry($filters);
+            $items = array_merge($items, $next['items'] ?? []);
+        }
+        if (count($items) !== $total) {
+            throw new InvalidArgumentException('Data batch berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        $result['items'] = $items;
+        return $result;
+    }
+
+    private function batchExpiryColumns(): array
+    {
+        return ['No', 'SKU', 'Produk', 'Kategori', 'Satuan', 'No. Batch', 'Tanggal Kedaluwarsa', 'Qty Diterima', 'Sisa Stok', 'Harga Modal', 'Status', 'Sisa Hari'];
+    }
+
+    private function batchExpiryRow(array $item, int $number): array
+    {
+        return [$number, $item['sku'] ?? '', $item['product_name'] ?? '', $item['category_name'] ?? '', $item['unit'] ?? '', $item['batch_number'] ?? '', $item['expired_at'] ?? '', (float) ($item['received_quantity'] ?? 0), (float) ($item['quantity_remaining'] ?? 0), (float) ($item['unit_cost'] ?? 0), $item['expiry_status'] ?? $item['status'] ?? '', (int) ($item['days_until_expiry'] ?? 0)];
+    }
+
     private function getStockSummaryExportData(): array
     {
         $filters = $this->request->getGet();

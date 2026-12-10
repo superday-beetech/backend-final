@@ -538,6 +538,12 @@ class ReportService
         $tenant = $this->currentTenant();
         $this->validateDateFilters($filters);
 
+        $days = max(1, min(3650, (int) ($filters['days'] ?? 90)));
+        $expiryStatus = (string) ($filters['expiry_status'] ?? 'all');
+        if (!in_array($expiryStatus, ['all', 'expired', 'expiring', 'safe'], true)) {
+            throw new InvalidArgumentException('Status kedaluwarsa tidak valid.');
+        }
+
         $builder = $this->db->table('product_batches pb')
             ->where('pb.organization_id', $tenant['organization_id'])
             ->where('pb.organization_unit_id', $tenant['organization_unit_id']);
@@ -561,7 +567,7 @@ class ReportService
                 WHEN pb.expired_at < CURDATE() THEN 'expired'
                 WHEN pb.expired_at <= DATE_ADD(
                     CURDATE(),
-                    INTERVAL " . (int) ($filters['days'] ?? 90) . " DAY
+                    INTERVAL " . $days . " DAY
                 ) THEN 'expiring'
                 ELSE 'safe'
             END AS expiry_status
