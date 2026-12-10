@@ -470,6 +470,349 @@ class InventoryService
             'items' => $items,
         ];
     }
+    public function getInventoryLocations(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $builder = $this->db->table('inventory_locations')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id']);
+
+        if (array_key_exists('is_active', $filters)) {
+            $builder->where('is_active', (int) (bool) $filters['is_active']);
+        }
+
+        return $builder->orderBy('is_default', 'DESC')
+            ->orderBy('location_name', 'ASC')
+            ->get()->getResultArray();
+    }
+
+    public function createInventoryLocation(array $data, int $userId): int
+    {
+        if ($userId < 1) {
+            throw new InvalidArgumentException('User tidak valid.');
+        }
+
+        $code = strtoupper(trim((string) ($data['location_code'] ?? '')));
+        $name = trim((string) ($data['location_name'] ?? ''));
+        $type = strtolower(trim((string) ($data['location_type'] ?? 'warehouse')));
+        $isActive = array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true;
+        $isDefault = (bool) ($data['is_default'] ?? false);
+        $notes = trim((string) ($data['notes'] ?? ''));
+
+        if ($code === '' || strlen($code) > 40 || !preg_match('/^[A-Z0-9][A-Z0-9._-]*$/', $code)) {
+            throw new InvalidArgumentException('Kode lokasi wajib diisi dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.');
+        }
+        if ($name === '' || mb_strlen($name) > 120) {
+            throw new InvalidArgumentException('Nama lokasi wajib diisi maksimal 120 karakter.');
+        }
+        if (!in_array($type, ['warehouse', 'store', 'rack', 'transit', 'other'], true)) {
+            throw new InvalidArgumentException('Jenis lokasi inventory tidak valid.');
+        }
+        if ($isDefault && !$isActive) {
+            throw new InvalidArgumentException('Lokasi default harus dalam keadaan aktif.');
+        }
+
+        $tenant = $this->currentTenant();
+        $this->db->transBegin();
+
+        try {
+            if ($isDefault) {
+                $this->db->table('inventory_locations')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('is_default', 1)
+                    ->update(['is_default' => 0]);
+            }
+
+            $inserted = $this->db->table('inventory_locations')->insert([
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'location_code' => $code,
+                'location_name' => $name,
+                'location_type' => $type,
+                'is_default' => $isDefault ? 1 : 0,
+                'is_active' => $isActive ? 1 : 0,
+                'notes' => $notes !== '' ? $notes : null,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+            if (!$inserted) {
+                throw new RuntimeException('Gagal membuat lokasi inventory.');
+            }
+
+            $id = (int) $this->db->insertID();
+            if ($id < 1) {
+                throw new RuntimeException('ID lokasi inventory tidak berhasil dibuat.');
+            }
+
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan lokasi inventory.');
+            }
+
+            return $id;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function getInventoryTransfers(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 10)));
+
+        $builder = $this->db->table('inventory_transfers t')
+            ->select('t.*, src.location_code AS from_location_code, src.location_name AS from_location_name, dst.location_code AS to_location_code, dst.location_name AS to_location_name')
+            ->join('inventory_locations src', 'src.id = t.from_location_id')
+            ->join('inventory_locations dst', 'dst.id = t.to_location_id')
+            ->where('t.organization_id', $tenant['organization_id'])
+            ->where('t.organization_unit_id', $tenant['organization_unit_id']);
+
+        if (!empty($filters['status'])) {
+            $builder->where('t.status', (string) $filters['status']);
+        }
+        if (!empty($filters['search'])) {
+            $builder->like('t.transfer_number', trim((string) $filters['search']));
+        }
+
+        $countBuilder = clone $builder;
+        $total = $countBuilder->countAllResults();
+        $items = $builder->orderBy('t.transfer_date', 'DESC')
+            ->orderBy('t.id', 'DESC')
+            ->get($perPage, ($page - 1) * $perPage)
+            ->getResultArray();
+
+        return [
+            'items' => $items,
+            'pagination' => $this->paginationData($page, $perPage, $total),
+        ];
+    }
+
+    public function createInventoryTransfer(array $data, int $userId): int
+    {
+        if ($userId < 1) {
+            throw new InvalidArgumentException('User tidak valid.');
+        }
+
+        $tenant = $this->currentTenant();
+        $fromId = $this->positiveInteger($data['from_location_id'] ?? null, 'Lokasi asal');
+        $toId = $this->positiveInteger($data['to_location_id'] ?? null, 'Lokasi tujuan');
+        if ($fromId === $toId) {
+            throw new InvalidArgumentException('Lokasi asal dan tujuan harus berbeda.');
+        }
+
+        $items = $data['items'] ?? null;
+        if (!is_array($items) || $items === [] || count($items) > 500) {
+            throw new InvalidArgumentException('Transfer harus memiliki 1 sampai 500 item.');
+        }
+
+        $fromId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'], $tenant['organization_unit_id'], $fromId
+        );
+        $toId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'], $tenant['organization_unit_id'], $toId
+        );
+
+        $normalized = [];
+        foreach ($items as $index => $item) {
+            if (!is_array($item)) {
+                throw new InvalidArgumentException('Format item transfer tidak valid.');
+            }
+            $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
+            $productId = $this->positiveInteger($item['product_id'] ?? null, 'Produk');
+            $quantity = $item['quantity'] ?? null;
+            if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
+                throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
+            }
+            if (isset($normalized[$batchId])) {
+                throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
+            }
+            $normalized[$batchId] = [
+                'batch_id' => $batchId,
+                'product_id' => $productId,
+                'quantity' => round((float) $quantity, 3),
+                'notes' => isset($item['notes']) ? trim((string) $item['notes']) : null,
+            ];
+        }
+
+        $this->db->transBegin();
+        try {
+            $number = 'TRF-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
+            $inserted = $this->db->table('inventory_transfers')->insert([
+                'transfer_number' => $number,
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'from_location_id' => $fromId,
+                'to_location_id' => $toId,
+                'transfer_date' => date('Y-m-d H:i:s'),
+                'status' => 'draft',
+                'notes' => isset($data['notes']) ? trim((string) $data['notes']) : null,
+                'created_by' => $userId,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            if (!$inserted) {
+                throw new RuntimeException('Gagal membuat dokumen transfer inventory.');
+            }
+            $transferId = (int) $this->db->insertID();
+
+            foreach ($normalized as $line) {
+                $batch = $this->db->query(
+                    'SELECT id, product_id, unit_cost FROM product_batches
+                     WHERE id = ? AND product_id = ?
+                       AND organization_id = ? AND organization_unit_id = ?',
+                    [$line['batch_id'], $line['product_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batch === null) {
+                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                }
+                $this->db->table('inventory_transfer_items')->insert([
+                    'transfer_id' => $transferId,
+                    'product_id' => $line['product_id'],
+                    'batch_id' => $line['batch_id'],
+                    'quantity' => $line['quantity'],
+                    'unit_cost' => (float) $batch['unit_cost'],
+                    'notes' => $line['notes'],
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan dokumen transfer inventory.');
+            }
+            return $transferId;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function postInventoryTransfer(int $transferId, int $userId): array
+    {
+        if ($transferId < 1 || $userId < 1) {
+            throw new InvalidArgumentException('ID transfer atau user tidak valid.');
+        }
+
+        $tenant = $this->currentTenant();
+        $this->db->transBegin();
+
+        try {
+            $transfer = $this->db->query(
+                'SELECT * FROM inventory_transfers
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [$transferId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+
+            if ($transfer === null) {
+                throw new RuntimeException('Dokumen transfer inventory tidak ditemukan.');
+            }
+            if ($transfer['status'] !== 'draft') {
+                throw new RuntimeException('Hanya transfer berstatus draft yang dapat diposting.');
+            }
+
+            $fromId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'], $tenant['organization_unit_id'], (int) $transfer['from_location_id']
+            );
+            $toId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'], $tenant['organization_unit_id'], (int) $transfer['to_location_id']
+            );
+
+            $items = $this->db->query(
+                'SELECT * FROM inventory_transfer_items
+                 WHERE transfer_id = ? ORDER BY batch_id ASC, id ASC FOR UPDATE',
+                [$transferId]
+            )->getResultArray();
+            if ($items === []) {
+                throw new RuntimeException('Transfer tidak memiliki item.');
+            }
+
+            foreach ($items as $item) {
+                $batchId = (int) $item['batch_id'];
+                $productId = (int) $item['product_id'];
+                $quantity = round((float) $item['quantity'], 3);
+                $source = $this->db->table('inventory_balances')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('location_id', $fromId)
+                    ->where('product_id', $productId)
+                    ->where('batch_id', $batchId)
+                    ->get()->getRowArray();
+
+                if ($source === null || (float) $source['quantity_available'] + 0.000001 < $quantity) {
+                    throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk transfer batch ' . $batchId . '.');
+                }
+
+                $this->inventoryBalances->decreaseBatchBalance(
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $fromId, $productId, $batchId, $quantity
+                );
+                $this->inventoryBalances->increaseBatchBalance(
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $toId, $productId, $batchId, $quantity, (float) $item['unit_cost']
+                );
+
+                foreach ([
+                    ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
+                    ['location_id' => $toId, 'movement_type' => 'in', 'quantity_in' => $quantity, 'quantity_out' => 0],
+                ] as $movement) {
+                    $ok = $this->stockMovementModel->insert([
+                        'product_id' => $productId,
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'location_id' => $movement['location_id'],
+                        'batch_id' => $batchId,
+                        'movement_date' => date('Y-m-d H:i:s'),
+                        'movement_type' => $movement['movement_type'],
+                        'reference_type' => 'inventory_transfer',
+                        'reference_id' => $transferId,
+                        'quantity_in' => $movement['quantity_in'],
+                        'quantity_out' => $movement['quantity_out'],
+                        'unit_cost' => (float) $item['unit_cost'],
+                        'notes' => 'Transfer ' . $transfer['transfer_number'],
+                        'created_by' => $userId,
+                    ]);
+                    if (!$ok) {
+                        throw new RuntimeException('Gagal mencatat mutasi transfer inventory.');
+                    }
+                }
+            }
+
+            $this->db->table('inventory_transfers')
+                ->where('id', $transferId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', 'draft')
+                ->update([
+                    'status' => 'posted',
+                    'posted_by' => $userId,
+                    'posted_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+
+            if ($this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Status transfer gagal diperbarui.');
+            }
+
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal memposting transfer inventory.');
+            }
+
+            return [
+                'transfer_id' => $transferId,
+                'transfer_number' => $transfer['transfer_number'],
+                'status' => 'posted',
+                'total_items' => count($items),
+            ];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
     private function paginationData(
         int $page,
         int $perPage,
