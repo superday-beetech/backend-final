@@ -1220,17 +1220,14 @@ class InventoryService
                         (string) ($batch['batch_number'] ?? '')
                     );
 
-                    // Quantity batch menggunakan satuan Goods Receipt.
+                                        $batchNumber = $batchNumber !== '' ? $batchNumber : null;
+
+                    // External lot/batch number is optional descriptive data.
+                    // Every stock layer receives its own internal lot identity.
+
+// Quantity batch menggunakan satuan Goods Receipt.
                     $quantity = $batch['quantity'] ?? 0;
-                    $expiredAt = $batch['expired_at'] ?? null;
-
-                    if ($batchNumber === '') {
-                        throw new RuntimeException(
-                            'Nomor batch wajib diisi.'
-                        );
-                    }
-
-                    if (
+                    $expiredAt = $batch['expired_at'] ?? null;if (
                         !is_numeric($quantity) ||
                         !is_finite((float) $quantity) ||
                         (float) $quantity <= 0
@@ -1271,6 +1268,7 @@ class InventoryService
 
                     // Buat Product Batch.
                     $batchId = $this->productBatchModel->insert([
+                        'lot_code'              => $this->generateLotCode(),
                         'product_id'            => (int) $item['product_id'],
                         'organization_id'       => $tenant['organization_id'],
                         'organization_unit_id'  => $tenant['organization_unit_id'],
@@ -1415,6 +1413,7 @@ class InventoryService
         $batches = $this->db->query(
             "SELECT
                 id,
+                lot_code,
                 batch_number,
                 expired_at,
                 quantity_remaining,
@@ -1450,6 +1449,7 @@ class InventoryService
 
             $allocation[] = [
                 'batch_id'     => (int) $batch['id'],
+                'lot_code'     => $batch['lot_code'],
                 'batch_number' => $batch['batch_number'],
                 'expired_at'   => $batch['expired_at'],
                 'quantity'     => $allocated,
@@ -1471,6 +1471,15 @@ class InventoryService
     /**
      * Validate YYYY-MM-DD date.
      */
+    /**
+     * Generate an immutable internal identity for one inventory lot.
+     * Supplier/manufacturer lot numbers remain optional descriptive data.
+     */
+    private function generateLotCode(): string
+    {
+        return 'LOT-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(5)));
+    }
+
     private function isValidDate(string $date): bool
     {
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
