@@ -179,6 +179,7 @@ class InventoryApiController extends ApiController
                 $productId,
                 (float) $quantity,
                 $this->request->getGet('location_id') !== null
+                    && $this->request->getGet('location_id') !== ''
                     ? (int) $this->request->getGet('location_id')
                     : null
             ),
