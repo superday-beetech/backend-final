@@ -54,20 +54,92 @@ jobs:
         run: find app modules -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Import repository export into disposable MySQL
-        run: mysql --host=127.0.0.1 --port=3306 --user=root --password=root < modules/Core/Database/Migrations/cakra_apps.sql
+        run: |
+          mysql --host=127.0.0.1 --port=3306 --user=root --password=root < modules/Core/Database/Migrations/cakra_apps.sql
+          mysql --host=127.0.0.1 --port=3306 --user=root --password=root -e "CREATE DATABASE IF NOT EXISTS cakra CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 
-      - name: Validate version, existing data and CHECK enforcement
+      - name: Configure isolated CI4 connections and single-migration test command
+        run: |
+          cat > .env <<'ENV'
+          CI_ENVIRONMENT = development
+          database.default.hostname = 127.0.0.1
+          database.default.database = cakra
+          database.default.username = root
+          database.default.password = root
+          database.default.DBDriver = MySQLi
+          database.default.port = 3306
+          database.apps.hostname = 127.0.0.1
+          database.apps.database = cakra_apps
+          database.apps.username = root
+          database.apps.password = root
+          database.apps.DBDriver = MySQLi
+          database.apps.port = 3306
+          ENV
+
+          mkdir -p app/Commands
+          cat > app/Commands/TestInventoryInvariantMigration.php <<'PHP'
+          <?php
+
+          declare(strict_types=1);
+
+          namespace App\\Commands;
+
+          use CodeIgniter\\CLI\\BaseCommand;
+          use RuntimeException;
+
+          final class TestInventoryInvariantMigration extends BaseCommand
+          {
+              protected $group = 'Tests';
+              protected $name = 'test:inventory-invariant-migration';
+              protected $description = 'Runs only the inventory invariant migration through CI4 MigrationRunner.';
+
+              public function run(array $params)
+              {
+                  $runner = service('migrations');
+                  $migrationPath = ROOTPATH . 'modules/Core/Database/Migrations/2026-12-10-090000_EnforceInventoryBalanceInvariants.php';
+
+                  if (! $runner->force($migrationPath, 'Modules\\\\Core', 'apps')) {
+                      throw new RuntimeException('CI4 MigrationRunner did not complete the inventory invariant migration.');
+                  }
+
+                  CLI::write('CI4 MigrationRunner executed the inventory invariant migration on the apps group.', 'green');
+              }
+          }
+          PHP
+
+      - name: Execute migration through CI4 MigrationRunner
+        run: php spark test:inventory-invariant-migration
+
+      - name: Verify migration history and CHECK enforcement
         run: |
           php <<'PHP'
           <?php
           mysqli_report(MYSQLI_REPORT_OFF);
+
+          $meta = new mysqli('127.0.0.1', 'root', 'root', 'cakra', 3306);
+          if ($meta->connect_errno) {
+              throw new RuntimeException('Cannot connect to migration metadata database: ' . $meta->connect_error);
+          }
+
+          $history = $meta->query(
+              "SELECT id FROM migrations
+               WHERE version = '2026-12-10-090000'
+                 AND class = 'EnforceInventoryBalanceInvariants'
+                 AND `group` = 'apps'
+                 AND namespace = 'Modules\\\\Core'
+               LIMIT 1"
+          );
+          if (!$history || $history->num_rows !== 1) {
+              throw new RuntimeException('CI4 migration history record was not written to the default metadata database.');
+          }
+
           $db = new mysqli('127.0.0.1', 'root', 'root', 'cakra_apps', 3306);
           if ($db->connect_errno) {
-              throw new RuntimeException('Cannot connect to disposable MySQL: ' . $db->connect_error);
+              throw new RuntimeException('Cannot connect to apps database: ' . $db->connect_error);
           }
 
           $version = (string) $db->query('SELECT VERSION()')->fetch_row()[0];
-          if (!preg_match('/^(\d+)\.(\d+)\.(\d+)/', $version, $matches)) {
+          if (!preg_match('/^(\\d+)\\.(\\d+)\\.(\\d+)/', $version, $matches)) {
               throw new RuntimeException('Cannot parse MySQL version: ' . $version);
           }
           $versionId = ((int) $matches[1] * 10000) + ((int) $matches[2] * 100) + (int) $matches[3];
@@ -75,62 +147,32 @@ jobs:
               throw new RuntimeException('MySQL 8.0.16+ is required; found ' . $version);
           }
 
-          $violations = $db->query(
-              'SELECT id FROM inventory_balances
-               WHERE quantity_on_hand < 0
-                  OR quantity_reserved < 0
-                  OR quantity_available < 0
-                  OR unit_cost < 0
-                  OR quantity_reserved > quantity_on_hand
-                  OR quantity_available <> quantity_on_hand - quantity_reserved
-               LIMIT 1'
-          );
-          if (!$violations) {
-              throw new RuntimeException('Invariant preflight query failed: ' . $db->error);
-          }
-          if ($violations->num_rows > 0) {
-              $row = $violations->fetch_assoc();
-              throw new RuntimeException('Dump contains invariant violation at inventory_balances.id=' . $row['id']);
-          }
-
-          $constraint = 'chk_inventory_balances_quantity_invariant';
-          $stmt = $db->prepare(
-              'SELECT cc.CHECK_CLAUSE
+          $constraint = $db->query(
+              "SELECT cc.CHECK_CLAUSE
                FROM information_schema.TABLE_CONSTRAINTS tc
                INNER JOIN information_schema.CHECK_CONSTRAINTS cc
                   ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
                  AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
                WHERE tc.CONSTRAINT_SCHEMA = DATABASE()
-                 AND tc.TABLE_NAME = ?
-                 AND tc.CONSTRAINT_NAME = ?
-                 AND tc.CONSTRAINT_TYPE = "CHECK"'
+                 AND tc.TABLE_NAME = 'inventory_balances'
+                 AND tc.CONSTRAINT_NAME = 'chk_inventory_balances_quantity_invariant'
+                 AND tc.CONSTRAINT_TYPE = 'CHECK'"
           );
-          $table = 'inventory_balances';
-          $stmt->bind_param('ss', $table, $constraint);
-          $stmt->execute();
-          $existing = $stmt->get_result()->fetch_assoc();
+          if (!$constraint || $constraint->num_rows !== 1) {
+              throw new RuntimeException('CI4 migration did not create the expected CHECK constraint in cakra_apps.');
+          }
 
-          $expected = 'quantity_on_hand>=0andquantity_reserved>=0andquantity_available>=0andunit_cost>=0andquantity_reserved<=quantity_on_handandquantity_available=quantity_on_hand-quantity_reserved';
+          $clause = (string) $constraint->fetch_assoc()['CHECK_CLAUSE'];
           $normalize = static fn (string $value): string =>
-              (string) preg_replace('/[\s\x60()]+/', '', strtolower($value));
-
-          if ($existing !== null) {
-              if ($normalize((string) $existing['CHECK_CLAUSE']) !== $expected) {
-                  throw new RuntimeException('Existing inventory CHECK constraint has a different definition.');
-              }
-          } else {
-              $db->query(
-                  'ALTER TABLE inventory_balances
-                   ADD CONSTRAINT ' . $constraint . '
-                   CHECK (
-                       quantity_on_hand >= 0
-                       AND quantity_reserved >= 0
-                       AND quantity_available >= 0
-                       AND unit_cost >= 0
-                       AND quantity_reserved <= quantity_on_hand
-                       AND quantity_available = quantity_on_hand - quantity_reserved
-                   )'
-              );
+              (string) preg_replace('/[\\s\\x60()]+/', '', strtolower($value));
+          $expected = $normalize(
+              'quantity_on_hand >= 0 AND quantity_reserved >= 0
+               AND quantity_available >= 0 AND unit_cost >= 0
+               AND quantity_reserved <= quantity_on_hand
+               AND quantity_available = quantity_on_hand - quantity_reserved'
+          );
+          if ($normalize($clause) !== $expected) {
+              throw new RuntimeException('CHECK constraint definition differs from the required inventory invariant.');
           }
 
           $probeId = (int) $db->query('SELECT COALESCE(MAX(id), 0) + 1 FROM inventory_balances')->fetch_row()[0];
@@ -146,5 +188,5 @@ jobs:
               throw new RuntimeException('MySQL accepted an invalid inventory balance; CHECK is not enforced.');
           }
 
-          echo "MySQL {$version}: preflight passed and CHECK constraint rejects invalid balances.\n";
+          echo "MySQL {$version}: CI4 migration history, CHECK definition and rejection test passed.\\n";
           PHP
