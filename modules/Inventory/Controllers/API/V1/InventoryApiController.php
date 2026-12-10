@@ -11,6 +11,12 @@ use Modules\Inventory\Services\InventoryService;
 use Modules\Master\Services\ProductRecallService;
 use RuntimeException;
 use Throwable;
+use Dompdf\Dompdf;
+use Dompdf\Options;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class InventoryApiController extends ApiController
 {
@@ -516,4 +522,755 @@ class InventoryApiController extends ApiController
             );
         }
     }
+
+    /**
+     * Ekspor seluruh riwayat mutasi sesuai filter yang sama dengan movements().
+     */
+
+
+
+    public function stockOpnamesCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getOpnameExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN STOCK OPNAME']);
+            fputcsv($stream, ['Total Opname', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, ['No', 'Nomor Opname', 'Tanggal', 'Status', 'Catatan']);
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, [
+                    $index + 1,
+                    $this->exportSafeText($item['opname_number'] ?? ''),
+                    (string) ($item['opname_date'] ?? ''),
+                    $this->exportSafeText($item['status'] ?? ''),
+                    $this->exportSafeText($item['notes'] ?? ''),
+                ]);
+            }
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->movementExportDownload('stock-opname.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function stockOpnamesExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+        try {
+            $data = $this->getOpnameExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Stock Opname');
+            $headers = ['No', 'Nomor Opname', 'Tanggal', 'Status', 'Catatan'];
+            $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN STOCK OPNAME');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Opname: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+            }
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                $values = [
+                    $index + 1,
+                    (string) ($item['opname_number'] ?? ''),
+                    (string) ($item['opname_date'] ?? ''),
+                    (string) ($item['status'] ?? ''),
+                    (string) ($item['notes'] ?? ''),
+                ];
+                foreach ($values as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($headers)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+            return $this->movementExportDownload('stock-opname.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function stockOpnamesPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getOpnameExportData();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:9px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:5px;text-align:left}th{background:#eee}
+            </style></head><body><h1>Laporan Stock Opname</h1>';
+            $html .= '<p>Total opname: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
+            $html .= '<table><thead><tr><th>No</th><th>Nomor Opname</th><th>Tanggal</th><th>Status</th><th>Catatan</th></tr></thead><tbody>';
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr><td>' . ($index + 1) . '</td>';
+                foreach (['opname_number', 'opname_date', 'status', 'notes'] as $field) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+            return $this->movementExportDownload('stock-opname.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getOpnameExportData(): array
+    {
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'status' => trim((string) ($this->request->getGet('status') ?? '')),
+        ];
+        $pageSize = 100;
+        $first = $this->inventoryService->getOpnames(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 opname. Persempit filter terlebih dahulu.'
+            );
+        }
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getOpnames(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+        if (count($items) !== $total) {
+            throw new RuntimeException('Jumlah opname berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        return ['items' => $items, 'total' => $total];
+    }
+
+    public function batchesCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getBatchExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN PRODUCT BATCH']);
+            fputcsv($stream, ['Total Batch', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, ['No', 'SKU', 'Produk', 'Nomor Batch', 'Kedaluwarsa', 'Diterima', 'Sisa Stok', 'Biaya / Unit', 'Status']);
+
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, [
+                    $index + 1,
+                    $this->exportSafeText($item['sku'] ?? ''),
+                    $this->exportSafeText($item['product_name'] ?? ''),
+                    $this->exportSafeText($item['batch_number'] ?? ''),
+                    (string) ($item['expired_at'] ?? ''),
+                    (float) ($item['received_quantity'] ?? 0),
+                    (float) ($item['quantity_remaining'] ?? 0),
+                    (float) ($item['unit_cost'] ?? 0),
+                    $this->exportSafeText($item['status'] ?? ''),
+                ]);
+            }
+
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->movementExportDownload('product-batch.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function batchesExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+        try {
+            $data = $this->getBatchExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Product Batch');
+            $headers = ['No', 'SKU', 'Produk', 'Nomor Batch', 'Kedaluwarsa', 'Diterima', 'Sisa Stok', 'Biaya / Unit', 'Status'];
+            $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN PRODUCT BATCH');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Batch: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+            }
+
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                $values = [
+                    $index + 1,
+                    (string) ($item['sku'] ?? ''),
+                    (string) ($item['product_name'] ?? ''),
+                    (string) ($item['batch_number'] ?? ''),
+                    (string) ($item['expired_at'] ?? ''),
+                    (float) ($item['received_quantity'] ?? 0),
+                    (float) ($item['quantity_remaining'] ?? 0),
+                    (float) ($item['unit_cost'] ?? 0),
+                    (string) ($item['status'] ?? ''),
+                ];
+                foreach ($values as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value) || is_float($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($headers)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+            return $this->movementExportDownload('product-batch.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function batchesPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getBatchExportData();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:8px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:4px;text-align:left}th{background:#eee}
+            </style></head><body><h1>Laporan Product Batch</h1>';
+            $html .= '<p>Total batch: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
+            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Produk</th><th>Nomor Batch</th><th>Kedaluwarsa</th><th>Diterima</th><th>Sisa Stok</th><th>Biaya / Unit</th><th>Status</th></tr></thead><tbody>';
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr><td>' . ($index + 1) . '</td>';
+                foreach (['sku', 'product_name', 'batch_number', 'expired_at'] as $field) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '<td>' . (float) ($item['received_quantity'] ?? 0) . '</td>';
+                $html .= '<td>' . (float) ($item['quantity_remaining'] ?? 0) . '</td>';
+                $html .= '<td>' . (float) ($item['unit_cost'] ?? 0) . '</td>';
+                $html .= '<td>' . htmlspecialchars((string) ($item['status'] ?? ''), ENT_QUOTES, 'UTF-8') . '</td></tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+            return $this->movementExportDownload('product-batch.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getBatchExportData(): array
+    {
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'status' => trim((string) ($this->request->getGet('status') ?? '')),
+        ];
+        $pageSize = 100;
+        $first = $this->inventoryService->getBatches(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 batch. Persempit filter terlebih dahulu.'
+            );
+        }
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getBatches(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+        if (count($items) !== $total) {
+            throw new RuntimeException('Jumlah batch berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        return ['items' => $items, 'total' => $total];
+    }
+
+    public function stockOverviewCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getStockOverviewExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN RINGKASAN STOK']);
+            fputcsv($stream, ['Total Produk', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch']);
+
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, [
+                    $index + 1,
+                    $this->exportSafeText($item['sku'] ?? ''),
+                    $this->exportSafeText($item['barcode'] ?? ''),
+                    $this->exportSafeText($item['product_name'] ?? ''),
+                    (float) ($item['available_stock'] ?? 0),
+                    (float) ($item['expired_stock'] ?? 0),
+                    (int) ($item['batch_count'] ?? 0),
+                ]);
+            }
+
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+
+            return $this->movementExportDownload('ringkasan-stok.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function stockOverviewExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+
+        try {
+            $data = $this->getStockOverviewExportData();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Ringkasan Stok');
+            $headers = ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch'];
+            $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN RINGKASAN STOK');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Produk: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+            }
+
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                $values = [
+                    $index + 1,
+                    (string) ($item['sku'] ?? ''),
+                    (string) ($item['barcode'] ?? ''),
+                    (string) ($item['product_name'] ?? ''),
+                    (float) ($item['available_stock'] ?? 0),
+                    (float) ($item['expired_stock'] ?? 0),
+                    (int) ($item['batch_count'] ?? 0),
+                ];
+                foreach ($values as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value) || is_float($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($headers)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+
+            return $this->movementExportDownload(
+                'ringkasan-stok.xlsx',
+                $content,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            );
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function stockOverviewPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getStockOverviewExportData();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:9px}
+                table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:5px;text-align:left}
+                th{background:#eee}
+            </style></head><body><h1>Laporan Ringkasan Stok</h1>';
+            $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
+            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th></tr></thead><tbody>';
+
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr><td>' . ($index + 1) . '</td>';
+                foreach (['sku', 'barcode', 'product_name'] as $field) {
+                    $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '<td>' . (float) ($item['available_stock'] ?? 0) . '</td>';
+                $html .= '<td>' . (float) ($item['expired_stock'] ?? 0) . '</td>';
+                $html .= '<td>' . (int) ($item['batch_count'] ?? 0) . '</td></tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+
+            return $this->movementExportDownload('ringkasan-stok.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getStockOverviewExportData(): array
+    {
+        $filters = ['search' => trim((string) ($this->request->getGet('search') ?? ''))];
+        $pageSize = 100;
+        $first = $this->inventoryService->getStockOverview(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 produk. Persempit pencarian terlebih dahulu.'
+            );
+        }
+
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getStockOverview(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+
+        if (count($items) !== $total) {
+            throw new RuntimeException(
+                'Jumlah produk berubah saat ekspor. Silakan ulangi ekspor.'
+            );
+        }
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function exportSafeText($value): string
+    {
+        $value = (string) ($value ?? '');
+        return preg_match('/^[\s]*[=+\-@]/u', $value) ? "'" . $value : $value;
+    }
+
+    public function movementsCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getMovementExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN PERGERAKAN STOK']);
+            fputcsv($stream, ['Total Mutasi', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            fputcsv($stream, array_column($this->movementExportColumns(), 'label'));
+
+            foreach ($data['items'] as $index => $item) {
+                fputcsv($stream, $this->movementExportRow($item, $index + 1, true));
+            }
+
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+
+            return $this->movementExportDownload(
+                'mutasi-stok.csv',
+                $content,
+                'text/csv; charset=UTF-8'
+            );
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    public function movementsExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+
+        try {
+            $data = $this->getMovementExportData();
+            $columns = $this->movementExportColumns();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Mutasi Stok');
+            $lastColumn = Coordinate::stringFromColumnIndex(count($columns));
+
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN PERGERAKAN STOK');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Mutasi: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+
+            foreach ($columns as $index => $column) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $column['label']);
+            }
+
+            $row = 6;
+            foreach ($data['items'] as $index => $item) {
+                foreach ($this->movementExportRow($item, $index + 1) as $columnIndex => $value) {
+                    $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
+                    if (is_int($value) || is_float($value)) {
+                        $sheet->setCellValue($cell, $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, (string) $value, DataType::TYPE_STRING);
+                    }
+                }
+                $row++;
+            }
+
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            foreach (range(1, count($columns)) as $columnIndex) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
+            }
+
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+
+            return $this->movementExportDownload(
+                'mutasi-stok.xlsx',
+                $content,
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            );
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function movementsPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getMovementExportData();
+            $columns = $this->movementExportColumns();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>
+                body{font-family:DejaVu Sans,sans-serif;font-size:7px}
+                h1{font-size:15px}table{width:100%;border-collapse:collapse}
+                th,td{border:1px solid #bbb;padding:3px;text-align:left}
+                th{background:#eee}
+            </style></head><body><h1>Laporan Pergerakan Stok</h1>';
+            $html .= '<p>Total mutasi: ' . (int) $data['total'] . ' | Dicetak: '
+                . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p><table><thead><tr>';
+
+            foreach ($columns as $column) {
+                $html .= '<th>' . htmlspecialchars($column['label'], ENT_QUOTES, 'UTF-8') . '</th>';
+            }
+            $html .= '</tr></thead><tbody>';
+
+            foreach ($data['items'] as $index => $item) {
+                $html .= '<tr>';
+                foreach ($this->movementExportRow($item, $index + 1) as $value) {
+                    $html .= '<td>' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+
+            return $this->movementExportDownload('mutasi-stok.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->movementExportError($e);
+        }
+    }
+
+    private function getMovementExportData(): array
+    {
+        $filters = $this->request->getGet();
+        unset($filters['page'], $filters['per_page']);
+
+        $pageSize = 100;
+        $first = $this->inventoryService->getMovements(array_merge($filters, [
+            'page' => 1,
+            'per_page' => $pageSize,
+        ]));
+        $total = (int) ($first['pagination']['total'] ?? 0);
+
+        if ($total > 5000) {
+            throw new InvalidArgumentException(
+                'Hasil ekspor melebihi batas 5.000 mutasi. Persempit filter terlebih dahulu.'
+            );
+        }
+
+        $items = $first['items'] ?? [];
+        $pages = (int) ceil($total / $pageSize);
+
+        for ($page = 2; $page <= $pages; $page++) {
+            $result = $this->inventoryService->getMovements(array_merge($filters, [
+                'page' => $page,
+                'per_page' => $pageSize,
+            ]));
+            $items = array_merge($items, $result['items'] ?? []);
+        }
+
+        if (count($items) !== $total) {
+            throw new RuntimeException(
+                'Jumlah mutasi berubah saat ekspor. Silakan ulangi ekspor.'
+            );
+        }
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function movementExportColumns(): array
+    {
+        return [
+            ['label' => 'No'],
+            ['label' => 'Tanggal'],
+            ['label' => 'SKU'],
+            ['label' => 'Produk'],
+            ['label' => 'Batch'],
+            ['label' => 'Jenis Mutasi'],
+            ['label' => 'Tipe Referensi'],
+            ['label' => 'ID Referensi'],
+            ['label' => 'Stok Masuk'],
+            ['label' => 'Stok Keluar'],
+            ['label' => 'Biaya / Unit'],
+            ['label' => 'Catatan'],
+        ];
+    }
+
+    private function movementExportRow(array $item, int $number, bool $neutralizeFormula = false): array
+    {
+        $text = static function ($value) use ($neutralizeFormula): string {
+            $value = (string) ($value ?? '');
+            return $neutralizeFormula && preg_match('/^[\s]*[=+\-@]/u', $value)
+                ? "'" . $value
+                : $value;
+        };
+
+        return [
+            $number,
+            $text($item['movement_date'] ?? ''),
+            $text($item['sku'] ?? ''),
+            $text($item['product_name'] ?? ''),
+            $text($item['batch_number'] ?? ''),
+            $text($item['movement_type'] ?? ''),
+            $text($item['reference_type'] ?? ''),
+            (int) ($item['reference_id'] ?? 0),
+            (float) ($item['quantity_in'] ?? 0),
+            (float) ($item['quantity_out'] ?? 0),
+            (float) ($item['unit_cost'] ?? 0),
+            $text($item['notes'] ?? ''),
+        ];
+    }
+
+    private function movementExportDownload(string $filename, string $content, string $mime): ResponseInterface
+    {
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Content-Length', (string) strlen($content))
+            ->setBody($content);
+    }
+
+    private function movementExportError(Throwable $e): ResponseInterface
+    {
+        if ($e instanceof InvalidArgumentException) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+        }
+
+        log_message('error', '[InventoryApiController] Export mutasi gagal: {message}', [
+            'message' => $e->getMessage(),
+        ]);
+
+        return $this->response->setStatusCode(500)->setJSON([
+            'status' => 'error',
+            'message' => 'Gagal mengekspor riwayat mutasi stok.',
+        ]);
+    }
+
 }
