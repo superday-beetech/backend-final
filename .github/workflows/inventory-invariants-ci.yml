@@ -82,9 +82,10 @@ jobs:
 
           declare(strict_types=1);
 
-          namespace App\\Commands;
+          namespace App\Commands;
 
-          use CodeIgniter\\CLI\\BaseCommand;
+          use CodeIgniter\CLI\BaseCommand;
+          use CodeIgniter\CLI\CLI;
           use RuntimeException;
 
           final class TestInventoryInvariantMigration extends BaseCommand
@@ -98,7 +99,7 @@ jobs:
                   $runner = service('migrations');
                   $migrationPath = ROOTPATH . 'modules/Core/Database/Migrations/2026-12-10-090000_EnforceInventoryBalanceInvariants.php';
 
-                  if (! $runner->force($migrationPath, 'Modules\\\\Core', 'apps')) {
+                  if (! $runner->force($migrationPath, 'Modules\\Core', 'apps')) {
                       throw new RuntimeException('CI4 MigrationRunner did not complete the inventory invariant migration.');
                   }
 
@@ -126,7 +127,7 @@ jobs:
                WHERE version = '2026-12-10-090000'
                  AND class = 'EnforceInventoryBalanceInvariants'
                  AND `group` = 'apps'
-                 AND namespace = 'Modules\\\\Core'
+                 AND namespace = 'Modules\\Core'
                LIMIT 1"
           );
           if (!$history || $history->num_rows !== 1) {
