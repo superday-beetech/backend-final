@@ -516,6 +516,16 @@ class InventoryService
         $this->db->transBegin();
 
         try {
+            $existingDefault = $this->db->table('inventory_locations')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_default', 1)
+                ->where('is_active', 1)
+                ->countAllResults();
+            if ($existingDefault === 0) {
+                $isDefault = true;
+            }
+
             if ($isDefault) {
                 $this->db->table('inventory_locations')
                     ->where('organization_id', $tenant['organization_id'])
@@ -668,7 +678,7 @@ class InventoryService
                 if ($batch === null) {
                     throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
                 }
-                $this->db->table('inventory_transfer_items')->insert([
+                $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
                     'product_id' => $line['product_id'],
                     'batch_id' => $line['batch_id'],
@@ -678,6 +688,9 @@ class InventoryService
                     'created_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
+                if (!$lineInserted) {
+                    throw new RuntimeException('Gagal menyimpan detail transfer inventory.');
+                }
             }
 
             if (!$this->db->transCommit()) {
@@ -734,6 +747,16 @@ class InventoryService
                 $batchId = (int) $item['batch_id'];
                 $productId = (int) $item['product_id'];
                 $quantity = round((float) $item['quantity'], 3);
+                $batch = $this->db->query(
+                    'SELECT id FROM product_batches
+                     WHERE id = ? AND product_id = ?
+                       AND organization_id = ? AND organization_unit_id = ?
+                     FOR UPDATE',
+                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batch === null) {
+                    throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                }
                 $source = $this->db->table('inventory_balances')
                     ->where('organization_id', $tenant['organization_id'])
                     ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -1307,6 +1330,12 @@ class InventoryService
                     $countedQuantity - $systemQuantity,
                     3
                 );
+
+                if ((float) $balance['quantity_reserved'] - $countedQuantity > 0.0005) {
+                    throw new RuntimeException(
+                        "Jumlah fisik batch {$batch['lot_code']} lebih kecil dari stok yang sedang direservasi."
+                    );
+                }
 
                 // Perbarui saldo lokasi hasil hitung fisik.
                 $this->inventoryBalances->syncBatchBalance(
