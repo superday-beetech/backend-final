@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 05:35 AM
+-- Generation Time: Dec 10, 2026 at 05:54 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -493,6 +493,54 @@ CREATE TABLE `goods_receipt_items` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `inventory_balances`
+--
+
+CREATE TABLE `inventory_balances` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED NOT NULL DEFAULT '0',
+  `quantity_on_hand` decimal(18,3) NOT NULL DEFAULT '0.000',
+  `quantity_reserved` decimal(18,3) NOT NULL DEFAULT '0.000',
+  `quantity_available` decimal(18,3) NOT NULL DEFAULT '0.000',
+  `unit_cost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `inventory_locations`
+--
+
+CREATE TABLE `inventory_locations` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_code` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `location_name` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `location_type` enum('warehouse','store','rack','transit','other') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'warehouse',
+  `is_default` tinyint(1) NOT NULL DEFAULT '0',
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ;
+
+--
+-- Dumping data for table `inventory_locations`
+--
+
+INSERT INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_id`, `location_code`, `location_name`, `location_type`, `is_default`, `is_active`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 'WH-MAIN', 'Gudang Utama', 'warehouse', 1, 1, NULL, '2026-12-10 12:53:32', '2026-12-10 12:53:32');
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `master_code_counters`
 --
 
@@ -852,6 +900,56 @@ INSERT INTO `product_drug_classes` (`id`, `code`, `label`, `sort_order`, `is_act
 (5, 'psikotropika', 'Psikotropika', 5, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
 (6, 'alkes', 'Alat Kesehatan', 6, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
 (7, 'umum', 'Umum', 7, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `product_inventory_settings`
+--
+
+CREATE TABLE `product_inventory_settings` (
+  `product_id` bigint UNSIGNED NOT NULL,
+  `tracking_method` enum('none','lot','serial') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'lot',
+  `requires_expiry` tinyint(1) NOT NULL DEFAULT '0',
+  `allow_negative_stock` tinyint(1) NOT NULL DEFAULT '0',
+  `costing_method` enum('fifo','weighted_average') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'fifo',
+  `stock_managed` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ;
+
+--
+-- Dumping data for table `product_inventory_settings`
+--
+
+INSERT INTO `product_inventory_settings` (`product_id`, `tracking_method`, `requires_expiry`, `allow_negative_stock`, `costing_method`, `stock_managed`, `created_at`, `updated_at`) VALUES
+(1, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(3, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(4, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(5, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(6, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(7, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(8, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(9, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(10, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(11, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(12, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(13, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(14, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(15, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(16, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(17, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(18, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(19, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(20, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(21, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(22, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(23, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(24, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(25, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(26, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(27, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(28, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27');
 
 -- --------------------------------------------------------
 
@@ -1747,6 +1845,24 @@ ALTER TABLE `goods_receipt_items`
   ADD KEY `idx_gri_batch_expiry` (`batch_number`,`expired_at`);
 
 --
+-- Indexes for table `inventory_balances`
+--
+ALTER TABLE `inventory_balances`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_inventory_balance` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`),
+  ADD KEY `idx_inventory_balance_product` (`organization_id`,`organization_unit_id`,`product_id`),
+  ADD KEY `idx_inventory_balance_location` (`location_id`,`product_id`),
+  ADD KEY `idx_inventory_balance_batch` (`batch_id`);
+
+--
+-- Indexes for table `inventory_locations`
+--
+ALTER TABLE `inventory_locations`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_inventory_location_code` (`organization_id`,`organization_unit_id`,`location_code`),
+  ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`);
+
+--
 -- Indexes for table `master_code_counters`
 --
 ALTER TABLE `master_code_counters`
@@ -1845,6 +1961,12 @@ ALTER TABLE `product_drug_classes`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `code` (`code`),
   ADD KEY `is_active` (`is_active`);
+
+--
+-- Indexes for table `product_inventory_settings`
+--
+ALTER TABLE `product_inventory_settings`
+  ADD PRIMARY KEY (`product_id`);
 
 --
 -- Indexes for table `product_prices`
@@ -2237,6 +2359,18 @@ ALTER TABLE `goods_receipt_items`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `inventory_balances`
+--
+ALTER TABLE `inventory_balances`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `inventory_locations`
+--
+ALTER TABLE `inventory_locations`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `prescriptions`
 --
 ALTER TABLE `prescriptions`
@@ -2573,6 +2707,12 @@ ALTER TABLE `product_batches`
 --
 ALTER TABLE `product_details`
   ADD CONSTRAINT `product_details_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+--
+-- Constraints for table `product_inventory_settings`
+--
+ALTER TABLE `product_inventory_settings`
+  ADD CONSTRAINT `fk_pis_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `product_prices`
