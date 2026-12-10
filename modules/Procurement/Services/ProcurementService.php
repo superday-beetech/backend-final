@@ -519,6 +519,10 @@ class ProcurementService
 
         return $this->transactional(function () use ($data, $tenant, $userId): int {
             $purchaseOrderId = (int) $data['purchase_order_id'];
+            $locationId = $this->resolveGoodsReceiptLocationId(
+                $data['location_id'] ?? null,
+                $tenant
+            );
 
             /*
              * Global lock order:
@@ -822,6 +826,7 @@ class ProcurementService
                 'receipt_number'           => $receiptNumber,
                 'purchase_order_id'        => $purchaseOrderId,
                 'supplier_id'              => (int) $order['supplier_id'],
+                'location_id'              => $locationId,
                 'received_date'            => $data['received_date'],
                 'supplier_delivery_number' => $data['supplier_delivery_number'] ?? null,
                 'status'                   => 'draft',
@@ -939,6 +944,36 @@ class ProcurementService
         });
     }
 
+    /**
+     * Resolve lokasi penerimaan di dalam tenant aktif. Jika client tidak
+     * mengirim location_id, gunakan lokasi default aktif unit tersebut.
+     */
+    private function resolveGoodsReceiptLocationId(?int $requestedId, array $tenant): int
+    {
+        $builder = $this->db->table('inventory_locations')
+            ->select('id')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('is_active', 1);
+
+        if ($requestedId !== null) {
+            $builder->where('id', $requestedId);
+        } else {
+            $builder->orderBy('is_default', 'DESC')->orderBy('id', 'ASC');
+        }
+
+        $location = $builder->get()->getRowArray();
+        if (!$location) {
+            throw DomainException::validation(
+                $requestedId !== null
+                    ? 'Lokasi penerimaan tidak ditemukan atau bukan milik unit aktif.'
+                    : 'Unit aktif belum memiliki lokasi persediaan aktif. Buat atau aktifkan lokasi sebelum menerima barang.'
+            );
+        }
+
+        return (int) $location['id'];
+    }
+
     private function validateGoodsReceiptPayload(array $data): array
     {
         // $receiptNumber = $this->requiredString($data, 'receipt_number', 50); // sesuaikan panjang kolom
@@ -1023,8 +1058,19 @@ class ProcurementService
             ];
         }
 
+        $locationId = null;
+        if (isset($data['location_id']) && $data['location_id'] !== '') {
+            $locationId = filter_var($data['location_id'], FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1],
+            ]);
+            if ($locationId === false) {
+                throw DomainException::validation('Lokasi penerimaan tidak valid.');
+            }
+        }
+
         return [
             'number_mode'              => $numberMode,
+            'location_id'              => $locationId,
             'receipt_number'           => $receiptNumber,
             'received_date'            => $receivedDate,
             'purchase_order_id'        => $purchaseOrderId,
