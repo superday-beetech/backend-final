@@ -6,7 +6,7 @@ on:
       - feat/finance-report-exports
   pull_request:
     branches:
-      - main
+      - feat/sales-report-exports-clean
 
 permissions:
   contents: read
