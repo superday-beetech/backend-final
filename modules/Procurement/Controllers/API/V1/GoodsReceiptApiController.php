@@ -13,6 +13,13 @@ use Modules\Inventory\Services\InventoryService;
 use Modules\Procurement\Services\ProcurementService;
 use RuntimeException;
 use Throwable;
+use InvalidArgumentException;
+use Dompdf\Options;
+use Dompdf\Dompdf;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 
 /**
  * Semua logika bisnis ada di service:
@@ -550,4 +557,218 @@ class GoodsReceiptApiController extends ApiController
             );
         }
     }
+
+    /**
+     * Ekspor Goods Receipt menggunakan filter daftar yang sama dan cakupan tenant aktif.
+     */
+    public function exportCsv(): ResponseInterface
+    {
+        try {
+            $data = $this->getGoodsReceiptExportData();
+            $stream = fopen('php://temp', 'r+');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['LAPORAN GOODS RECEIPT']);
+            fputcsv($stream, ['Total Data', $data['total']]);
+            fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, []);
+            $columns = $this->goodsReceiptExportColumns();
+            fputcsv($stream, array_column($columns, 'label'));
+            foreach ($data['items'] as $item) {
+                $row = [];
+                foreach ($columns as $column) {
+                    $value = $item[$column['field']] ?? '';
+                    $row[] = $column['type'] === 'number'
+                        ? (float) $value
+                        : $this->exportSafeText($value);
+                }
+                fputcsv($stream, $row);
+            }
+            rewind($stream);
+            $content = (string) stream_get_contents($stream);
+            fclose($stream);
+            return $this->exportDownload('goods-receipt.csv', $content, 'text/csv; charset=UTF-8');
+        } catch (Throwable $e) {
+            return $this->exportError($e);
+        }
+    }
+
+    public function exportExcel(): ResponseInterface
+    {
+        $spreadsheet = null;
+        $bufferLevel = ob_get_level();
+        try {
+            $data = $this->getGoodsReceiptExportData();
+            $columns = $this->goodsReceiptExportColumns();
+            $spreadsheet = new Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Goods Receipt');
+            $lastColumn = Coordinate::stringFromColumnIndex(count($columns));
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->setCellValue('A1', 'LAPORAN GOODS RECEIPT');
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->setCellValue('A2', 'Total Data: ' . $data['total']);
+            $sheet->mergeCells("A3:{$lastColumn}3");
+            $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            foreach ($columns as $index => $column) {
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $column['label']);
+            }
+            $rowNumber = 6;
+            foreach ($data['items'] as $item) {
+                foreach ($columns as $index => $column) {
+                    $cell = Coordinate::stringFromColumnIndex($index + 1) . $rowNumber;
+                    $value = $item[$column['field']] ?? '';
+                    if ($column['type'] === 'number') {
+                        $sheet->setCellValue($cell, (float) $value);
+                    } else {
+                        $sheet->setCellValueExplicit($cell, (string) $value, DataType::TYPE_STRING);
+                    }
+                }
+                $rowNumber++;
+            }
+            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
+            $sheet->freezePane('A6');
+            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $rowNumber - 1));
+            foreach (range(1, count($columns)) as $index) {
+                $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($index))->setAutoSize(true);
+            }
+            ob_start();
+            (new Xlsx($spreadsheet))->save('php://output');
+            $content = (string) ob_get_clean();
+            return $this->exportDownload('goods-receipt.xlsx', $content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (Throwable $e) {
+            while (ob_get_level() > $bufferLevel) {
+                ob_end_clean();
+            }
+            return $this->exportError($e);
+        } finally {
+            if ($spreadsheet instanceof Spreadsheet) {
+                $spreadsheet->disconnectWorksheets();
+            }
+        }
+    }
+
+    public function exportPdf(): ResponseInterface
+    {
+        try {
+            $data = $this->getGoodsReceiptExportData();
+            $columns = $this->goodsReceiptExportColumns();
+            $html = '<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:DejaVu Sans,sans-serif;font-size:8px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:4px;text-align:left}th{background:#eee}</style></head><body><h1>Laporan Goods Receipt</h1>';
+            $html .= '<p>Total data: ' . (int) $data['total'] . ' | Dicetak: ' . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p><table><thead><tr>';
+            foreach ($columns as $column) {
+                $html .= '<th>' . htmlspecialchars($column['label'], ENT_QUOTES, 'UTF-8') . '</th>';
+            }
+            $html .= '</tr></thead><tbody>';
+            foreach ($data['items'] as $item) {
+                $html .= '<tr>';
+                foreach ($columns as $column) {
+                    $value = $item[$column['field']] ?? '';
+                    $html .= '<td>' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '</td>';
+                }
+                $html .= '</tr>';
+            }
+            $html .= '</tbody></table></body></html>';
+            $options = new Options();
+            $options->set('isRemoteEnabled', false);
+            $options->set('defaultFont', 'DejaVu Sans');
+            $pdf = new Dompdf($options);
+            $pdf->loadHtml($html, 'UTF-8');
+            $pdf->setPaper('A4', 'landscape');
+            $pdf->render();
+            return $this->exportDownload('goods-receipt.pdf', $pdf->output(), 'application/pdf');
+        } catch (Throwable $e) {
+            return $this->exportError($e);
+        }
+    }
+
+    private function getGoodsReceiptExportData(): array
+    {
+        $tenant = $this->procurementService->currentTenant();
+
+        $builder = $this->db->table('goods_receipts gr')
+            ->select(['gr.*', 'po.order_number', 's.name AS supplier_name'])
+            ->join('purchase_orders po', 'po.id = gr.purchase_order_id AND po.organization_id = gr.organization_id AND po.organization_unit_id = gr.organization_unit_id', 'inner')
+            ->join('suppliers s', 's.id = po.supplier_id AND s.organization_id = po.organization_id', 'left')
+            ->where('gr.organization_id', $tenant['organization_id'])
+            ->where('gr.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('gr.deleted_at', null);
+
+        $search = trim((string) ($this->request->getGet('search') ?? ''));
+        if ($search !== '') {
+            $builder->groupStart()
+                ->like('gr.receipt_number', $search)
+                ->orLike('po.order_number', $search)
+                ->orLike('s.name', $search)
+                ->groupEnd();
+        }
+
+        $status = trim((string) ($this->request->getGet('status') ?? ''));
+        if ($status !== '') {
+            if (!in_array($status, ['draft', 'posted', 'cancelled'], true)) {
+                throw new InvalidArgumentException('Status Goods Receipt tidak valid.');
+            }
+            $builder->where('gr.status', $status);
+        }
+
+        $rawOrderId = $this->request->getGet('purchase_order_id');
+        if ($rawOrderId !== null && $rawOrderId !== '') {
+            if (!ctype_digit((string) $rawOrderId) || (int) $rawOrderId < 1) {
+                throw new InvalidArgumentException('purchase_order_id tidak valid.');
+            }
+            $builder->where('gr.purchase_order_id', (int) $rawOrderId);
+        }
+        $total = (int) (clone $builder)->countAllResults();
+        if ($total > 5000) {
+            throw new InvalidArgumentException('Hasil ekspor melebihi batas 5.000 baris. Persempit filter terlebih dahulu.');
+        }
+        $items = $builder->orderBy('gr.id', 'DESC')->limit(5001)->get()->getResultArray();
+        if (count($items) !== $total) {
+            throw new RuntimeException('Jumlah data berubah saat ekspor. Silakan ulangi ekspor.');
+        }
+        return ['items' => $items, 'total' => $total];
+    }
+
+    private function goodsReceiptExportColumns(): array
+    {
+        return [
+            ['label' => 'Nomor GR', 'field' => 'receipt_number', 'type' => 'text'],
+            ['label' => 'Nomor PO', 'field' => 'order_number', 'type' => 'text'],
+            ['label' => 'Supplier', 'field' => 'supplier_name', 'type' => 'text'],
+            ['label' => 'Tanggal Terima', 'field' => 'received_date', 'type' => 'text'],
+            ['label' => 'Nomor Surat Jalan', 'field' => 'supplier_delivery_number', 'type' => 'text'],
+            ['label' => 'Status', 'field' => 'status', 'type' => 'text'],
+            ['label' => 'Catatan', 'field' => 'notes', 'type' => 'text'],
+        ];
+    }
+
+    private function exportSafeText(mixed $value): string
+    {
+        $text = (string) ($value ?? '');
+        return preg_match('/^[\\s]*[=+\\-@]/u', $text) ? "'" . $text : $text;
+    }
+
+    private function exportDownload(string $filename, string $content, string $mime): ResponseInterface
+    {
+        return $this->response->setStatusCode(200)
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Content-Length', (string) strlen($content))
+            ->setBody($content);
+    }
+
+    private function exportError(Throwable $e): ResponseInterface
+    {
+        if ($e instanceof InvalidArgumentException) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status' => 'error',
+                'message' => $e->getMessage(),
+            ]);
+        }
+        log_message('error', '[GoodsReceiptApiController] Export gagal: {message}', ['message' => $e->getMessage()]);
+        return $this->response->setStatusCode(500)->setJSON([
+            'status' => 'error',
+            'message' => 'Gagal mengekspor laporan Goods Receipt.',
+        ]);
+    }
+
+
 }
