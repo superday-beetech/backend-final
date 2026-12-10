@@ -101,7 +101,7 @@ class InventoryService
 
         $total = $countBuilder->countAllResults();
 
-        $locationId = array_key_exists('location_id', $filters)
+        $locationId = isset($filters['location_id']) && $filters['location_id'] !== ''
             ? $this->inventoryBalances->resolveLocationId(
                 $tenant['organization_id'],
                 $tenant['organization_unit_id'],
@@ -195,7 +195,7 @@ class InventoryService
                 p.name AS product_name
             ');
 
-        if (array_key_exists('location_id', $filters)) {
+        if (isset($filters['location_id']) && $filters['location_id'] !== '') {
             $locationId = $this->inventoryBalances->resolveLocationId(
                 $tenant['organization_id'],
                 $tenant['organization_unit_id'],
