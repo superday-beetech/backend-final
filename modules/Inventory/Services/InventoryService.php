@@ -515,7 +515,11 @@ class InventoryService
         $type = strtolower(trim((string) ($data['location_type'] ?? 'warehouse')));
         $isActive = array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true;
         $isDefault = (bool) ($data['is_default'] ?? false);
-        $notes = trim((string) ($data['notes'] ?? ''));
+        $rawNotes = $data['notes'] ?? null;
+        if ($rawNotes !== null && !is_string($rawNotes)) {
+            throw new InvalidArgumentException('Catatan lokasi harus berupa teks.');
+        }
+        $notes = trim((string) ($rawNotes ?? ''));
 
         if ($code === '' || strlen($code) > 40 || !preg_match('/^[A-Z0-9][A-Z0-9._-]*$/', $code)) {
             throw new InvalidArgumentException('Kode lokasi wajib diisi dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.');
@@ -636,6 +640,11 @@ class InventoryService
             throw new InvalidArgumentException('Lokasi asal dan tujuan harus berbeda.');
         }
 
+        $rawTransferNotes = $data['notes'] ?? null;
+        if ($rawTransferNotes !== null && !is_string($rawTransferNotes)) {
+            throw new InvalidArgumentException('Catatan transfer harus berupa teks.');
+        }
+
         $items = $data['items'] ?? null;
         if (!is_array($items) || $items === [] || count($items) > 500) {
             throw new InvalidArgumentException('Transfer harus memiliki 1 sampai 500 item.');
@@ -662,11 +671,15 @@ class InventoryService
             if (isset($normalized[$batchId])) {
                 throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
             }
+            $itemNotes = $item['notes'] ?? null;
+            if ($itemNotes !== null && !is_string($itemNotes)) {
+                throw new InvalidArgumentException('Catatan item transfer harus berupa teks.');
+            }
             $normalized[$batchId] = [
                 'batch_id' => $batchId,
                 'product_id' => $productId,
                 'quantity' => round((float) $quantity, 3),
-                'notes' => isset($item['notes']) ? trim((string) $item['notes']) : null,
+                'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
         }
 
@@ -681,7 +694,7 @@ class InventoryService
                 'to_location_id' => $toId,
                 'transfer_date' => date('Y-m-d H:i:s'),
                 'status' => 'draft',
-                'notes' => isset($data['notes']) ? trim((string) $data['notes']) : null,
+                'notes' => $rawTransferNotes !== null ? trim($rawTransferNotes) : null,
                 'created_by' => $userId,
                 'created_at' => date('Y-m-d H:i:s'),
                 'updated_at' => date('Y-m-d H:i:s'),
