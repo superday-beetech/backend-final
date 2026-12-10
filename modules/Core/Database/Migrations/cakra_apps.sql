@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 06:13 AM
+-- Generation Time: Dec 10, 2026 at 07:30 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -20,8 +20,6 @@ SET time_zone = "+00:00";
 --
 -- Database: `cakra_apps`
 --
-CREATE DATABASE IF NOT EXISTS `cakra_apps` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE `cakra_apps`;
 
 -- --------------------------------------------------------
 
@@ -29,7 +27,6 @@ USE `cakra_apps`;
 -- Table structure for table `active_ingredients`
 --
 
-DROP TABLE IF EXISTS `active_ingredients`;
 CREATE TABLE `active_ingredients` (
   `id` bigint UNSIGNED NOT NULL,
   `name` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -56,7 +53,6 @@ INSERT INTO `active_ingredients` (`id`, `name`, `inn_name`, `cas_number`, `descr
 -- Table structure for table `cash_transactions`
 --
 
-DROP TABLE IF EXISTS `cash_transactions`;
 CREATE TABLE `cash_transactions` (
   `id` bigint UNSIGNED NOT NULL,
   `transaction_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -79,7 +75,6 @@ CREATE TABLE `cash_transactions` (
 -- Table structure for table `categories`
 --
 
-DROP TABLE IF EXISTS `categories`;
 CREATE TABLE `categories` (
   `id` bigint UNSIGNED NOT NULL,
   `module` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'general',
@@ -108,15 +103,14 @@ INSERT INTO `categories` (`id`, `module`, `type`, `name`, `description`, `is_act
 -- Table structure for table `category_types`
 --
 
-DROP TABLE IF EXISTS `category_types`;
 CREATE TABLE `category_types` (
   `id` tinyint UNSIGNED NOT NULL,
-  `module` varchar(30) NOT NULL,
-  `code` varchar(30) NOT NULL,
-  `label` varchar(50) NOT NULL,
+  `module` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `label` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
   `sort_order` smallint UNSIGNED DEFAULT '0',
   `is_active` tinyint(1) DEFAULT '1'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Dumping data for table `category_types`
@@ -143,7 +137,6 @@ INSERT INTO `category_types` (`id`, `module`, `code`, `label`, `sort_order`, `is
 -- Table structure for table `customers`
 --
 
-DROP TABLE IF EXISTS `customers`;
 CREATE TABLE `customers` (
   `id` bigint UNSIGNED NOT NULL,
   `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -178,7 +171,6 @@ INSERT INTO `customers` (`id`, `code`, `member_number`, `barcode`, `name`, `cust
 -- Table structure for table `customer_payments`
 --
 
-DROP TABLE IF EXISTS `customer_payments`;
 CREATE TABLE `customer_payments` (
   `id` bigint UNSIGNED NOT NULL,
   `payment_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -203,7 +195,6 @@ CREATE TABLE `customer_payments` (
 -- Table structure for table `customer_types`
 --
 
-DROP TABLE IF EXISTS `customer_types`;
 CREATE TABLE `customer_types` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED DEFAULT NULL,
@@ -212,8 +203,8 @@ CREATE TABLE `customer_types` (
   `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `is_system` tinyint(1) NOT NULL DEFAULT '0',
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
-  `created_by` int UNSIGNED DEFAULT NULL,
-  `updated_by` int UNSIGNED DEFAULT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -239,7 +230,6 @@ INSERT INTO `customer_types` (`id`, `organization_id`, `code`, `name`, `descript
 -- Table structure for table `deliveries`
 --
 
-DROP TABLE IF EXISTS `deliveries`;
 CREATE TABLE `deliveries` (
   `id` bigint UNSIGNED NOT NULL,
   `delivery_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -255,7 +245,8 @@ CREATE TABLE `deliveries` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -264,7 +255,6 @@ CREATE TABLE `deliveries` (
 -- Table structure for table `delivery_items`
 --
 
-DROP TABLE IF EXISTS `delivery_items`;
 CREATE TABLE `delivery_items` (
   `id` bigint UNSIGNED NOT NULL,
   `delivery_id` bigint UNSIGNED NOT NULL,
@@ -282,7 +272,6 @@ CREATE TABLE `delivery_items` (
 -- Table structure for table `distribution_items`
 --
 
-DROP TABLE IF EXISTS `distribution_items`;
 CREATE TABLE `distribution_items` (
   `id` bigint UNSIGNED NOT NULL,
   `distribution_order_id` bigint UNSIGNED NOT NULL,
@@ -302,7 +291,6 @@ CREATE TABLE `distribution_items` (
 -- Table structure for table `distribution_orders`
 --
 
-DROP TABLE IF EXISTS `distribution_orders`;
 CREATE TABLE `distribution_orders` (
   `id` bigint UNSIGNED NOT NULL,
   `order_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -329,7 +317,6 @@ CREATE TABLE `distribution_orders` (
 -- Table structure for table `doctors`
 --
 
-DROP TABLE IF EXISTS `doctors`;
 CREATE TABLE `doctors` (
   `id` bigint UNSIGNED NOT NULL,
   `name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -356,7 +343,6 @@ INSERT INTO `doctors` (`id`, `name`, `sip_number`, `specialization`, `phone`, `a
 -- Table structure for table `document_number_counters`
 --
 
-DROP TABLE IF EXISTS `document_number_counters`;
 CREATE TABLE `document_number_counters` (
   `document_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
   `date_key` char(8) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -389,7 +375,6 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 -- Table structure for table `document_number_types`
 --
 
-DROP TABLE IF EXISTS `document_number_types`;
 CREATE TABLE `document_number_types` (
   `document_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
   `prefix` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -409,6 +394,7 @@ INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `cr
 ('finance', 'FIN', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
 ('good_receipt', 'GR', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
 ('inventory', 'INV', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('inventory_transfer', 'TRF', 1, '2026-12-10 14:10:44', '2026-12-10 14:10:44'),
 ('procurement', 'PRC', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
 ('purchase_invoice', 'PI', 1, '2026-12-07 14:42:08', '2026-12-07 14:42:08'),
 ('sales', 'POS', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10');
@@ -419,7 +405,6 @@ INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `cr
 -- Table structure for table `drug_interactions`
 --
 
-DROP TABLE IF EXISTS `drug_interactions`;
 CREATE TABLE `drug_interactions` (
   `id` bigint UNSIGNED NOT NULL,
   `ingredient_a_id` bigint UNSIGNED NOT NULL,
@@ -441,7 +426,6 @@ CREATE TABLE `drug_interactions` (
 -- Table structure for table `expenses`
 --
 
-DROP TABLE IF EXISTS `expenses`;
 CREATE TABLE `expenses` (
   `id` bigint UNSIGNED NOT NULL,
   `expense_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -466,7 +450,6 @@ CREATE TABLE `expenses` (
 -- Table structure for table `goods_receipts`
 --
 
-DROP TABLE IF EXISTS `goods_receipts`;
 CREATE TABLE `goods_receipts` (
   `id` bigint UNSIGNED NOT NULL,
   `receipt_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -482,8 +465,9 @@ CREATE TABLE `goods_receipts` (
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL,
   `deleted_at` datetime DEFAULT NULL,
-  `deleted_by` int UNSIGNED DEFAULT NULL
+  `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -492,7 +476,6 @@ CREATE TABLE `goods_receipts` (
 -- Table structure for table `goods_receipt_items`
 --
 
-DROP TABLE IF EXISTS `goods_receipt_items`;
 CREATE TABLE `goods_receipt_items` (
   `id` bigint UNSIGNED NOT NULL,
   `goods_receipt_id` bigint UNSIGNED NOT NULL,
@@ -516,21 +499,20 @@ CREATE TABLE `goods_receipt_items` (
 -- Table structure for table `inventory_balances`
 --
 
-DROP TABLE IF EXISTS `inventory_balances`;
 CREATE TABLE `inventory_balances` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `location_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL DEFAULT '0',
+  `batch_id` bigint UNSIGNED NOT NULL,
   `quantity_on_hand` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_reserved` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_available` decimal(18,3) NOT NULL DEFAULT '0.000',
   `unit_cost` decimal(18,6) NOT NULL DEFAULT '0.000000',
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ;
 
 -- --------------------------------------------------------
 
@@ -538,7 +520,6 @@ CREATE TABLE `inventory_balances` (
 -- Table structure for table `inventory_locations`
 --
 
-DROP TABLE IF EXISTS `inventory_locations`;
 CREATE TABLE `inventory_locations` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
@@ -550,7 +531,8 @@ CREATE TABLE `inventory_locations` (
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL
+  `updated_at` datetime DEFAULT NULL,
+  `active_default_scope` tinyint GENERATED ALWAYS AS (if(((`is_default` = 1) and (`is_active` = 1)),1,NULL)) STORED
 ) ;
 
 --
@@ -563,10 +545,52 @@ INSERT INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_i
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `inventory_transfers`
+--
+
+CREATE TABLE `inventory_transfers` (
+  `id` bigint UNSIGNED NOT NULL,
+  `transfer_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `from_location_id` bigint UNSIGNED NOT NULL,
+  `to_location_id` bigint UNSIGNED NOT NULL,
+  `transfer_date` datetime NOT NULL,
+  `status` enum('draft','posted','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_at` datetime DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `inventory_transfer_items`
+--
+
+CREATE TABLE `inventory_transfer_items` (
+  `id` bigint UNSIGNED NOT NULL,
+  `transfer_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED NOT NULL,
+  `quantity` decimal(18,3) NOT NULL,
+  `unit_cost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `notes` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `master_code_counters`
 --
 
-DROP TABLE IF EXISTS `master_code_counters`;
 CREATE TABLE `master_code_counters` (
   `entity_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL DEFAULT '0',
@@ -589,7 +613,6 @@ INSERT INTO `master_code_counters` (`entity_type`, `organization_id`, `last_numb
 -- Table structure for table `prescriptions`
 --
 
-DROP TABLE IF EXISTS `prescriptions`;
 CREATE TABLE `prescriptions` (
   `id` bigint UNSIGNED NOT NULL,
   `prescription_number` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -618,7 +641,6 @@ CREATE TABLE `prescriptions` (
 -- Table structure for table `prescription_items`
 --
 
-DROP TABLE IF EXISTS `prescription_items`;
 CREATE TABLE `prescription_items` (
   `id` bigint UNSIGNED NOT NULL,
   `prescription_id` bigint UNSIGNED NOT NULL,
@@ -642,18 +664,17 @@ CREATE TABLE `prescription_items` (
 -- Table structure for table `print_templates`
 --
 
-DROP TABLE IF EXISTS `print_templates`;
 CREATE TABLE `print_templates` (
   `id` int UNSIGNED NOT NULL,
-  `name` varchar(100) NOT NULL,
-  `type` varchar(50) NOT NULL,
-  `paper_type` varchar(20) NOT NULL,
+  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `paper_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
   `paper_config` json NOT NULL,
   `design_json` json NOT NULL,
-  `created_by` int UNSIGNED DEFAULT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Dumping data for table `print_templates`
@@ -668,7 +689,6 @@ INSERT INTO `print_templates` (`id`, `name`, `type`, `paper_type`, `paper_config
 -- Table structure for table `products`
 --
 
-DROP TABLE IF EXISTS `products`;
 CREATE TABLE `products` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED DEFAULT NULL,
@@ -727,7 +747,6 @@ INSERT INTO `products` (`id`, `organization_id`, `sku`, `barcode`, `name`, `cate
 -- Table structure for table `product_attributes`
 --
 
-DROP TABLE IF EXISTS `product_attributes`;
 CREATE TABLE `product_attributes` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -786,7 +805,6 @@ INSERT INTO `product_attributes` (`id`, `product_id`, `attr_type`, `attr_group`,
 -- Table structure for table `product_batches`
 --
 
-DROP TABLE IF EXISTS `product_batches`;
 CREATE TABLE `product_batches` (
   `id` bigint UNSIGNED NOT NULL,
   `lot_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -806,67 +824,8 @@ CREATE TABLE `product_batches` (
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `id` )
+  `expiry_sort` date GENERATED ALWAYS AS (coalesce(`expired_at`,_utf8mb4'9999-12-31')) STORED
 ) ;
-
--- --------------------------------------------------------
-
---
--- Table structure for table `product_details`
---
-
-DROP TABLE IF EXISTS `product_details`;
-CREATE TABLE `product_details` (
-  `id` bigint UNSIGNED NOT NULL,
-  `product_id` bigint UNSIGNED NOT NULL,
-  `generic_name` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `active_ingredient` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `dosage_form` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `strength` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `drug_class` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `bpom_number` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `requires_prescription` tinyint(1) NOT NULL DEFAULT '0',
-  `unit_conversion` json DEFAULT NULL,
-  `min_stock` int NOT NULL DEFAULT '0',
-  `max_stock` int DEFAULT NULL,
-  `rack_location` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `manufacturer` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  `deleted_at` datetime DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
---
--- Dumping data for table `product_details`
---
-
-INSERT INTO `product_details` (`id`, `product_id`, `generic_name`, `active_ingredient`, `dosage_form`, `strength`, `drug_class`, `bpom_number`, `requires_prescription`, `unit_conversion`, `min_stock`, `max_stock`, `rack_location`, `manufacturer`, `created_at`, `updated_at`, `deleted_at`) VALUES
-(1, 1, 'Paracetamol', 'Zat ada', 'Salep', '500 mg', 'bebas', 'DBL1234567890A1', 0, '{\"box\": 100, \"strip\": 10}', 20, 1000, 'A1', 'Kimia Farma', '2026-11-14 22:52:35', '2026-11-20 21:36:52', NULL),
-(2, 3, 'Pacet', 'Zat', 'Suspensi', '1000', 'bebas_terbatas', '123BPOM', 0, '{\"box\": 100}', 1, NULL, 'A2', 'Bandung', '2026-11-14 23:10:28', '2026-11-14 23:21:20', NULL),
-(3, 4, 'Pacet', NULL, 'Sirup', NULL, 'bebas', NULL, 1, NULL, 0, NULL, NULL, NULL, '2026-11-14 23:15:51', '2026-11-14 23:21:47', NULL),
-(4, 6, 'Paracetamol', 'Zat', 'Tablet', '500', 'bebas', NULL, 0, NULL, 1, 1000, NULL, NULL, '2026-11-19 06:32:58', '2026-11-19 06:32:58', NULL),
-(6, 7, 'Paracetamol', NULL, 'Tablet', '500 mg', 'bebas', 'DBL1234567890A1', 0, NULL, 20, NULL, NULL, NULL, NULL, NULL, NULL),
-(7, 5, NULL, NULL, 'Injeksi', NULL, NULL, NULL, 0, NULL, 0, NULL, NULL, NULL, '2026-11-20 21:36:35', '2026-11-20 21:36:35', NULL),
-(8, 8, 'Amoxicillin', 'Amoxicillin', 'Kapsul', '500 mg', 'keras', 'DBL1234567891A1', 1, '{\"box\": 100, \"strip\": 10}', 20, 500, 'B1', 'Kimia Farma', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(9, 9, 'Ibuprofen', 'Ibuprofen', 'Tablet', '400 mg', 'bebas_terbatas', 'DBL1234567892A1', 0, '{\"box\": 100, \"strip\": 10}', 20, 500, 'B2', 'Sanbe', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(10, 10, 'Cetirizine', 'Cetirizine', 'Tablet', '10 mg', 'bebas_terbatas', 'DBL1234567893A1', 0, NULL, 10, 300, 'B3', 'Dexa Medica', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(11, 11, 'Omeprazole', 'Omeprazole', 'Kapsul', '20 mg', 'keras', 'DBL1234567894A1', 1, NULL, 15, 300, 'B4', 'AstraZeneca', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(12, 12, 'Vitamin C', 'Ascorbic Acid', 'Tablet', '500 mg', 'bebas', 'DBL1234567895A1', 0, NULL, 50, 1000, 'C1', 'Sehat', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(13, 13, 'Vitamin D3', 'Cholecalciferol', 'Tablet', '1000 IU', 'bebas', 'DBL1234567896A1', 0, NULL, 50, 1000, 'C2', 'Sehat', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(14, 14, 'Antasida DOEN', 'Aluminium Hydroxide + Magnesium Hydroxide', 'Tablet', '200 mg', 'bebas', 'DBL1234567897A1', 0, NULL, 30, 500, 'C3', 'Indofarma', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(15, 15, 'Dexamethasone', 'Dexamethasone', 'Tablet', '0.5 mg', 'keras', 'DBL1234567898A1', 1, NULL, 20, 400, 'C4', 'Kimia Farma', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(16, 16, 'Salbutamol', 'Salbutamol', 'Inhaler', '100 mcg', 'keras', 'DBL1234567899A1', 1, NULL, 5, 100, 'D1', 'GSK', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(17, 17, 'Povidone Iodine', 'Povidone Iodine', 'Larutan', '10%', 'bebas', 'DBL1234567800A1', 0, NULL, 10, 200, 'D2', 'Mundipharma', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(18, 18, 'Paracetamol', 'Paracetamol', 'Sirup', '120 mg/5ml', 'bebas', 'DBL1234567801A1', 0, NULL, 10, 200, 'D3', 'Tempo Scan', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(19, 19, 'Ambroxol', 'Ambroxol', 'Tablet', '30 mg', 'bebas_terbatas', 'DBL1234567802A1', 0, NULL, 20, 300, 'D4', 'Sanofi', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(20, 20, 'Loratadine', 'Loratadine', 'Tablet', '10 mg', 'bebas_terbatas', 'DBL1234567803A1', 0, NULL, 10, 200, 'E1', 'Dexa Medica', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(21, 21, 'Metformin', 'Metformin', 'Tablet', '500 mg', 'keras', 'DBL1234567804A1', 1, NULL, 30, 600, 'E2', 'Kimia Farma', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(22, 22, 'Amlodipine', 'Amlodipine', 'Tablet', '5 mg', 'keras', 'DBL1234567805A1', 1, NULL, 20, 400, 'E3', 'Dexa Medica', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(23, 23, 'Simvastatin', 'Simvastatin', 'Tablet', '20 mg', 'keras', 'DBL1234567806A1', 1, NULL, 20, 400, 'E4', 'Kimia Farma', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(24, 24, 'Ranitidine', 'Ranitidine', 'Tablet', '150 mg', 'keras', 'DBL1234567807A1', 1, NULL, 20, 400, 'F1', 'GSK', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(25, 25, 'Tolak Angin', 'Herbal Extract', 'Cair', '15 ml', 'bebas', 'DBL1234567808A1', 0, NULL, 50, 1000, 'F2', 'Sido Muncul', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(26, 26, 'Minyak Kayu Putih', 'Cajuput Oil', 'Cair', '30 ml', 'bebas', 'DBL1234567809A1', 0, NULL, 50, 1000, 'F3', 'Eagle', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL),
-(27, 27, 'Hansaplast', 'Plester', 'Plester', '10s', 'bebas', 'DBL1234567810A1', 0, NULL, 50, 1000, 'F4', 'Beiersdorf', '2026-11-20 23:50:53', '2026-11-20 23:50:53', NULL);
 
 -- --------------------------------------------------------
 
@@ -874,7 +833,6 @@ INSERT INTO `product_details` (`id`, `product_id`, `generic_name`, `active_ingre
 -- Table structure for table `product_dosage_forms`
 --
 
-DROP TABLE IF EXISTS `product_dosage_forms`;
 CREATE TABLE `product_dosage_forms` (
   `id` tinyint UNSIGNED NOT NULL,
   `name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -909,7 +867,6 @@ INSERT INTO `product_dosage_forms` (`id`, `name`, `sort_order`, `is_active`, `cr
 -- Table structure for table `product_drug_classes`
 --
 
-DROP TABLE IF EXISTS `product_drug_classes`;
 CREATE TABLE `product_drug_classes` (
   `id` tinyint UNSIGNED NOT NULL,
   `code` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -939,7 +896,6 @@ INSERT INTO `product_drug_classes` (`id`, `code`, `label`, `sort_order`, `is_act
 -- Table structure for table `product_inventory_settings`
 --
 
-DROP TABLE IF EXISTS `product_inventory_settings`;
 CREATE TABLE `product_inventory_settings` (
   `product_id` bigint UNSIGNED NOT NULL,
   `tracking_method` enum('none','lot','serial') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'lot',
@@ -990,7 +946,6 @@ INSERT INTO `product_inventory_settings` (`product_id`, `tracking_method`, `requ
 -- Table structure for table `product_prices`
 --
 
-DROP TABLE IF EXISTS `product_prices`;
 CREATE TABLE `product_prices` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -1048,7 +1003,6 @@ INSERT INTO `product_prices` (`id`, `product_id`, `unit_id`, `customer_type`, `m
 -- Table structure for table `product_recalls`
 --
 
-DROP TABLE IF EXISTS `product_recalls`;
 CREATE TABLE `product_recalls` (
   `id` bigint UNSIGNED NOT NULL,
   `recall_number` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1072,7 +1026,6 @@ CREATE TABLE `product_recalls` (
 -- Table structure for table `product_recall_batches`
 --
 
-DROP TABLE IF EXISTS `product_recall_batches`;
 CREATE TABLE `product_recall_batches` (
   `id` bigint UNSIGNED NOT NULL,
   `recall_id` bigint UNSIGNED NOT NULL,
@@ -1090,7 +1043,6 @@ CREATE TABLE `product_recall_batches` (
 -- Table structure for table `product_recall_products`
 --
 
-DROP TABLE IF EXISTS `product_recall_products`;
 CREATE TABLE `product_recall_products` (
   `id` bigint UNSIGNED NOT NULL,
   `recall_id` bigint UNSIGNED NOT NULL,
@@ -1105,7 +1057,6 @@ CREATE TABLE `product_recall_products` (
 -- Table structure for table `product_units`
 --
 
-DROP TABLE IF EXISTS `product_units`;
 CREATE TABLE `product_units` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -1169,7 +1120,6 @@ INSERT INTO `product_units` (`id`, `product_id`, `unit_id`, `conversion_factor`,
 -- Table structure for table `purchase_invoices`
 --
 
-DROP TABLE IF EXISTS `purchase_invoices`;
 CREATE TABLE `purchase_invoices` (
   `id` bigint UNSIGNED NOT NULL,
   `invoice_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1208,7 +1158,6 @@ CREATE TABLE `purchase_invoices` (
 -- Table structure for table `purchase_invoice_items`
 --
 
-DROP TABLE IF EXISTS `purchase_invoice_items`;
 CREATE TABLE `purchase_invoice_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_invoice_id` bigint UNSIGNED NOT NULL,
@@ -1234,7 +1183,6 @@ CREATE TABLE `purchase_invoice_items` (
 -- Table structure for table `purchase_invoice_receipt_allocations`
 --
 
-DROP TABLE IF EXISTS `purchase_invoice_receipt_allocations`;
 CREATE TABLE `purchase_invoice_receipt_allocations` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_invoice_item_id` bigint UNSIGNED NOT NULL,
@@ -1253,7 +1201,6 @@ CREATE TABLE `purchase_invoice_receipt_allocations` (
 -- Table structure for table `purchase_orders`
 --
 
-DROP TABLE IF EXISTS `purchase_orders`;
 CREATE TABLE `purchase_orders` (
   `id` bigint UNSIGNED NOT NULL,
   `order_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1274,7 +1221,7 @@ CREATE TABLE `purchase_orders` (
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `deleted_at` datetime DEFAULT NULL,
-  `deleted_by` int UNSIGNED DEFAULT NULL
+  `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -1283,7 +1230,6 @@ CREATE TABLE `purchase_orders` (
 -- Table structure for table `purchase_order_items`
 --
 
-DROP TABLE IF EXISTS `purchase_order_items`;
 CREATE TABLE `purchase_order_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_order_id` bigint UNSIGNED NOT NULL,
@@ -1306,7 +1252,6 @@ CREATE TABLE `purchase_order_items` (
 -- Table structure for table `purchase_returns`
 --
 
-DROP TABLE IF EXISTS `purchase_returns`;
 CREATE TABLE `purchase_returns` (
   `id` bigint UNSIGNED NOT NULL,
   `return_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1322,7 +1267,8 @@ CREATE TABLE `purchase_returns` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -1331,7 +1277,6 @@ CREATE TABLE `purchase_returns` (
 -- Table structure for table `purchase_return_items`
 --
 
-DROP TABLE IF EXISTS `purchase_return_items`;
 CREATE TABLE `purchase_return_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_return_id` bigint UNSIGNED NOT NULL,
@@ -1351,12 +1296,12 @@ CREATE TABLE `purchase_return_items` (
 -- Table structure for table `sales`
 --
 
-DROP TABLE IF EXISTS `sales`;
 CREATE TABLE `sales` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL,
   `customer_id` bigint UNSIGNED DEFAULT NULL,
   `sale_date` datetime NOT NULL,
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
@@ -1387,17 +1332,16 @@ CREATE TABLE `sales` (
 -- Table structure for table `sales_audit_logs`
 --
 
-DROP TABLE IF EXISTS `sales_audit_logs`;
 CREATE TABLE `sales_audit_logs` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED DEFAULT NULL,
-  `action` varchar(50) NOT NULL,
-  `old_status` varchar(20) DEFAULT NULL,
-  `new_status` varchar(20) DEFAULT NULL,
+  `action` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `old_status` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `new_status` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `user_id` bigint UNSIGNED DEFAULT NULL,
   `payload` json DEFAULT NULL,
   `created_at` datetime DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -1405,7 +1349,6 @@ CREATE TABLE `sales_audit_logs` (
 -- Table structure for table `sales_number_reservations`
 --
 
-DROP TABLE IF EXISTS `sales_number_reservations`;
 CREATE TABLE `sales_number_reservations` (
   `id` bigint UNSIGNED NOT NULL,
   `reservation_key` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1418,7 +1361,7 @@ CREATE TABLE `sales_number_reservations` (
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'reserved',
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ;
 
 --
 -- Dumping data for table `sales_number_reservations`
@@ -1433,11 +1376,10 @@ INSERT INTO `sales_number_reservations` (`id`, `reservation_key`, `sale_number`,
 -- Table structure for table `sales_returns`
 --
 
-DROP TABLE IF EXISTS `sales_returns`;
 CREATE TABLE `sales_returns` (
   `id` bigint UNSIGNED NOT NULL,
   `return_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `customer_id` bigint UNSIGNED NOT NULL,
+  `customer_id` bigint UNSIGNED DEFAULT NULL,
   `sale_id` bigint UNSIGNED DEFAULT NULL,
   `delivery_id` bigint UNSIGNED DEFAULT NULL,
   `return_date` date NOT NULL,
@@ -1450,7 +1392,8 @@ CREATE TABLE `sales_returns` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -1459,7 +1402,6 @@ CREATE TABLE `sales_returns` (
 -- Table structure for table `sales_return_items`
 --
 
-DROP TABLE IF EXISTS `sales_return_items`;
 CREATE TABLE `sales_return_items` (
   `id` bigint UNSIGNED NOT NULL,
   `sales_return_id` bigint UNSIGNED NOT NULL,
@@ -1481,7 +1423,6 @@ CREATE TABLE `sales_return_items` (
 -- Table structure for table `sale_additional_charges`
 --
 
-DROP TABLE IF EXISTS `sale_additional_charges`;
 CREATE TABLE `sale_additional_charges` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
@@ -1499,7 +1440,6 @@ CREATE TABLE `sale_additional_charges` (
 -- Table structure for table `sale_items`
 --
 
-DROP TABLE IF EXISTS `sale_items`;
 CREATE TABLE `sale_items` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
@@ -1524,7 +1464,6 @@ CREATE TABLE `sale_items` (
 -- Table structure for table `sale_payments`
 --
 
-DROP TABLE IF EXISTS `sale_payments`;
 CREATE TABLE `sale_payments` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
@@ -1544,18 +1483,17 @@ CREATE TABLE `sale_payments` (
 -- Table structure for table `sale_sync_requests`
 --
 
-DROP TABLE IF EXISTS `sale_sync_requests`;
 CREATE TABLE `sale_sync_requests` (
   `id` bigint UNSIGNED NOT NULL,
-  `user_id` int UNSIGNED NOT NULL,
-  `idempotency_key` varchar(128) COLLATE utf8mb4_general_ci NOT NULL,
-  `payload_hash` char(64) COLLATE utf8mb4_general_ci NOT NULL,
+  `user_id` bigint UNSIGNED NOT NULL,
+  `idempotency_key` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payload_hash` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -1563,7 +1501,6 @@ CREATE TABLE `sale_sync_requests` (
 -- Table structure for table `stock_movements`
 --
 
-DROP TABLE IF EXISTS `stock_movements`;
 CREATE TABLE `stock_movements` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -1579,7 +1516,8 @@ CREATE TABLE `stock_movements` (
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL
 ) ;
 
 -- --------------------------------------------------------
@@ -1588,7 +1526,6 @@ CREATE TABLE `stock_movements` (
 -- Table structure for table `stock_opnames`
 --
 
-DROP TABLE IF EXISTS `stock_opnames`;
 CREATE TABLE `stock_opnames` (
   `id` bigint UNSIGNED NOT NULL,
   `opname_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1600,7 +1537,8 @@ CREATE TABLE `stock_opnames` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -1609,7 +1547,6 @@ CREATE TABLE `stock_opnames` (
 -- Table structure for table `stock_opname_items`
 --
 
-DROP TABLE IF EXISTS `stock_opname_items`;
 CREATE TABLE `stock_opname_items` (
   `id` bigint UNSIGNED NOT NULL,
   `stock_opname_id` bigint UNSIGNED NOT NULL,
@@ -1629,7 +1566,6 @@ CREATE TABLE `stock_opname_items` (
 -- Table structure for table `suppliers`
 --
 
-DROP TABLE IF EXISTS `suppliers`;
 CREATE TABLE `suppliers` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
@@ -1660,7 +1596,6 @@ INSERT INTO `suppliers` (`id`, `organization_id`, `code`, `name`, `phone`, `emai
 -- Table structure for table `supplier_payments`
 --
 
-DROP TABLE IF EXISTS `supplier_payments`;
 CREATE TABLE `supplier_payments` (
   `id` bigint UNSIGNED NOT NULL,
   `payment_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1684,7 +1619,6 @@ CREATE TABLE `supplier_payments` (
 -- Table structure for table `supplier_payment_allocations`
 --
 
-DROP TABLE IF EXISTS `supplier_payment_allocations`;
 CREATE TABLE `supplier_payment_allocations` (
   `id` bigint UNSIGNED NOT NULL,
   `supplier_payment_id` bigint UNSIGNED NOT NULL,
@@ -1705,7 +1639,6 @@ CREATE TABLE `supplier_payment_allocations` (
 -- Table structure for table `units`
 --
 
-DROP TABLE IF EXISTS `units`;
 CREATE TABLE `units` (
   `id` bigint UNSIGNED NOT NULL,
   `name` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1741,12 +1674,11 @@ ALTER TABLE `active_ingredients`
 --
 ALTER TABLE `cash_transactions`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `transaction_number` (`transaction_number`),
+  ADD UNIQUE KEY `uq_ct_tenant_number` (`organization_id`,`transaction_number`),
   ADD KEY `transaction_date` (`transaction_date`),
   ADD KEY `transaction_type` (`transaction_type`),
   ADD KEY `reference_type_reference_id` (`reference_type`,`reference_id`),
-  ADD KEY `idx_ct_org_unit_date` (`organization_id`,`organization_unit_id`,`transaction_date`),
-  ADD KEY `idx_cash_transactions_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_ct_org_unit_date` (`organization_id`,`organization_unit_id`,`transaction_date`);
 
 --
 -- Indexes for table `categories`
@@ -1774,7 +1706,6 @@ ALTER TABLE `customers`
   ADD UNIQUE KEY `uq_customers_barcode` (`barcode`),
   ADD KEY `name` (`name`),
   ADD KEY `customer_type` (`customer_type`),
-  ADD KEY `idx_customers_code` (`code`),
   ADD KEY `idx_customers_org` (`organization_id`),
   ADD KEY `fk_customers_customer_type` (`customer_type_id`);
 
@@ -1783,13 +1714,12 @@ ALTER TABLE `customers`
 --
 ALTER TABLE `customer_payments`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `payment_number` (`payment_number`),
+  ADD UNIQUE KEY `uq_cp_tenant_number` (`organization_id`,`payment_number`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `distribution_order_id` (`distribution_order_id`),
   ADD KEY `payment_date` (`payment_date`),
   ADD KEY `fk_customer_payments_sale` (`sale_id`),
-  ADD KEY `idx_cp_org_unit_date` (`organization_id`,`organization_unit_id`,`payment_date`),
-  ADD KEY `idx_customer_payments_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_cp_org_unit_date` (`organization_id`,`organization_unit_id`,`payment_date`);
 
 --
 -- Indexes for table `customer_types`
@@ -1804,11 +1734,12 @@ ALTER TABLE `customer_types`
 --
 ALTER TABLE `deliveries`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `delivery_number` (`delivery_number`),
+  ADD UNIQUE KEY `uq_dlv_tenant_number` (`organization_id`,`delivery_number`),
   ADD KEY `distribution_order_id` (`distribution_order_id`),
   ADD KEY `delivery_date` (`delivery_date`),
   ADD KEY `status` (`status`),
-  ADD KEY `idx_deliveries_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_deliveries_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_deliveries_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `delivery_items`
@@ -1832,7 +1763,7 @@ ALTER TABLE `distribution_items`
 --
 ALTER TABLE `distribution_orders`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `order_number` (`order_number`),
+  ADD UNIQUE KEY `uq_dst_tenant_number` (`organization_id`,`order_number`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `order_date` (`order_date`),
   ADD KEY `status` (`status`),
@@ -1876,7 +1807,7 @@ ALTER TABLE `drug_interactions`
 --
 ALTER TABLE `expenses`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `expense_number` (`expense_number`),
+  ADD UNIQUE KEY `uq_exp_tenant_number` (`organization_id`,`expense_number`),
   ADD KEY `expense_date` (`expense_date`),
   ADD KEY `category` (`category`),
   ADD KEY `idx_expenses_tenant_unit` (`organization_id`,`organization_unit_id`);
@@ -1886,13 +1817,14 @@ ALTER TABLE `expenses`
 --
 ALTER TABLE `goods_receipts`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `receipt_number` (`receipt_number`),
+  ADD UNIQUE KEY `uq_gr_tenant_number` (`organization_id`,`receipt_number`),
   ADD KEY `purchase_order_id` (`purchase_order_id`),
   ADD KEY `received_date` (`received_date`),
   ADD KEY `status` (`status`),
   ADD KEY `idx_goods_receipts_tenant_unit` (`organization_id`,`organization_unit_id`),
   ADD KEY `idx_gr_deleted_at` (`deleted_at`),
-  ADD KEY `idx_gr_supplier_tenant` (`supplier_id`,`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_gr_supplier_tenant` (`supplier_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_goods_receipts_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `goods_receipt_items`
@@ -1901,7 +1833,6 @@ ALTER TABLE `goods_receipt_items`
   ADD PRIMARY KEY (`id`),
   ADD KEY `goods_receipt_id` (`goods_receipt_id`),
   ADD KEY `purchase_order_item_id` (`purchase_order_item_id`),
-  ADD KEY `product_id` (`product_id`),
   ADD KEY `idx_gri_product_unit` (`product_id`,`unit_id`),
   ADD KEY `idx_gri_batch_expiry` (`batch_number`,`expired_at`);
 
@@ -1913,7 +1844,8 @@ ALTER TABLE `inventory_balances`
   ADD UNIQUE KEY `uq_inventory_balance` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`),
   ADD KEY `idx_inventory_balance_product` (`organization_id`,`organization_unit_id`,`product_id`),
   ADD KEY `idx_inventory_balance_location` (`location_id`,`product_id`),
-  ADD KEY `idx_inventory_balance_batch` (`batch_id`);
+  ADD KEY `fk_inventory_balance_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_inventory_balance_batch_identity` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `inventory_locations`
@@ -1921,7 +1853,30 @@ ALTER TABLE `inventory_balances`
 ALTER TABLE `inventory_locations`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_inventory_location_code` (`organization_id`,`organization_unit_id`,`location_code`),
+  ADD UNIQUE KEY `uq_inventory_location_identity` (`id`,`organization_id`,`organization_unit_id`),
+  ADD UNIQUE KEY `uq_inventory_one_active_default` (`organization_id`,`organization_unit_id`,`active_default_scope`),
   ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`);
+
+--
+-- Indexes for table `inventory_transfers`
+--
+ALTER TABLE `inventory_transfers`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_inventory_transfer_number` (`organization_id`,`organization_unit_id`,`transfer_number`),
+  ADD UNIQUE KEY `uq_inventory_transfer_identity` (`id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_inventory_transfer_status` (`organization_id`,`organization_unit_id`,`status`,`transfer_date`),
+  ADD KEY `fk_inventory_transfer_from_tenant` (`from_location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_inventory_transfer_to_tenant` (`to_location_id`,`organization_id`,`organization_unit_id`);
+
+--
+-- Indexes for table `inventory_transfer_items`
+--
+ALTER TABLE `inventory_transfer_items`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_inventory_transfer_batch` (`transfer_id`,`batch_id`),
+  ADD KEY `idx_inventory_transfer_item_product` (`product_id`,`batch_id`),
+  ADD KEY `idx_inventory_transfer_item_header` (`transfer_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_inventory_transfer_item_batch` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `master_code_counters`
@@ -1934,7 +1889,7 @@ ALTER TABLE `master_code_counters`
 --
 ALTER TABLE `prescriptions`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_prescriptions_number` (`prescription_number`),
+  ADD UNIQUE KEY `uq_rx_tenant_number` (`organization_id`,`prescription_number`),
   ADD KEY `idx_prescriptions_sale` (`sale_id`),
   ADD KEY `idx_prescriptions_customer` (`customer_id`),
   ADD KEY `idx_prescriptions_doctor` (`doctor_id`),
@@ -1985,27 +1940,16 @@ ALTER TABLE `product_attributes`
 ALTER TABLE `product_batches`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_product_batches_tenant_unit_lot_code` (`organization_id`,`organization_unit_id`,`lot_code`),
-  ADD KEY `product_id` (`product_id`),
+  ADD UNIQUE KEY `uq_product_batches_identity` (`id`,`organization_id`,`organization_unit_id`),
+  ADD UNIQUE KEY `uq_product_batches_identity_product` (`id`,`product_id`,`organization_id`,`organization_unit_id`),
   ADD KEY `goods_receipt_item_id` (`goods_receipt_item_id`),
   ADD KEY `batch_number` (`batch_number`),
   ADD KEY `expired_at` (`expired_at`),
   ADD KEY `product_id_expired_at` (`product_id`,`expired_at`),
   ADD KEY `idx_product_batches_product_status` (`product_id`,`status`,`quantity_remaining`),
   ADD KEY `idx_product_batches_fefo` (`product_id`,`status`,`expired_at`,`quantity_remaining`),
-  ADD KEY `idx_product_batches_number` (`batch_number`),
-  ADD KEY `idx_pb_unit_fefo` (`organization_unit_id`,`product_id`,`status`,`expired_at`,`id`),
-  ADD KEY `idx_product_batches_tenant_unit` (`organization_id`,`organization_unit_id`),
   ADD KEY `idx_product_batches_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`source_line_id`),
-  ADD KEY `idx_pb_fefo` (`product_id`,`status`,(-31));
-
---
--- Indexes for table `product_details`
---
-ALTER TABLE `product_details`
-  ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `product_id` (`product_id`),
-  ADD KEY `drug_class` (`drug_class`),
-  ADD KEY `idx_pd_drug_class` (`drug_class`);
+  ADD KEY `idx_pb_alloc` (`organization_id`,`organization_unit_id`,`product_id`,`status`,`expiry_sort`,`id`);
 
 --
 -- Indexes for table `product_dosage_forms`
@@ -2044,7 +1988,7 @@ ALTER TABLE `product_prices`
 --
 ALTER TABLE `product_recalls`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_product_recalls_number` (`recall_number`),
+  ADD UNIQUE KEY `uq_recall_tenant_number` (`organization_id`,`recall_number`),
   ADD KEY `idx_product_recalls_status` (`status`),
   ADD KEY `idx_product_recalls_date` (`recalled_at`),
   ADD KEY `idx_product_recalls_organization` (`organization_id`);
@@ -2111,7 +2055,7 @@ ALTER TABLE `purchase_invoice_receipt_allocations`
 --
 ALTER TABLE `purchase_orders`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `order_number` (`order_number`),
+  ADD UNIQUE KEY `uq_po_tenant_number` (`organization_id`,`order_number`),
   ADD KEY `supplier_id` (`supplier_id`),
   ADD KEY `order_date` (`order_date`),
   ADD KEY `status` (`status`),
@@ -2124,7 +2068,6 @@ ALTER TABLE `purchase_orders`
 ALTER TABLE `purchase_order_items`
   ADD PRIMARY KEY (`id`),
   ADD KEY `purchase_order_id` (`purchase_order_id`),
-  ADD KEY `product_id` (`product_id`),
   ADD KEY `idx_poi_product_unit` (`product_id`,`unit_id`);
 
 --
@@ -2132,12 +2075,13 @@ ALTER TABLE `purchase_order_items`
 --
 ALTER TABLE `purchase_returns`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `return_number` (`return_number`),
+  ADD UNIQUE KEY `uq_pr_tenant_number` (`organization_id`,`return_number`),
   ADD KEY `supplier_id` (`supplier_id`),
   ADD KEY `goods_receipt_id` (`goods_receipt_id`),
   ADD KEY `return_date` (`return_date`),
   ADD KEY `status` (`status`),
-  ADD KEY `idx_purchase_returns_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_purchase_returns_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_purchase_returns_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `purchase_return_items`
@@ -2153,16 +2097,14 @@ ALTER TABLE `purchase_return_items`
 --
 ALTER TABLE `sales`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uniq_sale_number` (`sale_number`),
+  ADD UNIQUE KEY `uq_sales_tenant_number` (`organization_id`,`sale_number`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `sale_date` (`sale_date`),
-  ADD KEY `status` (`status`),
-  ADD KEY `payment_status` (`payment_status`),
   ADD KEY `idx_sales_status_id` (`status`,`id`),
   ADD KEY `idx_sales_payment_due` (`payment_status`,`due_date`),
   ADD KEY `idx_sales_org_unit_status` (`organization_id`,`organization_unit_id`,`status`,`id`),
   ADD KEY `idx_sales_org_unit_date` (`organization_id`,`organization_unit_id`,`sale_date`),
-  ADD KEY `idx_sales_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `fk_sales_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `sales_audit_logs`
@@ -2178,26 +2120,26 @@ ALTER TABLE `sales_audit_logs`
 ALTER TABLE `sales_number_reservations`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_sales_number_reservation_key` (`reservation_key`),
-  ADD UNIQUE KEY `uq_sales_number_reservation_number` (`sale_number`),
+  ADD UNIQUE KEY `uq_snr_tenant_number` (`organization_id`,`sale_number`),
   ADD UNIQUE KEY `uq_sales_number_reservation_sale` (`sale_id`),
   ADD KEY `idx_sales_number_reservation_user_status` (`user_id`,`status`),
   ADD KEY `idx_sales_number_reservation_created` (`created_at`),
   ADD KEY `idx_snr_status_created` (`status`,`created_at`),
-  ADD KEY `idx_snr_org_unit_status` (`organization_id`,`organization_unit_id`,`status`),
-  ADD KEY `idx_sales_number_reservations_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_snr_org_unit_status` (`organization_id`,`organization_unit_id`,`status`);
 
 --
 -- Indexes for table `sales_returns`
 --
 ALTER TABLE `sales_returns`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `return_number` (`return_number`),
+  ADD UNIQUE KEY `uq_sr_tenant_number` (`organization_id`,`return_number`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `delivery_id` (`delivery_id`),
   ADD KEY `return_date` (`return_date`),
   ADD KEY `status` (`status`),
   ADD KEY `fk_sales_returns_sale` (`sale_id`),
-  ADD KEY `idx_sales_returns_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_sales_returns_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_sales_returns_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `sales_return_items`
@@ -2222,9 +2164,7 @@ ALTER TABLE `sale_additional_charges`
 ALTER TABLE `sale_items`
   ADD PRIMARY KEY (`id`),
   ADD KEY `sale_id` (`sale_id`),
-  ADD KEY `product_id` (`product_id`),
   ADD KEY `batch_id` (`batch_id`),
-  ADD KEY `idx_sale_items_sale_id` (`sale_id`),
   ADD KEY `idx_sale_items_product_unit` (`product_id`,`unit_id`);
 
 --
@@ -2243,7 +2183,6 @@ ALTER TABLE `sale_payments`
 ALTER TABLE `sale_sync_requests`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_sale_sync_user_key` (`user_id`,`idempotency_key`),
-  ADD KEY `sale_sync_requests_sale_id_index` (`sale_id`),
   ADD KEY `idx_ssr_sale_created` (`sale_id`,`created_at`),
   ADD KEY `idx_sale_sync_requests_tenant_unit` (`organization_id`,`organization_unit_id`);
 
@@ -2252,23 +2191,25 @@ ALTER TABLE `sale_sync_requests`
 --
 ALTER TABLE `stock_movements`
   ADD PRIMARY KEY (`id`),
-  ADD KEY `product_id` (`product_id`),
   ADD KEY `batch_id` (`batch_id`),
   ADD KEY `movement_date` (`movement_date`),
   ADD KEY `reference_type_reference_id` (`reference_type`,`reference_id`),
   ADD KEY `product_id_movement_date` (`product_id`,`movement_date`),
   ADD KEY `idx_sm_unit_ref` (`organization_unit_id`,`reference_type`,`reference_id`),
-  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_sm_location_batch_date` (`organization_id`,`organization_unit_id`,`location_id`,`batch_id`,`movement_date`),
+  ADD KEY `fk_stock_movements_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `stock_opnames`
 --
 ALTER TABLE `stock_opnames`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `opname_number` (`opname_number`),
+  ADD UNIQUE KEY `uq_so_tenant_number` (`organization_id`,`opname_number`),
   ADD KEY `opname_date` (`opname_date`),
   ADD KEY `status` (`status`),
-  ADD KEY `idx_stock_opnames_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_stock_opnames_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_stock_opnames_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `stock_opname_items`
@@ -2276,7 +2217,6 @@ ALTER TABLE `stock_opnames`
 ALTER TABLE `stock_opname_items`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `stock_opname_id_batch_id` (`stock_opname_id`,`batch_id`),
-  ADD KEY `stock_opname_id` (`stock_opname_id`),
   ADD KEY `product_id` (`product_id`),
   ADD KEY `batch_id` (`batch_id`);
 
@@ -2287,7 +2227,6 @@ ALTER TABLE `suppliers`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uniq_supplier_code_per_org` (`organization_id`,`code`),
   ADD KEY `name` (`name`),
-  ADD KEY `idx_suppliers_org` (`organization_id`),
   ADD KEY `idx_suppliers_org_active` (`organization_id`,`is_active`),
   ADD KEY `idx_suppliers_org_name` (`organization_id`,`name`);
 
@@ -2296,7 +2235,7 @@ ALTER TABLE `suppliers`
 --
 ALTER TABLE `supplier_payments`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `payment_number` (`payment_number`),
+  ADD UNIQUE KEY `uq_sp_tenant_number` (`organization_id`,`payment_number`),
   ADD KEY `supplier_id` (`supplier_id`),
   ADD KEY `purchase_order_id` (`purchase_order_id`),
   ADD KEY `payment_date` (`payment_date`),
@@ -2432,6 +2371,18 @@ ALTER TABLE `inventory_locations`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `inventory_transfers`
+--
+ALTER TABLE `inventory_transfers`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `inventory_transfer_items`
+--
+ALTER TABLE `inventory_transfer_items`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `prescriptions`
 --
 ALTER TABLE `prescriptions`
@@ -2466,12 +2417,6 @@ ALTER TABLE `product_attributes`
 --
 ALTER TABLE `product_batches`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
-
---
--- AUTO_INCREMENT for table `product_details`
---
-ALTER TABLE `product_details`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=28;
 
 --
 -- AUTO_INCREMENT for table `product_dosage_forms`
@@ -2573,7 +2518,7 @@ ALTER TABLE `sales_audit_logs`
 -- AUTO_INCREMENT for table `sales_number_reservations`
 --
 ALTER TABLE `sales_number_reservations`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=58;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `sales_returns`
@@ -2675,7 +2620,8 @@ ALTER TABLE `customer_payments`
 -- Constraints for table `deliveries`
 --
 ALTER TABLE `deliveries`
-  ADD CONSTRAINT `deliveries_distribution_order_id_foreign` FOREIGN KEY (`distribution_order_id`) REFERENCES `distribution_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+  ADD CONSTRAINT `deliveries_distribution_order_id_foreign` FOREIGN KEY (`distribution_order_id`) REFERENCES `distribution_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_deliveries_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`);
 
 --
 -- Constraints for table `delivery_items`
@@ -2715,6 +2661,7 @@ ALTER TABLE `drug_interactions`
 -- Constraints for table `goods_receipts`
 --
 ALTER TABLE `goods_receipts`
+  ADD CONSTRAINT `fk_goods_receipts_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_gr_supplier` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `goods_receipts_purchase_order_id_foreign` FOREIGN KEY (`purchase_order_id`) REFERENCES `purchase_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
@@ -2726,6 +2673,27 @@ ALTER TABLE `goods_receipt_items`
   ADD CONSTRAINT `goods_receipt_items_goods_receipt_id_foreign` FOREIGN KEY (`goods_receipt_id`) REFERENCES `goods_receipts` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `goods_receipt_items_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `goods_receipt_items_purchase_order_item_id_foreign` FOREIGN KEY (`purchase_order_item_id`) REFERENCES `purchase_order_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `inventory_balances`
+--
+ALTER TABLE `inventory_balances`
+  ADD CONSTRAINT `fk_inventory_balance_batch_tenant` FOREIGN KEY (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `product_id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_inventory_balance_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`);
+
+--
+-- Constraints for table `inventory_transfers`
+--
+ALTER TABLE `inventory_transfers`
+  ADD CONSTRAINT `fk_inventory_transfer_from_tenant` FOREIGN KEY (`from_location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_inventory_transfer_to_tenant` FOREIGN KEY (`to_location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`);
+
+--
+-- Constraints for table `inventory_transfer_items`
+--
+ALTER TABLE `inventory_transfer_items`
+  ADD CONSTRAINT `fk_inventory_transfer_item_batch_tenant` FOREIGN KEY (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `product_id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_inventory_transfer_item_header_tenant` FOREIGN KEY (`transfer_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_transfers` (`id`, `organization_id`, `organization_unit_id`);
 
 --
 -- Constraints for table `prescriptions`
@@ -2762,12 +2730,6 @@ ALTER TABLE `product_attributes`
 ALTER TABLE `product_batches`
   ADD CONSTRAINT `product_batches_goods_receipt_item_id_foreign` FOREIGN KEY (`goods_receipt_item_id`) REFERENCES `goods_receipt_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `product_batches_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
---
--- Constraints for table `product_details`
---
-ALTER TABLE `product_details`
-  ADD CONSTRAINT `product_details_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
 -- Constraints for table `product_inventory_settings`
@@ -2842,6 +2804,7 @@ ALTER TABLE `purchase_order_items`
 -- Constraints for table `purchase_returns`
 --
 ALTER TABLE `purchase_returns`
+  ADD CONSTRAINT `fk_purchase_returns_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `purchase_returns_goods_receipt_id_foreign` FOREIGN KEY (`goods_receipt_id`) REFERENCES `goods_receipts` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `purchase_returns_supplier_id_foreign` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
@@ -2857,6 +2820,7 @@ ALTER TABLE `purchase_return_items`
 -- Constraints for table `sales`
 --
 ALTER TABLE `sales`
+  ADD CONSTRAINT `fk_sales_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `sales_customer_id_foreign` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
@@ -2875,6 +2839,7 @@ ALTER TABLE `sales_number_reservations`
 -- Constraints for table `sales_returns`
 --
 ALTER TABLE `sales_returns`
+  ADD CONSTRAINT `fk_sales_returns_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_sales_returns_sale` FOREIGN KEY (`sale_id`) REFERENCES `sales` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `sales_returns_customer_id_foreign` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `sales_returns_delivery_id_foreign` FOREIGN KEY (`delivery_id`) REFERENCES `deliveries` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -2919,8 +2884,15 @@ ALTER TABLE `sale_sync_requests`
 -- Constraints for table `stock_movements`
 --
 ALTER TABLE `stock_movements`
+  ADD CONSTRAINT `fk_stock_movements_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `stock_movements_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `stock_movements_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `stock_opnames`
+--
+ALTER TABLE `stock_opnames`
+  ADD CONSTRAINT `fk_stock_opnames_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`);
 
 --
 -- Constraints for table `stock_opname_items`
