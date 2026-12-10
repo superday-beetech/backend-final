@@ -189,7 +189,8 @@ class InventoryService
             $search = trim((string) $filters['search']);
 
             $builder->groupStart()
-                ->like('pb.batch_number', $search)
+                ->like('pb.lot_code', $search)
+                ->orLike('pb.batch_number', $search)
                 ->orLike('p.sku', $search)
                 ->orLike('p.name', $search)
                 ->groupEnd();
@@ -267,7 +268,12 @@ class InventoryService
             sm.*,
             p.sku,
             p.name AS product_name,
-            pb.batch_number
+            pb.id AS lot_id,
+            pb.lot_code,
+            pb.batch_number,
+            pb.source_type AS lot_source_type,
+            pb.source_id AS lot_source_id,
+            pb.source_line_id AS lot_source_line_id
         ')
             ->join('products p', 'p.id = sm.product_id')
             ->join(
@@ -312,6 +318,7 @@ class InventoryService
             $builder->groupStart()
                 ->like('p.sku', $search)
                 ->orLike('p.name', $search)
+                ->orLike('pb.lot_code', $search)
                 ->orLike('pb.batch_number', $search)
                 ->orLike('sm.notes', $search)
                 ->groupEnd();
@@ -394,6 +401,8 @@ class InventoryService
             soi.*,
             p.sku,
             p.name AS product_name,
+            pb.id AS lot_id,
+            pb.lot_code,
             pb.batch_number,
             pb.expired_at
         ')
@@ -1237,16 +1246,12 @@ class InventoryService
                     $batchNumber = trim(
                         (string) ($batch['batch_number'] ?? '')
                     );
+                    $batchNumber = $batchNumber !== '' ? $batchNumber : null;
 
-                    // Quantity batch menggunakan satuan Goods Receipt.
+                    // External lot/batch number is optional descriptive data.
+                    // The internal lot identity is generated for every stock layer.
                     $quantity = $batch['quantity'] ?? 0;
                     $expiredAt = $batch['expired_at'] ?? null;
-
-                    if ($batchNumber === '') {
-                        throw new RuntimeException(
-                            'Nomor batch wajib diisi.'
-                        );
-                    }
 
                     if (
                         !is_numeric($quantity) ||
@@ -1289,10 +1294,14 @@ class InventoryService
 
                     // Buat Product Batch.
                     $batchId = $this->productBatchModel->insert([
+                        'lot_code'              => $this->generateLotCode(),
                         'product_id'            => (int) $item['product_id'],
                         'organization_id'       => $tenant['organization_id'],
                         'organization_unit_id'  => $tenant['organization_unit_id'],
                         'goods_receipt_item_id' => $itemId,
+                        'source_type'           => 'goods_receipt',
+                        'source_id'             => $receiptId,
+                        'source_line_id'        => $itemId,
                         'batch_number'          => $batchNumber,
                         'expired_at'            => $expiredAt,
                         'received_quantity'     => $quantityBase,
@@ -1433,6 +1442,7 @@ class InventoryService
         $batches = $this->db->query(
             "SELECT
                 id,
+                lot_code,
                 batch_number,
                 expired_at,
                 quantity_remaining,
@@ -1468,6 +1478,8 @@ class InventoryService
 
             $allocation[] = [
                 'batch_id'     => (int) $batch['id'],
+                'lot_id'       => (int) $batch['id'],
+                'lot_code'     => $batch['lot_code'],
                 'batch_number' => $batch['batch_number'],
                 'expired_at'   => $batch['expired_at'],
                 'quantity'     => $allocated,
@@ -1484,6 +1496,15 @@ class InventoryService
         }
 
         return $allocation;
+    }
+
+    /**
+     * Generate an immutable internal identity for one inventory lot.
+     * Supplier/manufacturer lot numbers remain optional descriptive data.
+     */
+    private function generateLotCode(): string
+    {
+        return 'LOT-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(5)));
     }
 
     /**
