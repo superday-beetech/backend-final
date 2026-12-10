@@ -53,6 +53,51 @@ jobs:
           MYSQL_PWD: root
         run: mysql --host=127.0.0.1 --port=3306 --user=root < modules/Core/Database/Migrations/cakra_apps.sql
 
+      - name: Configure isolated CI4 database connections and migration runner
+        run: |
+          mysql --host=127.0.0.1 --port=3306 --user=root --password=root -e "CREATE DATABASE IF NOT EXISTS cakra CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+          mkdir -p public writable/cache writable/logs writable/session writable/uploads writable/debugbar app/Commands
+          chmod -R u+rwX writable
+          cat > .env <<'ENV'
+          CI_ENVIRONMENT = development
+          database.default.hostname = 127.0.0.1
+          database.default.database = cakra
+          database.default.username = root
+          database.default.password = root
+          database.default.DBDriver = MySQLi
+          database.default.port = 3306
+          database.apps.hostname = 127.0.0.1
+          database.apps.database = cakra_apps
+          database.apps.username = root
+          database.apps.password = root
+          database.apps.DBDriver = MySQLi
+          database.apps.port = 3306
+          ENV
+          cat > app/Commands/TestInventoryMultiLocationMigration.php <<'PHP'
+          <?php
+          declare(strict_types=1);
+          namespace App\Commands;
+          use CodeIgniter\CLI\BaseCommand;
+          use RuntimeException;
+          final class TestInventoryMultiLocationMigration extends BaseCommand
+          {
+              protected $group = 'Tests';
+              protected $name = 'test:inventory-multilocation-migration';
+              protected $description = 'Runs the multi-location migration against disposable MySQL.';
+              public function run(array $params)
+              {
+                  $runner = service('migrations');
+                  $path = ROOTPATH . 'modules/Core/Database/Migrations/2026-12-10-000003_InventoryMultiLocationFoundation.php';
+                  if (! $runner->force($path, 'Modules\\Core', 'apps')) {
+                      throw new RuntimeException('Multi-location migration did not complete.');
+                  }
+              }
+          }
+          PHP
+
+      - name: Execute multi-location migration through CI4
+        run: php spark test:inventory-multilocation-migration
+
       - name: Verify required multi-location tables and columns
         env:
           MYSQL_PWD: root
