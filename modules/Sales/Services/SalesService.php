@@ -377,6 +377,7 @@ class SalesService
             $branch
         ): int {
             $now = $this->nowString();
+            $storageKey = $this->resolveIdempotencyStorageKey($idempotencyKey, $branch, $userId);
 
             $result = $this->db->query(
                 'INSERT INTO sale_sync_requests
@@ -386,7 +387,7 @@ class SalesService
             ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)',
                 [
                 $userId,
-                $idempotencyKey,
+                $storageKey,
                 $payloadHash,
                 $branch['organization_id'],
                 $branch['unit_id'],
@@ -408,7 +409,7 @@ class SalesService
                    AND organization_id = ?
                    AND organization_unit_id = ?
                  FOR UPDATE',
-                [$userId, $idempotencyKey, $branch['organization_id'], $branch['unit_id']]
+                [$userId, $storageKey, $branch['organization_id'], $branch['unit_id']]
             )->getRowArray();
 
             if (!$request) {
@@ -488,6 +489,29 @@ class SalesService
      *
      * @param callable():int $callback
      */
+    /**
+     * sale_sync_requests has a unique key on (user_id, idempotency_key).
+     * Keep new keys tenant-scoped while honoring legacy raw keys already
+     * stored for this same tenant.
+     */
+    private function resolveIdempotencyStorageKey(string $key, array $branch, int $userId): string
+    {
+        $legacy = $this->db->table('sale_sync_requests')
+            ->select('id')
+            ->where('user_id', $userId)
+            ->where('idempotency_key', $key)
+            ->where('organization_id', $branch['organization_id'])
+            ->where('organization_unit_id', $branch['unit_id'])
+            ->get()->getRowArray();
+
+        if ($legacy !== null) {
+            return $key;
+        }
+
+        return 't' . $branch['organization_id'] . '.u' . $branch['unit_id'] . '.'
+            . hash('sha256', $key);
+    }
+
     private function runIdempotentSaleMutation(
         string $operation,
         int $saleId,
@@ -536,6 +560,7 @@ class SalesService
             $callback
         ): int {
             $now = $this->nowString();
+            $storageKey = $this->resolveIdempotencyStorageKey($idempotencyKey, $branch, $userId);
 
             $inserted = $this->db->query(
                 'INSERT INTO sale_sync_requests
@@ -553,7 +578,7 @@ class SalesService
              ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)',
                 [
                     $userId,
-                    $idempotencyKey,
+                    $storageKey,
                     $payloadHash,
                     $branch['organization_id'],
                     $branch['unit_id'],
@@ -576,7 +601,7 @@ class SalesService
                AND organization_id = ?
                AND organization_unit_id = ?
              FOR UPDATE',
-                [$userId, $idempotencyKey, $branch['organization_id'], $branch['unit_id']]
+                [$userId, $storageKey, $branch['organization_id'], $branch['unit_id']]
             )->getRowArray();
 
             if (!$request) {
