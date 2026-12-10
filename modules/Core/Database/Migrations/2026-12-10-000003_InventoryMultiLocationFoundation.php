@@ -136,6 +136,29 @@ final class InventoryMultiLocationFoundation extends Migration
             );
         }
 
+        $orphanBalance = $apps->query(
+            'SELECT ib.id
+             FROM inventory_balances ib
+             LEFT JOIN inventory_locations l
+               ON l.id = ib.location_id
+              AND l.organization_id = ib.organization_id
+              AND l.organization_unit_id = ib.organization_unit_id
+             LEFT JOIN product_batches pb
+               ON pb.id = ib.batch_id
+              AND pb.organization_id = ib.organization_id
+              AND pb.organization_unit_id = ib.organization_unit_id
+              AND pb.product_id = ib.product_id
+             WHERE l.id IS NULL OR pb.id IS NULL
+             LIMIT 1'
+        )->getRowArray();
+
+        if ($orphanBalance !== null) {
+            throw new RuntimeException(
+                'Inventory migration aborted: inventory balance row '
+                . $orphanBalance['id'] . ' has an invalid location or batch tenant reference.'
+            );
+        }
+
         $this->ensureForeignKey(
             $apps, 'inventory_balances', 'fk_inventory_balance_location_tenant',
             'ALTER TABLE inventory_balances ADD CONSTRAINT fk_inventory_balance_location_tenant '
