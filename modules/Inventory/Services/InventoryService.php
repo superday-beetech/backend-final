@@ -925,8 +925,8 @@ class InventoryService
         }
 
         $tenant = $this->currentTenant();
-        $requestedLocationId = array_key_exists('location_id', $data)
-            ? (int) $data['location_id']
+        $requestedLocationId = isset($data['location_id']) && $data['location_id'] !== ''
+            ? $this->positiveInteger($data['location_id'], 'Lokasi opname')
             : null;
         $locationId = $this->inventoryBalances->resolveLocationId(
             $tenant['organization_id'], $tenant['organization_unit_id'], $requestedLocationId
