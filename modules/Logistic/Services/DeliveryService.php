@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Inventory\Services\InventoryBalanceService;
 use RuntimeException;
 use Throwable;
 
@@ -17,12 +18,14 @@ class DeliveryService
     private $db;
     private DatabaseConnect $dbGroup;
     private ?array $tenantContext = null;
+    private InventoryBalanceService $inventoryBalances;
 
     public function __construct()
     {
         $this->dbGroup = config(DatabaseConnect::class);
 
         $this->db = Database::connect($this->dbGroup->con);
+        $this->inventoryBalances = new InventoryBalanceService($this->db);
     }
 
     private function currentTenant(): array
@@ -442,6 +445,10 @@ class DeliveryService
         }
 
         $tenant = $this->currentTenant();
+        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
         $now = date('Y-m-d H:i:s');
 
         $this->db->transBegin();
@@ -661,6 +668,16 @@ class DeliveryService
                         );
                     }
 
+                    $this->inventoryBalances->syncBatchBalance(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        $productId,
+                        $batchId,
+                        $newBalance,
+                        (float) $batch['unit_cost']
+                    );
+
                     $this->db->table('delivery_items')->insert([
                         'delivery_id' => $deliveryId,
                         'distribution_item_id' => $itemId,
@@ -674,6 +691,7 @@ class DeliveryService
                     $this->db->table('stock_movements')->insert([
                         'organization_id' => $tenant['organization_id'],
                         'organization_unit_id' => $tenant['organization_unit_id'],
+                        'location_id' => $locationId,
                         'product_id' => $productId,
                         'batch_id' => $batchId,
                         'movement_date' => $delivery['delivery_date'],
