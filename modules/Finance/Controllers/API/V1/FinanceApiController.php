@@ -40,7 +40,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/finance/supplier-payments
+     * GET /api/v1/finance/supplier-payments
      */
     public function supplierPayments(): ResponseInterface
     {
@@ -53,7 +53,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/finance/customer-payments
+     * GET /api/v1/finance/customer-payments
      */
     public function customerPayments(): ResponseInterface
     {
@@ -66,7 +66,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/finance/expenses
+     * GET /api/v1/finance/expenses
      */
     public function expenses(): ResponseInterface
     {
@@ -79,7 +79,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/finance/cash-transactions
+     * GET /api/v1/finance/cash-transactions
      */
     public function cashTransactions(): ResponseInterface
     {
@@ -92,7 +92,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * POST /api/v1/pharmacy/finance/supplier-payments
+     * POST /api/v1/finance/supplier-payments
      */
     public function createSupplierPayments(): ResponseInterface
     {
@@ -133,7 +133,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * POST /api/v1/pharmacy/finance/customer-payments
+     * POST /api/v1/finance/customer-payments
      */
     public function createCustomerPayments(): ResponseInterface
     {
@@ -174,7 +174,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * POST /api/v1/pharmacy/finance/expenses
+     * POST /api/v1/finance/expenses
      */
     public function createExpenses(): ResponseInterface
     {
@@ -215,7 +215,7 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/finance/outstanding/{type}/{referenceId}
+     * GET /api/v1/finance/outstanding/{type}/{referenceId}
      *
      * type: supplier | customer
      */
