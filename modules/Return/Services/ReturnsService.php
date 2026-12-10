@@ -254,10 +254,6 @@ class ReturnsService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
@@ -288,6 +284,13 @@ class ReturnsService
                     'Penerimaan barang asal tidak ditemukan atau belum diposting.'
                 );
             }
+
+            // Return to the location where the original receipt was posted.
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $receipt['location_id']
+            );
 
             // 3. Ambil dan kunci detail retur.
             $items = $this->db->query(
