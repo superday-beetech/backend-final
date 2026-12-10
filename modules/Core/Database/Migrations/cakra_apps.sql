@@ -482,6 +482,7 @@ CREATE TABLE `goods_receipts` (
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED DEFAULT NULL,
   `deleted_at` datetime DEFAULT NULL,
   `deleted_by` int UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -549,9 +550,10 @@ CREATE TABLE `inventory_locations` (
   `is_default` tinyint(1) NOT NULL DEFAULT '0',
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
+  `active_default_scope` tinyint GENERATED ALWAYS AS (IF(`is_default` = 1 AND `is_active` = 1, 1, NULL)) STORED,
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
-) ;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Dumping data for table `inventory_locations`
@@ -559,6 +561,45 @@ CREATE TABLE `inventory_locations` (
 
 INSERT INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_id`, `location_code`, `location_name`, `location_type`, `is_default`, `is_active`, `notes`, `created_at`, `updated_at`) VALUES
 (1, 2, 3, 'WH-MAIN', 'Gudang Utama', 'warehouse', 1, 1, NULL, '2026-12-10 12:53:32', '2026-12-10 12:53:32');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `inventory_transfers` and `inventory_transfer_items`
+--
+
+DROP TABLE IF EXISTS `inventory_transfer_items`;
+DROP TABLE IF EXISTS `inventory_transfers`;
+CREATE TABLE `inventory_transfers` (
+  `id` bigint UNSIGNED NOT NULL,
+  `transfer_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `from_location_id` bigint UNSIGNED NOT NULL,
+  `to_location_id` bigint UNSIGNED NOT NULL,
+  `transfer_date` datetime NOT NULL,
+  `status` enum('draft','in_transit','posted','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_at` datetime DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL,
+  CHECK (`from_location_id` <> `to_location_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `inventory_transfer_items` (
+  `id` bigint UNSIGNED NOT NULL,
+  `transfer_id` bigint UNSIGNED NOT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED NOT NULL,
+  `quantity` decimal(18,3) NOT NULL,
+  `unit_cost` decimal(18,6) NOT NULL DEFAULT '0.000000',
+  `notes` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL,
+  CHECK (`quantity` > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -805,9 +846,8 @@ CREATE TABLE `product_batches` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `id` )
-) ;
+  `organization_unit_id` bigint UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -1357,6 +1397,7 @@ CREATE TABLE `sales` (
   `sale_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED DEFAULT NULL,
   `customer_id` bigint UNSIGNED DEFAULT NULL,
   `sale_date` datetime NOT NULL,
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
@@ -1579,7 +1620,8 @@ CREATE TABLE `stock_movements` (
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED DEFAULT NULL
 ) ;
 
 -- --------------------------------------------------------
@@ -1600,7 +1642,8 @@ CREATE TABLE `stock_opnames` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -1916,12 +1959,31 @@ ALTER TABLE `inventory_balances`
   ADD KEY `idx_inventory_balance_batch` (`batch_id`);
 
 --
+-- Indexes for table `inventory_transfers`
+--
+ALTER TABLE `inventory_transfers`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_inventory_transfer_number` (`organization_id`,`organization_unit_id`,`transfer_number`),
+  ADD KEY `idx_inventory_transfer_status` (`organization_id`,`organization_unit_id`,`status`,`transfer_date`),
+  ADD KEY `idx_inventory_transfer_from` (`from_location_id`),
+  ADD KEY `idx_inventory_transfer_to` (`to_location_id`);
+
+--
+-- Indexes for table `inventory_transfer_items`
+--
+ALTER TABLE `inventory_transfer_items`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_inventory_transfer_batch` (`transfer_id`,`batch_id`),
+  ADD KEY `idx_inventory_transfer_item_product` (`product_id`,`batch_id`);
+
+--
 -- Indexes for table `inventory_locations`
 --
 ALTER TABLE `inventory_locations`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_inventory_location_code` (`organization_id`,`organization_unit_id`,`location_code`),
-  ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`);
+  ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`),
+  ADD UNIQUE KEY `uq_inventory_one_active_default` (`organization_id`,`organization_unit_id`,`active_default_scope`);
 
 --
 -- Indexes for table `master_code_counters`
@@ -1996,7 +2058,7 @@ ALTER TABLE `product_batches`
   ADD KEY `idx_pb_unit_fefo` (`organization_unit_id`,`product_id`,`status`,`expired_at`,`id`),
   ADD KEY `idx_product_batches_tenant_unit` (`organization_id`,`organization_unit_id`),
   ADD KEY `idx_product_batches_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`source_line_id`),
-  ADD KEY `idx_pb_fefo` (`product_id`,`status`,(-31));
+
 
 --
 -- Indexes for table `product_details`
@@ -2258,7 +2320,8 @@ ALTER TABLE `stock_movements`
   ADD KEY `reference_type_reference_id` (`reference_type`,`reference_id`),
   ADD KEY `product_id_movement_date` (`product_id`,`movement_date`),
   ADD KEY `idx_sm_unit_ref` (`organization_unit_id`,`reference_type`,`reference_id`),
-  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`);
+  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_sm_location_batch_date` (`organization_id`,`organization_unit_id`,`location_id`,`batch_id`,`movement_date`);
 
 --
 -- Indexes for table `stock_opnames`
@@ -2425,6 +2488,18 @@ ALTER TABLE `goods_receipt_items`
 ALTER TABLE `inventory_balances`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
+-- AUTO_INCREMENT for table `inventory_transfers`
+--
+ALTER TABLE `inventory_transfers`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `inventory_transfer_items`
+--
+ALTER TABLE `inventory_transfer_items`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 --
 -- AUTO_INCREMENT for table `inventory_locations`
 --
