@@ -836,6 +836,24 @@ class InventoryService
         }
     }
 
+    private function positiveInteger(mixed $value, string $label): int
+    {
+        if (
+            is_bool($value)
+            || (!is_int($value) && !is_string($value))
+            || !preg_match('/^[1-9][0-9]*$/', (string) $value)
+        ) {
+            throw new InvalidArgumentException($label . ' harus berupa bilangan bulat positif.');
+        }
+
+        $number = (int) $value;
+        if ($number < 1) {
+            throw new InvalidArgumentException($label . ' tidak valid.');
+        }
+
+        return $number;
+    }
+
     private function paginationData(
         int $page,
         int $perPage,
