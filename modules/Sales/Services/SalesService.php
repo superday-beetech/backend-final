@@ -684,6 +684,24 @@ class SalesService
 
         $branch = $this->resolveBranchContext($userId);
 
+        $requestedLocationId = $data['location_id'] ?? null;
+        if ($requestedLocationId !== null && $requestedLocationId !== '') {
+            $parsedLocationId = filter_var($requestedLocationId, FILTER_VALIDATE_INT);
+            if ($parsedLocationId === false || $parsedLocationId < 1) {
+                throw new InvalidArgumentException('Lokasi transaksi tidak valid.');
+            }
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $branch['organization_id'],
+                $branch['unit_id'],
+                (int) $parsedLocationId
+            );
+        } else {
+            $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+                $branch['organization_id'],
+                $branch['unit_id']
+            );
+        }
+
         $now = $this->nowString();
 
         $customerId = $this->resolveCustomerId($data, $branch['organization_id']);
@@ -786,6 +804,7 @@ class SalesService
                 'sale_number'      => $saleNumber,
                 'organization_id'      => $branch['organization_id'],
                 'organization_unit_id' => $branch['unit_id'],
+                'location_id'          => $locationId,
                 'customer_id'      => $customerId,
                 'sale_date'        => $saleDate,
                 'status'           => 'draft',
@@ -2326,9 +2345,10 @@ class SalesService
             throw new RuntimeException('Transaksi tidak memiliki unit asal.');
         }
 
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+        $locationId = $this->inventoryBalances->resolveLocationId(
             $saleOrgId,
-            $saleUnitId
+            $saleUnitId,
+            (int) ($sale['location_id'] ?? 0)
         );
 
         /*         $unitClause = $this->policy->allowUnassignedStock
