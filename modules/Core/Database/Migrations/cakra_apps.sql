@@ -2060,7 +2060,7 @@ ALTER TABLE `product_batches`
   ADD KEY `idx_product_batches_number` (`batch_number`),
   ADD KEY `idx_pb_unit_fefo` (`organization_unit_id`,`product_id`,`status`,`expired_at`,`id`),
   ADD KEY `idx_product_batches_tenant_unit` (`organization_id`,`organization_unit_id`),
-  ADD KEY `idx_product_batches_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`source_line_id`),
+  ADD KEY `idx_product_batches_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`source_line_id`);
 
 
 --
