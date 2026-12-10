@@ -89,7 +89,27 @@ class InventoryService
         $search = trim((string) ($filters['search'] ?? ''));
         $tenant = $this->currentTenant();
 
-        $countBuilder = $this->db->table('products p');
+        $locationId = isset($filters['location_id']) && $filters['location_id'] !== ''
+            ? $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            )
+            : null;
+
+        $countBuilder = $this->db->table('products p')
+            ->join(
+                'inventory_balances ib',
+                'ib.product_id = p.id'
+                    . ' AND ib.organization_id = ' . $tenant['organization_id']
+                    . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'left',
+                false
+            );
+
+        if ($locationId !== null) {
+            $countBuilder->where('ib.location_id', $locationId);
+        }
 
         if ($search !== '') {
             $countBuilder->groupStart()
@@ -99,43 +119,55 @@ class InventoryService
                 ->groupEnd();
         }
 
-        $total = $countBuilder->countAllResults();
+        $totalRow = $countBuilder
+            ->select('COUNT(DISTINCT p.id) AS total', false)
+            ->get()
+            ->getRowArray();
+        $total = (int) ($totalRow['total'] ?? 0);
 
         $builder = $this->db->table('products p')
             ->select("
-            p.id AS product_id,
-            p.sku,
-            p.barcode,
-            p.name AS product_name,
-            COALESCE(SUM(
-                CASE
-                    WHEN pb.status = 'available'
-                    AND (
-                        pb.expired_at IS NULL
-                        OR pb.expired_at >= CURDATE()
-                    )
-                    THEN pb.quantity_remaining
-                    ELSE 0
-                END
-            ), 0) AS available_stock,
-            COALESCE(SUM(
-                CASE
-                    WHEN pb.quantity_remaining > 0
-                    AND pb.expired_at < CURDATE()
-                    THEN pb.quantity_remaining
-                    ELSE 0
-                END
-            ), 0) AS expired_stock,
-            COUNT(pb.id) AS batch_count
-        ", false)
+                p.id AS product_id,
+                p.sku,
+                p.barcode,
+                p.name AS product_name,
+                COALESCE(SUM(
+                    CASE
+                        WHEN pb.status = 'available'
+                         AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+                        THEN ib.quantity_available
+                        ELSE 0
+                    END
+                ), 0) AS available_stock,
+                COALESCE(SUM(
+                    CASE
+                        WHEN ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
+                        THEN ib.quantity_on_hand
+                        ELSE 0
+                    END
+                ), 0) AS expired_stock,
+                COUNT(DISTINCT pb.id) AS batch_count
+            ", false)
+            ->join(
+                'inventory_balances ib',
+                'ib.product_id = p.id'
+                    . ' AND ib.organization_id = ' . $tenant['organization_id']
+                    . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'left',
+                false
+            )
             ->join(
                 'product_batches pb',
-                'pb.product_id = p.id'
-                    . ' AND pb.organization_id = ' . $tenant['organization_id']
-                    . ' AND pb.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'pb.id = ib.batch_id'
+                    . ' AND pb.organization_id = ib.organization_id'
+                    . ' AND pb.organization_unit_id = ib.organization_unit_id',
                 'left',
                 false
             );
+
+        if ($locationId !== null) {
+            $builder->where('ib.location_id', $locationId);
+        }
 
         if ($search !== '') {
             $builder->groupStart()
@@ -173,11 +205,29 @@ class InventoryService
             ->where('pb.organization_unit_id', $tenant['organization_unit_id'])
             ->join('products p', 'p.id = pb.product_id')
             ->select('
-            pb.*,
-            p.sku,
-            p.barcode,
-            p.name AS product_name
-        ');
+                pb.*,
+                p.sku,
+                p.barcode,
+                p.name AS product_name
+            ');
+
+        if (isset($filters['location_id']) && $filters['location_id'] !== '') {
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            );
+            $builder->join(
+                'inventory_balances ib',
+                'ib.batch_id = pb.id'
+                    . ' AND ib.organization_id = pb.organization_id'
+                    . ' AND ib.organization_unit_id = pb.organization_unit_id',
+                'inner',
+                false
+            )
+                ->where('ib.location_id', $locationId)
+                ->select('ib.quantity_on_hand AS location_quantity, ib.quantity_available AS location_available');
+        }
 
         if (!empty($filters['product_id'])) {
             $builder->where('pb.product_id', (int) $filters['product_id']);
@@ -239,6 +289,15 @@ class InventoryService
             throw new RuntimeException('Product batch tidak ditemukan.');
         }
 
+        $batch['location_balances'] = $this->db->table('inventory_balances ib')
+            ->select('ib.location_id, l.location_code, l.location_name, ib.quantity_on_hand, ib.quantity_reserved, ib.quantity_available, ib.unit_cost')
+            ->join('inventory_locations l', 'l.id = ib.location_id')
+            ->where('ib.organization_id', $tenant['organization_id'])
+            ->where('ib.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('ib.batch_id', $batchId)
+            ->orderBy('l.location_name', 'ASC')
+            ->get()->getResultArray();
+
         return $batch;
     }
 
@@ -270,6 +329,8 @@ class InventoryService
             sm.*,
             p.sku,
             p.name AS product_name,
+            l.location_code,
+            l.location_name,
             pb.id AS lot_id,
             pb.lot_code,
             pb.batch_number,
@@ -278,6 +339,13 @@ class InventoryService
             pb.source_line_id AS lot_source_line_id
         ')
             ->join('products p', 'p.id = sm.product_id')
+            ->join('inventory_locations l',
+                'l.id = sm.location_id'
+                    . ' AND l.organization_id = sm.organization_id'
+                    . ' AND l.organization_unit_id = sm.organization_unit_id',
+                'left',
+                false
+            )
             ->join(
                 'product_batches pb',
                 'pb.id = sm.batch_id'
@@ -286,6 +354,15 @@ class InventoryService
                 'left',
                 false
             );
+
+        if (!empty($filters['location_id'])) {
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            );
+            $builder->where('sm.location_id', $locationId);
+        }
 
         if (!empty($filters['product_id'])) {
             $builder->where('sm.product_id', (int) $filters['product_id']);
@@ -427,6 +504,408 @@ class InventoryService
             'items' => $items,
         ];
     }
+    public function getInventoryLocations(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $builder = $this->db->table('inventory_locations')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id']);
+
+        if (array_key_exists('is_active', $filters)) {
+            $builder->where('is_active', (int) (bool) $filters['is_active']);
+        }
+
+        return $builder->orderBy('is_default', 'DESC')
+            ->orderBy('location_name', 'ASC')
+            ->get()->getResultArray();
+    }
+
+    public function createInventoryLocation(array $data, int $userId): int
+    {
+        if ($userId < 1) {
+            throw new InvalidArgumentException('User tidak valid.');
+        }
+
+        $code = strtoupper(trim((string) ($data['location_code'] ?? '')));
+        $name = trim((string) ($data['location_name'] ?? ''));
+        $type = strtolower(trim((string) ($data['location_type'] ?? 'warehouse')));
+        $isActive = array_key_exists('is_active', $data) ? (bool) $data['is_active'] : true;
+        $isDefault = (bool) ($data['is_default'] ?? false);
+        $rawNotes = $data['notes'] ?? null;
+        if ($rawNotes !== null && !is_string($rawNotes)) {
+            throw new InvalidArgumentException('Catatan lokasi harus berupa teks.');
+        }
+        $notes = trim((string) ($rawNotes ?? ''));
+
+        if ($code === '' || strlen($code) > 40 || !preg_match('/^[A-Z0-9][A-Z0-9._-]*$/', $code)) {
+            throw new InvalidArgumentException('Kode lokasi wajib diisi dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.');
+        }
+        if ($name === '' || mb_strlen($name) > 120) {
+            throw new InvalidArgumentException('Nama lokasi wajib diisi maksimal 120 karakter.');
+        }
+        if (!in_array($type, ['warehouse', 'store', 'rack', 'transit', 'other'], true)) {
+            throw new InvalidArgumentException('Jenis lokasi inventory tidak valid.');
+        }
+        if ($isDefault && !$isActive) {
+            throw new InvalidArgumentException('Lokasi default harus dalam keadaan aktif.');
+        }
+
+        $tenant = $this->currentTenant();
+        $this->db->transBegin();
+
+        try {
+            $existingDefault = $this->db->table('inventory_locations')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_default', 1)
+                ->where('is_active', 1)
+                ->countAllResults();
+            if ($existingDefault === 0) {
+                if (!$isActive) {
+                    throw new InvalidArgumentException(
+                        'Lokasi pertama pada unit harus aktif agar dapat menjadi lokasi default.'
+                    );
+                }
+                $isDefault = true;
+            }
+
+            if ($isDefault) {
+                $this->db->table('inventory_locations')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('is_default', 1)
+                    ->update(['is_default' => 0]);
+            }
+
+            $inserted = $this->db->table('inventory_locations')->insert([
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'location_code' => $code,
+                'location_name' => $name,
+                'location_type' => $type,
+                'is_default' => $isDefault ? 1 : 0,
+                'is_active' => $isActive ? 1 : 0,
+                'notes' => $notes !== '' ? $notes : null,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+            if (!$inserted) {
+                throw new RuntimeException('Gagal membuat lokasi inventory.');
+            }
+
+            $id = (int) $this->db->insertID();
+            if ($id < 1) {
+                throw new RuntimeException('ID lokasi inventory tidak berhasil dibuat.');
+            }
+
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan lokasi inventory.');
+            }
+
+            return $id;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function getInventoryTransfers(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 10)));
+
+        $builder = $this->db->table('inventory_transfers t')
+            ->select('t.*, src.location_code AS from_location_code, src.location_name AS from_location_name, dst.location_code AS to_location_code, dst.location_name AS to_location_name')
+            ->join('inventory_locations src', 'src.id = t.from_location_id')
+            ->join('inventory_locations dst', 'dst.id = t.to_location_id')
+            ->where('t.organization_id', $tenant['organization_id'])
+            ->where('t.organization_unit_id', $tenant['organization_unit_id']);
+
+        if (!empty($filters['status'])) {
+            $builder->where('t.status', (string) $filters['status']);
+        }
+        if (!empty($filters['search'])) {
+            $builder->like('t.transfer_number', trim((string) $filters['search']));
+        }
+
+        $countBuilder = clone $builder;
+        $total = $countBuilder->countAllResults();
+        $items = $builder->orderBy('t.transfer_date', 'DESC')
+            ->orderBy('t.id', 'DESC')
+            ->get($perPage, ($page - 1) * $perPage)
+            ->getResultArray();
+
+        return [
+            'items' => $items,
+            'pagination' => $this->paginationData($page, $perPage, $total),
+        ];
+    }
+
+    public function createInventoryTransfer(array $data, int $userId): int
+    {
+        if ($userId < 1) {
+            throw new InvalidArgumentException('User tidak valid.');
+        }
+
+        $tenant = $this->currentTenant();
+        $fromId = $this->positiveInteger($data['from_location_id'] ?? null, 'Lokasi asal');
+        $toId = $this->positiveInteger($data['to_location_id'] ?? null, 'Lokasi tujuan');
+        if ($fromId === $toId) {
+            throw new InvalidArgumentException('Lokasi asal dan tujuan harus berbeda.');
+        }
+
+        $rawTransferNotes = $data['notes'] ?? null;
+        if ($rawTransferNotes !== null && !is_string($rawTransferNotes)) {
+            throw new InvalidArgumentException('Catatan transfer harus berupa teks.');
+        }
+
+        $items = $data['items'] ?? null;
+        if (!is_array($items) || $items === [] || count($items) > 500) {
+            throw new InvalidArgumentException('Transfer harus memiliki 1 sampai 500 item.');
+        }
+
+        $fromId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'], $tenant['organization_unit_id'], $fromId
+        );
+        $toId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'], $tenant['organization_unit_id'], $toId
+        );
+
+        $normalized = [];
+        foreach ($items as $index => $item) {
+            if (!is_array($item)) {
+                throw new InvalidArgumentException('Format item transfer tidak valid.');
+            }
+            $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
+            $productId = $this->positiveInteger($item['product_id'] ?? null, 'Produk');
+            $quantity = $item['quantity'] ?? null;
+            if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
+                throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
+            }
+            if (isset($normalized[$batchId])) {
+                throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
+            }
+            $itemNotes = $item['notes'] ?? null;
+            if ($itemNotes !== null && !is_string($itemNotes)) {
+                throw new InvalidArgumentException('Catatan item transfer harus berupa teks.');
+            }
+            $normalized[$batchId] = [
+                'batch_id' => $batchId,
+                'product_id' => $productId,
+                'quantity' => round((float) $quantity, 3),
+                'notes' => $itemNotes !== null ? trim($itemNotes) : null,
+            ];
+        }
+
+        $this->db->transBegin();
+        try {
+            $number = 'TRF-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
+            $inserted = $this->db->table('inventory_transfers')->insert([
+                'transfer_number' => $number,
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'from_location_id' => $fromId,
+                'to_location_id' => $toId,
+                'transfer_date' => date('Y-m-d H:i:s'),
+                'status' => 'draft',
+                'notes' => $rawTransferNotes !== null ? trim($rawTransferNotes) : null,
+                'created_by' => $userId,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            if (!$inserted) {
+                throw new RuntimeException('Gagal membuat dokumen transfer inventory.');
+            }
+            $transferId = (int) $this->db->insertID();
+
+            foreach ($normalized as $line) {
+                $batch = $this->db->query(
+                    'SELECT id, product_id, unit_cost FROM product_batches
+                     WHERE id = ? AND product_id = ?
+                       AND organization_id = ? AND organization_unit_id = ?',
+                    [$line['batch_id'], $line['product_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batch === null) {
+                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                }
+                $lineInserted = $this->db->table('inventory_transfer_items')->insert([
+                    'transfer_id' => $transferId,
+                    'product_id' => $line['product_id'],
+                    'batch_id' => $line['batch_id'],
+                    'quantity' => $line['quantity'],
+                    'unit_cost' => (float) $batch['unit_cost'],
+                    'notes' => $line['notes'],
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                if (!$lineInserted) {
+                    throw new RuntimeException('Gagal menyimpan detail transfer inventory.');
+                }
+            }
+
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan dokumen transfer inventory.');
+            }
+            return $transferId;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function postInventoryTransfer(int $transferId, int $userId): array
+    {
+        if ($transferId < 1 || $userId < 1) {
+            throw new InvalidArgumentException('ID transfer atau user tidak valid.');
+        }
+
+        $tenant = $this->currentTenant();
+        $this->db->transBegin();
+
+        try {
+            $transfer = $this->db->query(
+                'SELECT * FROM inventory_transfers
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [$transferId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+
+            if ($transfer === null) {
+                throw new RuntimeException('Dokumen transfer inventory tidak ditemukan.');
+            }
+            if ($transfer['status'] !== 'draft') {
+                throw new RuntimeException('Hanya transfer berstatus draft yang dapat diposting.');
+            }
+
+            $fromId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'], $tenant['organization_unit_id'], (int) $transfer['from_location_id']
+            );
+            $toId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'], $tenant['organization_unit_id'], (int) $transfer['to_location_id']
+            );
+
+            $items = $this->db->query(
+                'SELECT * FROM inventory_transfer_items
+                 WHERE transfer_id = ? ORDER BY batch_id ASC, id ASC FOR UPDATE',
+                [$transferId]
+            )->getResultArray();
+            if ($items === []) {
+                throw new RuntimeException('Transfer tidak memiliki item.');
+            }
+
+            foreach ($items as $item) {
+                $batchId = (int) $item['batch_id'];
+                $productId = (int) $item['product_id'];
+                $quantity = round((float) $item['quantity'], 3);
+                $batch = $this->db->query(
+                    'SELECT id FROM product_batches
+                     WHERE id = ? AND product_id = ?
+                       AND organization_id = ? AND organization_unit_id = ?
+                     FOR UPDATE',
+                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batch === null) {
+                    throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                }
+                $source = $this->db->table('inventory_balances')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('location_id', $fromId)
+                    ->where('product_id', $productId)
+                    ->where('batch_id', $batchId)
+                    ->get()->getRowArray();
+
+                if ($source === null || (float) $source['quantity_available'] + 0.000001 < $quantity) {
+                    throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk transfer batch ' . $batchId . '.');
+                }
+
+                $this->inventoryBalances->decreaseBatchBalance(
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $fromId, $productId, $batchId, $quantity
+                );
+                $this->inventoryBalances->increaseBatchBalance(
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $toId, $productId, $batchId, $quantity, (float) $item['unit_cost']
+                );
+
+                foreach ([
+                    ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
+                    ['location_id' => $toId, 'movement_type' => 'in', 'quantity_in' => $quantity, 'quantity_out' => 0],
+                ] as $movement) {
+                    $ok = $this->stockMovementModel->insert([
+                        'product_id' => $productId,
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'location_id' => $movement['location_id'],
+                        'batch_id' => $batchId,
+                        'movement_date' => date('Y-m-d H:i:s'),
+                        'movement_type' => $movement['movement_type'],
+                        'reference_type' => 'inventory_transfer',
+                        'reference_id' => $transferId,
+                        'quantity_in' => $movement['quantity_in'],
+                        'quantity_out' => $movement['quantity_out'],
+                        'unit_cost' => (float) $item['unit_cost'],
+                        'notes' => 'Transfer ' . $transfer['transfer_number'],
+                        'created_by' => $userId,
+                    ]);
+                    if (!$ok) {
+                        throw new RuntimeException('Gagal mencatat mutasi transfer inventory.');
+                    }
+                }
+            }
+
+            $this->db->table('inventory_transfers')
+                ->where('id', $transferId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', 'draft')
+                ->update([
+                    'status' => 'posted',
+                    'posted_by' => $userId,
+                    'posted_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+
+            if ($this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Status transfer gagal diperbarui.');
+            }
+
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal memposting transfer inventory.');
+            }
+
+            return [
+                'transfer_id' => $transferId,
+                'transfer_number' => $transfer['transfer_number'],
+                'status' => 'posted',
+                'total_items' => count($items),
+            ];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    private function positiveInteger(mixed $value, string $label): int
+    {
+        if (
+            is_bool($value)
+            || (!is_int($value) && !is_string($value))
+            || !preg_match('/^[1-9][0-9]*$/', (string) $value)
+        ) {
+            throw new InvalidArgumentException($label . ' harus berupa bilangan bulat positif.');
+        }
+
+        $number = (int) $value;
+        if ($number < 1) {
+            throw new InvalidArgumentException($label . ' tidak valid.');
+        }
+
+        return $number;
+    }
+
     private function paginationData(
         int $page,
         int $perPage,
@@ -475,6 +954,12 @@ class InventoryService
         }
 
         $tenant = $this->currentTenant();
+        $requestedLocationId = isset($data['location_id']) && $data['location_id'] !== ''
+            ? $this->positiveInteger($data['location_id'], 'Lokasi opname')
+            : null;
+        $locationId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'], $tenant['organization_unit_id'], $requestedLocationId
+        );
         $this->db->transBegin();
 
         try {
@@ -494,16 +979,22 @@ class InventoryService
             // Lock batch agar snapshot diambil secara konsisten.
             $batches = $this->db->query(
                 "SELECT
-                id,
-                product_id,
-                quantity_remaining
-             FROM product_batches
-             WHERE organization_id = ?
-               AND organization_unit_id = ?
-               AND status = 'available'
-             ORDER BY product_id ASC, id ASC
-             FOR UPDATE",
-                [$tenant['organization_id'], $tenant['organization_unit_id']]
+                    pb.id,
+                    pb.product_id,
+                    ib.quantity_on_hand AS quantity_remaining
+                 FROM inventory_balances ib
+                 INNER JOIN product_batches pb
+                    ON pb.id = ib.batch_id
+                   AND pb.organization_id = ib.organization_id
+                   AND pb.organization_unit_id = ib.organization_unit_id
+                   AND pb.product_id = ib.product_id
+                 WHERE ib.organization_id = ?
+                   AND ib.organization_unit_id = ?
+                   AND ib.location_id = ?
+                   AND ib.quantity_on_hand > 0
+                 ORDER BY pb.product_id ASC, pb.id ASC
+                 FOR UPDATE",
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $locationId]
             )->getResultArray();
 
             if (empty($batches)) {
@@ -516,6 +1007,7 @@ class InventoryService
                 'opname_number' => $number,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
+                'location_id'   => $locationId,
                 'opname_date'   => $date,
                 'status'        => 'draft',
                 'notes'         => $notes !== '' ? $notes : null,
@@ -736,10 +1228,6 @@ class InventoryService
         }
 
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
@@ -765,6 +1253,12 @@ class InventoryService
                     'Stock opname sudah diposting atau tidak berstatus draft.'
                 );
             }
+
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $opname['location_id']
+            );
 
             // Lock item dengan urutan batch_id agar konsisten.
             $items = $this->db->query(
@@ -871,8 +1365,31 @@ class InventoryService
                     3
                 );
 
+                $balance = $this->db->query(
+                    'SELECT * FROM inventory_balances
+                     WHERE organization_id = ?
+                       AND organization_unit_id = ?
+                       AND location_id = ?
+                       AND product_id = ?
+                       AND batch_id = ?
+                     FOR UPDATE',
+                    [
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        (int) $item['product_id'],
+                        $batchId,
+                    ]
+                )->getRowArray();
+
+                if ($balance === null) {
+                    throw new RuntimeException(
+                        "Saldo batch {$batch['lot_code']} tidak ditemukan pada lokasi opname."
+                    );
+                }
+
                 $currentQuantity = round(
-                    (float) $batch['quantity_remaining'],
+                    (float) $balance['quantity_on_hand'],
                     3
                 );
 
@@ -893,18 +1410,13 @@ class InventoryService
                     3
                 );
 
-                // Update saldo fisik.
-                if (!$this->productBatchModel->update(
-                    $batchId,
-                    [
-                        'quantity_remaining' => $countedQuantity,
-                    ]
-                )) {
+                if ((float) $balance['quantity_reserved'] - $countedQuantity > 0.0005) {
                     throw new RuntimeException(
-                        "Gagal memperbarui saldo batch {$batch['batch_number']}."
+                        "Jumlah fisik batch {$batch['lot_code']} lebih kecil dari stok yang sedang direservasi."
                     );
                 }
 
+                // Perbarui saldo lokasi hasil hitung fisik.
                 $this->inventoryBalances->syncBatchBalance(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -914,6 +1426,21 @@ class InventoryService
                     $countedQuantity,
                     (float) $batch['unit_cost']
                 );
+
+                // product_batches.quantity_remaining adalah agregat lintas lokasi.
+                $aggregateQuantity = round(
+                    (float) $batch['quantity_remaining'] + $difference,
+                    3
+                );
+
+                if ($aggregateQuantity < -0.0005 || !$this->productBatchModel->update(
+                    $batchId,
+                    ['quantity_remaining' => max(0, $aggregateQuantity)]
+                )) {
+                    throw new RuntimeException(
+                        "Gagal memperbarui agregat batch {$batch['lot_code']}."
+                    );
+                }
 
                 // Simpan selisih untuk semua item, termasuk selisih nol.
                 if (!$this->stockOpnameItemModel->update(
@@ -1031,17 +1558,13 @@ class InventoryService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
             // Resolve parent PO without locking the child receipt first.
             // The receipt-to-PO relation is immutable after draft creation.
             $receiptReference = $this->db->table('goods_receipts')
-                ->select('id, purchase_order_id')
+                ->select('id, purchase_order_id, location_id')
                 ->where('id', $receiptId)
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -1051,6 +1574,12 @@ class InventoryService
             if (!$receiptReference) {
                 throw new RuntimeException('Goods Receipt tidak ditemukan.');
             }
+
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) ($receiptReference['location_id'] ?? 0)
+            );
 
             $purchaseOrderId = (int) $receiptReference['purchase_order_id'];
 
@@ -1461,7 +1990,8 @@ class InventoryService
      */
     public function getFefoAllocation(
         int $productId,
-        float $quantity
+        float $quantity,
+        ?int $locationId = null
     ): array {
         if ($quantity <= 0) {
             throw new RuntimeException(
@@ -1471,29 +2001,39 @@ class InventoryService
 
         $tenant = $this->currentTenant();
 
+        $resolvedLocationId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id'],
+            $locationId
+        );
+
         $batches = $this->db->query(
             "SELECT
-                id,
-                lot_code,
-                batch_number,
-                expired_at,
-                quantity_remaining,
-                unit_cost
-             FROM product_batches
-             WHERE product_id = ?
-               AND organization_id = ?
-               AND organization_unit_id = ?
-               AND status = 'available'
-               AND quantity_remaining > 0
-               AND (
-                    expired_at IS NULL
-                    OR expired_at >= CURDATE()
-               )
+                pb.id,
+                pb.lot_code,
+                pb.batch_number,
+                pb.expired_at,
+                ib.quantity_available AS quantity_remaining,
+                pb.unit_cost,
+                ib.location_id
+             FROM inventory_balances ib
+             INNER JOIN product_batches pb
+                ON pb.id = ib.batch_id
+               AND pb.organization_id = ib.organization_id
+               AND pb.organization_unit_id = ib.organization_unit_id
+               AND pb.product_id = ib.product_id
+             WHERE ib.product_id = ?
+               AND ib.organization_id = ?
+               AND ib.organization_unit_id = ?
+               AND ib.location_id = ?
+               AND ib.quantity_available > 0
+               AND pb.status = 'available'
+               AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
              ORDER BY
-                expired_at IS NULL ASC,
-                expired_at ASC,
-                id ASC",
-            [$productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                pb.expired_at IS NULL ASC,
+                pb.expired_at ASC,
+                pb.id ASC",
+            [$productId, $tenant['organization_id'], $tenant['organization_unit_id'], $resolvedLocationId]
         )->getResultArray();
 
         $remaining = $quantity;
@@ -1510,6 +2050,7 @@ class InventoryService
 
             $allocation[] = [
                 'batch_id'     => (int) $batch['id'],
+                'location_id'  => (int) $batch['location_id'],
                 'lot_id'       => (int) $batch['id'],
                 'lot_code'     => $batch['lot_code'],
                 'batch_number' => $batch['batch_number'],
