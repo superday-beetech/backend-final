@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 07:30 AM
+-- Generation Time: Dec 10, 2026 at 07:33 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -1735,11 +1735,13 @@ ALTER TABLE `customer_types`
 ALTER TABLE `deliveries`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_dlv_tenant_number` (`organization_id`,`delivery_number`),
+  ADD UNIQUE KEY `uq_deliveries_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `distribution_order_id` (`distribution_order_id`),
   ADD KEY `delivery_date` (`delivery_date`),
   ADD KEY `status` (`status`),
   ADD KEY `idx_deliveries_tenant_unit` (`organization_id`,`organization_unit_id`),
-  ADD KEY `fk_deliveries_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
+  ADD KEY `fk_deliveries_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_deliveries_distribution_order_tenant` (`distribution_order_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `delivery_items`
@@ -1764,6 +1766,7 @@ ALTER TABLE `distribution_items`
 ALTER TABLE `distribution_orders`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_dst_tenant_number` (`organization_id`,`order_number`),
+  ADD UNIQUE KEY `uq_distribution_orders_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `order_date` (`order_date`),
   ADD KEY `status` (`status`),
@@ -1818,6 +1821,7 @@ ALTER TABLE `expenses`
 ALTER TABLE `goods_receipts`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_gr_tenant_number` (`organization_id`,`receipt_number`),
+  ADD UNIQUE KEY `uq_goods_receipts_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `purchase_order_id` (`purchase_order_id`),
   ADD KEY `received_date` (`received_date`),
   ADD KEY `status` (`status`),
@@ -2081,7 +2085,8 @@ ALTER TABLE `purchase_returns`
   ADD KEY `return_date` (`return_date`),
   ADD KEY `status` (`status`),
   ADD KEY `idx_purchase_returns_tenant_unit` (`organization_id`,`organization_unit_id`),
-  ADD KEY `fk_purchase_returns_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
+  ADD KEY `fk_purchase_returns_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_purchase_returns_receipt_tenant` (`goods_receipt_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `purchase_return_items`
@@ -2098,6 +2103,7 @@ ALTER TABLE `purchase_return_items`
 ALTER TABLE `sales`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_sales_tenant_number` (`organization_id`,`sale_number`),
+  ADD UNIQUE KEY `uq_sales_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `sale_date` (`sale_date`),
   ADD KEY `idx_sales_status_id` (`status`,`id`),
@@ -2137,9 +2143,10 @@ ALTER TABLE `sales_returns`
   ADD KEY `delivery_id` (`delivery_id`),
   ADD KEY `return_date` (`return_date`),
   ADD KEY `status` (`status`),
-  ADD KEY `fk_sales_returns_sale` (`sale_id`),
   ADD KEY `idx_sales_returns_tenant_unit` (`organization_id`,`organization_unit_id`),
-  ADD KEY `fk_sales_returns_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
+  ADD KEY `fk_sales_returns_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_sales_returns_sale_tenant` (`sale_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_sales_returns_delivery_tenant` (`delivery_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `sales_return_items`
@@ -2198,7 +2205,8 @@ ALTER TABLE `stock_movements`
   ADD KEY `idx_sm_unit_ref` (`organization_unit_id`,`reference_type`,`reference_id`),
   ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`),
   ADD KEY `idx_sm_location_batch_date` (`organization_id`,`organization_unit_id`,`location_id`,`batch_id`,`movement_date`),
-  ADD KEY `fk_stock_movements_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
+  ADD KEY `fk_stock_movements_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_stock_movements_batch_tenant` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `stock_opnames`
@@ -2621,6 +2629,7 @@ ALTER TABLE `customer_payments`
 --
 ALTER TABLE `deliveries`
   ADD CONSTRAINT `deliveries_distribution_order_id_foreign` FOREIGN KEY (`distribution_order_id`) REFERENCES `distribution_orders` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_deliveries_distribution_order_tenant` FOREIGN KEY (`distribution_order_id`,`organization_id`,`organization_unit_id`) REFERENCES `distribution_orders` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_deliveries_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`);
 
 --
@@ -2805,6 +2814,7 @@ ALTER TABLE `purchase_order_items`
 --
 ALTER TABLE `purchase_returns`
   ADD CONSTRAINT `fk_purchase_returns_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_purchase_returns_receipt_tenant` FOREIGN KEY (`goods_receipt_id`,`organization_id`,`organization_unit_id`) REFERENCES `goods_receipts` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `purchase_returns_goods_receipt_id_foreign` FOREIGN KEY (`goods_receipt_id`) REFERENCES `goods_receipts` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `purchase_returns_supplier_id_foreign` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
@@ -2839,8 +2849,10 @@ ALTER TABLE `sales_number_reservations`
 -- Constraints for table `sales_returns`
 --
 ALTER TABLE `sales_returns`
+  ADD CONSTRAINT `fk_sales_returns_delivery_tenant` FOREIGN KEY (`delivery_id`,`organization_id`,`organization_unit_id`) REFERENCES `deliveries` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_sales_returns_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_sales_returns_sale` FOREIGN KEY (`sale_id`) REFERENCES `sales` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_sales_returns_sale_tenant` FOREIGN KEY (`sale_id`,`organization_id`,`organization_unit_id`) REFERENCES `sales` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `sales_returns_customer_id_foreign` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `sales_returns_delivery_id_foreign` FOREIGN KEY (`delivery_id`) REFERENCES `deliveries` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
@@ -2884,6 +2896,7 @@ ALTER TABLE `sale_sync_requests`
 -- Constraints for table `stock_movements`
 --
 ALTER TABLE `stock_movements`
+  ADD CONSTRAINT `fk_stock_movements_batch_tenant` FOREIGN KEY (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `product_id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_stock_movements_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `stock_movements_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `stock_movements_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
