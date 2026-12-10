@@ -32,6 +32,7 @@ class InventoryService
     protected StockOpnameItemModel $stockOpnameItemModel;
     private DatabaseConnect $dbGroup;
     private ?array $tenantContext = null;
+    private InventoryBalanceService $inventoryBalances;
 
     public function __construct()
     {
@@ -46,6 +47,7 @@ class InventoryService
         $this->purchaseOrderModel = new PurchaseOrderModel();
         $this->stockOpnameModel = new StockOpnameModel();
         $this->stockOpnameItemModel = new StockOpnameItemModel();
+        $this->inventoryBalances = new InventoryBalanceService($this->db);
     }
 
     /**
@@ -734,6 +736,10 @@ class InventoryService
         }
 
         $tenant = $this->currentTenant();
+        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
         $this->db->transBegin();
 
         try {
@@ -899,6 +905,16 @@ class InventoryService
                     );
                 }
 
+                $this->inventoryBalances->syncBatchBalance(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $locationId,
+                    (int) $item['product_id'],
+                    $batchId,
+                    $countedQuantity,
+                    (float) $batch['unit_cost']
+                );
+
                 // Simpan selisih untuk semua item, termasuk selisih nol.
                 if (!$this->stockOpnameItemModel->update(
                     $itemId,
@@ -930,6 +946,7 @@ class InventoryService
                     'product_id'     => (int) $item['product_id'],
                     'organization_id' => $tenant['organization_id'],
                     'organization_unit_id' => $tenant['organization_unit_id'],
+                    'location_id'    => $locationId,
                     'batch_id'       => $batchId,
                     'movement_date'  => $opname['opname_date'] . ' 00:00:00',
                     'movement_type'  => $movementType,
@@ -1014,6 +1031,10 @@ class InventoryService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
+        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
         $this->db->transBegin();
 
         try {
@@ -1321,6 +1342,7 @@ class InventoryService
                         'product_id'     => (int) $item['product_id'],
                         'organization_id' => $tenant['organization_id'],
                         'organization_unit_id' => $tenant['organization_unit_id'],
+                        'location_id'    => $locationId,
                         'batch_id'       => (int) $batchId,
                         'movement_date'  => $receipt['received_date'],
                         'movement_type'  => 'in',
@@ -1339,6 +1361,16 @@ class InventoryService
                             'Gagal mencatat stock movement.'
                         );
                     }
+
+                    $this->inventoryBalances->syncBatchBalance(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        (int) $item['product_id'],
+                        (int) $batchId,
+                        $quantityBase,
+                        $baseUnitCost
+                    );
 
                     $createdBatches[] = (int) $batchId;
                 }

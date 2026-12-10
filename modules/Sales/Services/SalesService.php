@@ -19,6 +19,7 @@ use Modules\Core\Exceptions\InsufficientStockException;
 use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Core\Services\DocumentNumberService;
+use Modules\Inventory\Services\InventoryBalanceService;
 use RuntimeException;
 use Throwable;
 
@@ -69,6 +70,7 @@ class SalesService
     private DocumentNumberService $documentNumbers;
     private bool $transactionStarted = false;
     private array $branchCache = [];
+    private InventoryBalanceService $inventoryBalances;
 
     public function __construct(
         ?BaseConnection $db = null,
@@ -94,6 +96,7 @@ class SalesService
         }
 
         $this->db = $db;
+        $this->inventoryBalances = new InventoryBalanceService($this->db);
 
         $this->clock = $clock
             ?? static fn (): DateTimeImmutable => new DateTimeImmutable('now');
@@ -2298,6 +2301,11 @@ class SalesService
             throw new RuntimeException('Transaksi tidak memiliki unit asal.');
         }
 
+        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+            $saleOrgId,
+            $saleUnitId
+        );
+
         /*         $unitClause = $this->policy->allowUnassignedStock
                     ? '(organization_unit_id = ? OR organization_unit_id IS NULL)'
                     : 'organization_unit_id = ?';
@@ -2469,6 +2477,16 @@ class SalesService
                     );
                 }
 
+                $this->inventoryBalances->syncBatchBalance(
+                    $saleOrgId,
+                    $saleUnitId,
+                    $locationId,
+                    $productId,
+                    (int) $batch['id'],
+                    round($availableBase - $allocatedBase, 3),
+                    $unitCost
+                );
+
                 $allocatedItem = [
                     'sale_id'           => $saleId,
                     'product_id'        => $productId,
@@ -2520,6 +2538,7 @@ class SalesService
                         'product_id'     => $productId,
                         'organization_id'      => $saleOrgId,
                         'organization_unit_id' => $saleUnitId,
+                        'location_id'    => $locationId,
                         'batch_id'       => (int) $batch['id'],
                         'movement_date'  => $movementDate,
                         'movement_type'  => 'out',
