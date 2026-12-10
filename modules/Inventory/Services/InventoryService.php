@@ -1336,13 +1336,22 @@ class InventoryService
                     3
                 );
 
-                $balance = $this->db->table('inventory_balances')
-                    ->where('organization_id', $tenant['organization_id'])
-                    ->where('organization_unit_id', $tenant['organization_unit_id'])
-                    ->where('location_id', $locationId)
-                    ->where('product_id', (int) $item['product_id'])
-                    ->where('batch_id', $batchId)
-                    ->get()->getRowArray();
+                $balance = $this->db->query(
+                    'SELECT * FROM inventory_balances
+                     WHERE organization_id = ?
+                       AND organization_unit_id = ?
+                       AND location_id = ?
+                       AND product_id = ?
+                       AND batch_id = ?
+                     FOR UPDATE',
+                    [
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        (int) $item['product_id'],
+                        $batchId,
+                    ]
+                )->getRowArray();
 
                 if ($balance === null) {
                     throw new RuntimeException(
