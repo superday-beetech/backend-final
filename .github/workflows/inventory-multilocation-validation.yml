@@ -68,5 +68,9 @@ jobs:
               WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='inventory_transfers';
             SELECT COUNT(*) = 1 FROM information_schema.TABLES
               WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='inventory_transfer_items';
+            SELECT COUNT(*) = 27 FROM cakra_apps.products;
+            SELECT COUNT(*) = 1 FROM cakra_apps.inventory_locations
+              WHERE organization_id=2 AND organization_unit_id=3
+                AND is_default=1 AND is_active=1;
           " | grep -x 1
 
