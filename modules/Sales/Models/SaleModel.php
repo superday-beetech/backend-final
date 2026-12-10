@@ -15,12 +15,16 @@ class SaleModel extends MasterModel
 
     protected $allowedFields = [
         'sale_number',
+        'organization_id',
+        'organization_unit_id',
+        'location_id',
         'customer_id',
         'sale_date',
         'status',
         'subtotal',
         'discount_amount',
         'tax_amount',
+        'rounding_amount',
         'total_amount',
         'paid_amount',
         'amount_received',
