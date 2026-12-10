@@ -578,7 +578,7 @@ CREATE TABLE `inventory_transfers` (
   `from_location_id` bigint UNSIGNED NOT NULL,
   `to_location_id` bigint UNSIGNED NOT NULL,
   `transfer_date` datetime NOT NULL,
-  `status` enum('draft','in_transit','posted','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `status` enum('draft','posted','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
   `notes` text COLLATE utf8mb4_unicode_ci,
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `posted_by` bigint UNSIGNED DEFAULT NULL,
@@ -1982,6 +1982,7 @@ ALTER TABLE `inventory_transfer_items`
 ALTER TABLE `inventory_locations`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_inventory_location_code` (`organization_id`,`organization_unit_id`,`location_code`),
+  ADD UNIQUE KEY `uq_inventory_location_identity` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`),
   ADD UNIQUE KEY `uq_inventory_one_active_default` (`organization_id`,`organization_unit_id`,`active_default_scope`);
 
@@ -2047,6 +2048,7 @@ ALTER TABLE `product_attributes`
 ALTER TABLE `product_batches`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_product_batches_tenant_unit_lot_code` (`organization_id`,`organization_unit_id`,`lot_code`),
+  ADD UNIQUE KEY `uq_product_batches_identity` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `product_id` (`product_id`),
   ADD KEY `goods_receipt_item_id` (`goods_receipt_item_id`),
   ADD KEY `batch_number` (`batch_number`),
