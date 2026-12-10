@@ -27,7 +27,7 @@ class EnforceInventoryBalanceInvariants extends Migration
         $versionRow = $this->db->query('SELECT VERSION() AS version')->getRowArray();
         $version = (string) ($versionRow['version'] ?? '');
 
-        if (!preg_match('/^(\\d+)\\.(\\d+)\\.(\\d+)/', $version, $matches)) {
+        if (!preg_match('/^(\d+)\.(\d+)\.(\d+)/', $version, $matches)) {
             throw new RuntimeException('Tidak dapat memverifikasi versi MySQL untuk CHECK constraint.');
         }
 
@@ -113,7 +113,7 @@ class EnforceInventoryBalanceInvariants extends Migration
 
     private function normalizeCheckExpression(string $expression): string
     {
-        return (string) preg_replace('/[\\s`()]+/', '', strtolower($expression));
+        return (string) preg_replace('/[\s`()]+/', '', strtolower($expression));
     }
 
     public function down(): void
