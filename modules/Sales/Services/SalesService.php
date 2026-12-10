@@ -2357,38 +2357,41 @@ class SalesService
                 $saleUnitId
             );
 
-        /*         $unitClause = $this->policy->allowUnassignedStock
-                    ? '(organization_unit_id = ? OR organization_unit_id IS NULL)'
-                    : 'organization_unit_id = ?';
-                     */
-
-        $unitClause = $this->policy->allowUnassignedStock
-            ? '(organization_unit_id = ? OR (organization_unit_id IS NULL AND organization_id = ' . $saleOrgId . '))'
-            : 'organization_unit_id = ?';
+        // Location-level balances are the source of sellable stock.
+        // Batches without a balance at this location are not allocatable.
 
         while ($remainingQuantity > self::EPSILON) {
             // Kunci satu potongan batch berikutnya sesuai urutan FEFO.
             $batches = $this->db->query(
-                "SELECT *,
-            COALESCE(expired_at, '9999-12-31') AS fefo_key
-                FROM product_batches
-                WHERE product_id = ?
-                AND organization_id = ?
-                AND {$unitClause}
-                AND status = 'available'
-                AND quantity_remaining > 0
-                AND (expired_at IS NULL OR expired_at >= ?)
-                AND (
-                        COALESCE(expired_at, '9999-12-31') > ?
+                "SELECT
+                    pb.*,
+                    COALESCE(pb.expired_at, '9999-12-31') AS fefo_key,
+                    ib.quantity_available AS location_quantity_available
+                FROM product_batches pb
+                INNER JOIN inventory_balances ib
+                    ON ib.organization_id = pb.organization_id
+                   AND ib.organization_unit_id = pb.organization_unit_id
+                   AND ib.location_id = ?
+                   AND ib.product_id = pb.product_id
+                   AND ib.batch_id = pb.id
+                WHERE pb.product_id = ?
+                  AND pb.organization_id = ?
+                  AND pb.organization_unit_id = ?
+                  AND pb.status = 'available'
+                  AND pb.quantity_remaining > 0
+                  AND ib.quantity_available > 0
+                  AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
+                  AND (
+                        COALESCE(pb.expired_at, '9999-12-31') > ?
                         OR (
-                            COALESCE(expired_at, '9999-12-31') = ?
-                            AND id > ?
+                            COALESCE(pb.expired_at, '9999-12-31') = ?
+                            AND pb.id > ?
                         )
-                )
-                ORDER BY fefo_key ASC, id ASC
+                  )
+                ORDER BY fefo_key ASC, pb.id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
-                [$productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
+                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
             )->getResultArray();
 
             if ($batches === []) {
@@ -2406,7 +2409,7 @@ class SalesService
                 }
 
                 $availableBase = round(
-                    (float) $batch['quantity_remaining'],
+                    (float) $batch['location_quantity_available'],
                     3
                 );
 
@@ -2500,23 +2503,15 @@ class SalesService
                 );
 
                 // Conditional update mencegah stok menjadi negatif.
-                $batchUpdate = $this->db->table('product_batches')
+                $updated = $this->db->table('product_batches')
                     ->where('id', (int) $batch['id'])
                     ->where('organization_id', $saleOrgId)
-                    ->where('status', 'available');
-
-                $batchUpdate->groupStart()
-                    ->where('organization_unit_id', $saleUnitId);
-                if ($this->policy->allowUnassignedStock) {
-                    $batchUpdate->orWhere('organization_unit_id', null);
-                }
-                $batchUpdate->groupEnd();
-
-                $updated = $batchUpdate
+                    ->where('organization_unit_id', $saleUnitId)
+                    ->where('status', 'available')
                     ->where('quantity_remaining >=', $allocatedBase)
                     ->update([
                         'quantity_remaining' => round(
-                            $availableBase - $allocatedBase,
+                            (float) $batch['quantity_remaining'] - $allocatedBase,
                             3
                         ),
                         'updated_at' => $now,
@@ -2528,14 +2523,13 @@ class SalesService
                     );
                 }
 
-                $this->inventoryBalances->syncBatchBalance(
+                $this->inventoryBalances->decreaseBatchBalance(
                     $saleOrgId,
                     $saleUnitId,
                     $locationId,
                     $productId,
                     (int) $batch['id'],
-                    round($availableBase - $allocatedBase, 3),
-                    $unitCost
+                    $allocatedBase
                 );
 
                 $allocatedItem = [
