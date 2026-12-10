@@ -57,6 +57,29 @@ class ProductApiPosController extends ApiController
             );
 
             $tenant = $this->currentTenant();
+            $requestedLocationId = $this->request->getGet('location_id');
+            $locationQuery = $this->db->table('inventory_locations')
+                ->select('id')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_active', 1);
+
+            if ($requestedLocationId !== null && $requestedLocationId !== '') {
+                $parsedLocationId = filter_var($requestedLocationId, FILTER_VALIDATE_INT);
+                if ($parsedLocationId === false || $parsedLocationId < 1) {
+                    return $this->apiFail('Lokasi stok tidak valid.', 422);
+                }
+                $locationQuery->where('id', $parsedLocationId);
+            } else {
+                $locationQuery->where('is_default', 1);
+            }
+
+            $locationRows = $locationQuery->get()->getResultArray();
+            if (count($locationRows) !== 1) {
+                return $this->apiFail('Lokasi stok aktif tidak ditemukan atau default unit tidak valid.', 422);
+            }
+            $locationId = (int) $locationRows[0]['id'];
+
             $policy = config(SalesPolicy::class);
             $organizationId = (int) $tenant['organization_id'];
             $unitId = (int) $tenant['organization_unit_id'];
@@ -104,17 +127,23 @@ class ProductApiPosController extends ApiController
             $stockSubquery = '
                 (
                     SELECT
-                        product_id,
-                        SUM(quantity_remaining) AS stock_available
-                    FROM product_batches
-                    WHERE status = ' . $this->db->escape('available') . '
-                      ' . $stockTenantFilter . '
-                      AND quantity_remaining > 0
+                        ib.product_id,
+                        SUM(ib.quantity_available) AS stock_available
+                    FROM inventory_balances ib
+                    INNER JOIN product_batches pb
+                        ON pb.id = ib.batch_id
+                       AND pb.organization_id = ib.organization_id
+                       AND pb.organization_unit_id = ib.organization_unit_id
+                    WHERE ib.organization_id = ' . $organizationId . '
+                      AND ib.organization_unit_id = ' . $unitId . '
+                      AND ib.location_id = ' . $locationId . '
+                      AND pb.status = ' . $this->db->escape('available') . '
+                      AND ib.quantity_available > 0
                       AND (
-                          expired_at IS NULL
-                          OR expired_at >= ' . $this->db->escape($saleDate) . '
+                          pb.expired_at IS NULL
+                          OR pb.expired_at >= ' . $this->db->escape($saleDate) . '
                       )
-                    GROUP BY product_id
+                    GROUP BY ib.product_id
                 ) stock
             ';
 
@@ -199,6 +228,7 @@ class ProductApiPosController extends ApiController
                     'total_pages' => (int) ceil($total / $perPage),
                 ],
                 'sale_date' => $saleDate,
+                'location_id' => $locationId,
             ], 'Produk POS berhasil diambil.');
         } catch (Throwable $e) {
             log_message(
