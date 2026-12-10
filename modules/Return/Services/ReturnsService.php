@@ -439,6 +439,7 @@ class ReturnsService
 
                 // 9. Catat stock movement.
                 $this->insertStockMovement([
+                    'location_id' => $locationId,
                     'product_id' => (int) $batch['product_id'],
                     'batch_id' => $batchId,
                     'movement_date' => $return['return_date'],
@@ -748,6 +749,7 @@ class ReturnsService
                     );
 
                     $this->insertStockMovement([
+                        'location_id' => $locationId,
                         'product_id' => (int) $batch['product_id'],
                         'batch_id' => $batchId,
                         'movement_date' => $return['return_date'],
@@ -1270,10 +1272,11 @@ class ReturnsService
         $this->db->table('stock_movements')->insert([
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
-            'location_id' => $this->inventoryBalances->resolveDefaultLocationId(
-                $tenant['organization_id'],
-                $tenant['organization_unit_id']
-            ),
+            'location_id' => (int) ($data['location_id']
+                ?? $this->inventoryBalances->resolveDefaultLocationId(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id']
+                )),
             'product_id' => $data['product_id'],
             'batch_id' => $data['batch_id'],
             'movement_date' => $data['movement_date'],
