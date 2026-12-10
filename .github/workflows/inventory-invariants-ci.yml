@@ -9,10 +9,6 @@ on:
       - 'modules/Inventory/Services/InventoryBalanceService.php'
       - 'modules/Core/Database/Migrations/cakra_apps.sql'
       - '.github/workflows/inventory-invariants-ci.yml'
-  push:
-    branches:
-      - fix/inventory-invariants-mainline
-
 permissions:
   contents: read
 
@@ -60,6 +56,9 @@ jobs:
 
       - name: Configure isolated CI4 connections and single-migration test command
         run: |
+          mkdir -p public writable/cache writable/logs writable/session writable/uploads writable/debugbar
+          chmod -R u+rwX writable
+
           cat > .env <<'ENV'
           CI_ENVIRONMENT = development
           database.default.hostname = 127.0.0.1
