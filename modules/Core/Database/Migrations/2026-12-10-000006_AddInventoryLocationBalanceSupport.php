@@ -70,6 +70,59 @@ final class AddInventoryLocationBalanceSupport extends Migration
                 'ALTER TABLE stock_movements ADD KEY idx_stock_movements_location (organization_id, organization_unit_id, location_id, movement_date)'
             );
         }
+
+        // Backfill legacy movements and batch balances only where the tenant
+        // has exactly one active default location. Re-running is safe.
+        $apps->query("
+            UPDATE stock_movements sm
+            INNER JOIN (
+                SELECT organization_id, organization_unit_id, MIN(id) AS location_id
+                FROM inventory_locations
+                WHERE is_default = 1 AND is_active = 1
+                GROUP BY organization_id, organization_unit_id
+                HAVING COUNT(*) = 1
+            ) loc
+                ON loc.organization_id = sm.organization_id
+               AND loc.organization_unit_id = sm.organization_unit_id
+            SET sm.location_id = loc.location_id
+            WHERE sm.location_id IS NULL
+        ");
+
+        $apps->query("
+            INSERT INTO inventory_balances
+                (organization_id, organization_unit_id, location_id, product_id,
+                 batch_id, quantity_on_hand, quantity_reserved, quantity_available,
+                 unit_cost, created_at, updated_at)
+            SELECT
+                pb.organization_id,
+                pb.organization_unit_id,
+                loc.location_id,
+                pb.product_id,
+                pb.id,
+                pb.quantity_remaining,
+                0,
+                pb.quantity_remaining,
+                pb.unit_cost,
+                NOW(),
+                NOW()
+            FROM product_batches pb
+            INNER JOIN (
+                SELECT organization_id, organization_unit_id, MIN(id) AS location_id
+                FROM inventory_locations
+                WHERE is_default = 1 AND is_active = 1
+                GROUP BY organization_id, organization_unit_id
+                HAVING COUNT(*) = 1
+            ) loc
+                ON loc.organization_id = pb.organization_id
+               AND loc.organization_unit_id = pb.organization_unit_id
+            ON DUPLICATE KEY UPDATE
+                quantity_on_hand = VALUES(quantity_on_hand),
+                quantity_available = GREATEST(
+                    VALUES(quantity_on_hand) - quantity_reserved, 0
+                ),
+                unit_cost = VALUES(unit_cost),
+                updated_at = VALUES(updated_at)
+        ");
     }
 
     public function down(): void
