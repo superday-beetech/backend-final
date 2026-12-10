@@ -585,6 +585,24 @@ class ProcurementService
                 $tenant
             );
 
+            $locationQuery = $this->db->table('inventory_locations')
+                ->select('id')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_active', 1);
+            if ($data['location_id'] !== null) {
+                $locationQuery->where('id', (int) $data['location_id']);
+            } else {
+                $locationQuery->where('is_default', 1);
+            }
+            $locations = $locationQuery->get()->getResultArray();
+            if (count($locations) !== 1) {
+                throw DomainException::validation(
+                    'Lokasi penerimaan tidak aktif atau unit belum memiliki tepat satu lokasi default.'
+                );
+            }
+            $receiptLocationId = (int) $locations[0]['id'];
+
             /*
              * Ambil seluruh item PO.
              * quantity_base merupakan generated column database.
@@ -819,6 +837,7 @@ class ProcurementService
             $receiptId = $this->goodsReceiptModel->insert([
                 'organization_id'          => $tenant['organization_id'],
                 'organization_unit_id'     => $tenant['organization_unit_id'],
+                'location_id'              => $receiptLocationId,
                 'receipt_number'           => $receiptNumber,
                 'purchase_order_id'        => $purchaseOrderId,
                 'supplier_id'              => (int) $order['supplier_id'],
@@ -972,6 +991,15 @@ class ProcurementService
         $purchaseOrderId = filter_var($data['purchase_order_id'] ?? null, FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1],
         ]);
+        $locationId = null;
+        if (array_key_exists('location_id', $data) && $data['location_id'] !== null && $data['location_id'] !== '') {
+            $locationId = filter_var($data['location_id'], FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1],
+            ]);
+            if ($locationId === false) {
+                throw DomainException::validation('Lokasi tujuan penerimaan tidak valid.');
+            }
+        }
 
         if ($purchaseOrderId === false) {
             throw DomainException::validation('Purchase Order ID tidak valid.');
@@ -1028,6 +1056,7 @@ class ProcurementService
             'receipt_number'           => $receiptNumber,
             'received_date'            => $receivedDate,
             'purchase_order_id'        => $purchaseOrderId,
+            'location_id'              => $locationId,
             'supplier_delivery_number' => $this->optionalString($data, 'supplier_delivery_number', 50),
             'notes'                    => $this->optionalString($data, 'notes', 1000),
             'items'                    => $items,

@@ -13,6 +13,7 @@ class GoodsReceiptModel extends MasterModel
     protected $allowedFields = [
     'organization_id',
     'organization_unit_id',
+    'location_id',
     'receipt_number',
     'purchase_order_id',
     'received_date',
