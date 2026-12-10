@@ -7,6 +7,7 @@ namespace Modules\Return\Services;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Inventory\Services\InventoryBalanceService;
 use RuntimeException;
 use Throwable;
 
@@ -15,12 +16,14 @@ class ReturnsService
     private $db;
     private DatabaseConnect $dbGroup;
     private ?array $tenantContext = null;
+    private InventoryBalanceService $inventoryBalances;
 
     public function __construct()
     {
         $this->dbGroup = config(DatabaseConnect::class);
 
         $this->db = Database::connect($this->dbGroup->con);
+        $this->inventoryBalances = new InventoryBalanceService($this->db);
     }
 
     private function currentTenant(): array
@@ -251,6 +254,10 @@ class ReturnsService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
+        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
         $this->db->transBegin();
 
         try {
@@ -420,6 +427,16 @@ class ReturnsService
                     );
                 }
 
+                $this->inventoryBalances->syncBatchBalance(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $locationId,
+                    (int) $batch['product_id'],
+                    $batchId,
+                    $newBalance,
+                    (float) $batch['unit_cost']
+                );
+
                 // 9. Catat stock movement.
                 $this->insertStockMovement([
                     'product_id' => (int) $batch['product_id'],
@@ -568,6 +585,10 @@ class ReturnsService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
+        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
         $this->db->transBegin();
 
         try {
@@ -715,6 +736,16 @@ class ReturnsService
                         ->update([
                             'quantity_remaining' => $newBalance,
                         ]);
+
+                    $this->inventoryBalances->syncBatchBalance(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        (int) $batch['product_id'],
+                        $batchId,
+                        $newBalance,
+                        (float) $batch['unit_cost']
+                    );
 
                     $this->insertStockMovement([
                         'product_id' => (int) $batch['product_id'],
@@ -1239,6 +1270,10 @@ class ReturnsService
         $this->db->table('stock_movements')->insert([
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
+            'location_id' => $this->inventoryBalances->resolveDefaultLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            ),
             'product_id' => $data['product_id'],
             'batch_id' => $data['batch_id'],
             'movement_date' => $data['movement_date'],
