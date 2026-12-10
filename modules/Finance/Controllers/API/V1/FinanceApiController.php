@@ -409,7 +409,15 @@ class FinanceApiController extends ApiController
                 'cash_transactions' => ['transaction_number', 'transaction_type', 'reference_type', 'reference_id', 'description', 'payment_method'],
             ][$table] ?? [];
             if ($search !== '' && $table === 'customer_payments') {
-                $builder->join('customers', 'customers.id = customer_payments.customer_id', 'left');
+                // Customer dapat berupa master bersama (organization_id NULL)
+                // atau master milik organisasi aktif. Jangan ikutkan nama tenant lain.
+                $builder->join(
+                    'customers',
+                    'customers.id = customer_payments.customer_id'
+                        . ' AND (customers.organization_id IS NULL'
+                        . ' OR customers.organization_id = ' . (int) $tenant['organization_id'] . ')',
+                    'left'
+                );
             }
             if ($search !== '' && $table === 'supplier_payments') {
                 $builder->join('suppliers', 'suppliers.id = supplier_payments.supplier_id AND suppliers.organization_id = ' . (int) $tenant['organization_id'], 'left');
