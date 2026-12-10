@@ -2345,11 +2345,17 @@ class SalesService
             throw new RuntimeException('Transaksi tidak memiliki unit asal.');
         }
 
-        $locationId = $this->inventoryBalances->resolveLocationId(
-            $saleOrgId,
-            $saleUnitId,
-            (int) ($sale['location_id'] ?? 0)
-        );
+        $saleLocationId = (int) ($sale['location_id'] ?? 0);
+        $locationId = $saleLocationId > 0
+            ? $this->inventoryBalances->resolveLocationId(
+                $saleOrgId,
+                $saleUnitId,
+                $saleLocationId
+            )
+            : $this->inventoryBalances->resolveDefaultLocationId(
+                $saleOrgId,
+                $saleUnitId
+            );
 
         /*         $unitClause = $this->policy->allowUnassignedStock
                     ? '(organization_unit_id = ? OR organization_unit_id IS NULL)'
