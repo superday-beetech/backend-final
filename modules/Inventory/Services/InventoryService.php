@@ -1064,17 +1064,13 @@ class InventoryService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
             // Resolve parent PO without locking the child receipt first.
             // The receipt-to-PO relation is immutable after draft creation.
             $receiptReference = $this->db->table('goods_receipts')
-                ->select('id, purchase_order_id')
+                ->select('id, purchase_order_id, location_id')
                 ->where('id', $receiptId)
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -1084,6 +1080,12 @@ class InventoryService
             if (!$receiptReference) {
                 throw new RuntimeException('Goods Receipt tidak ditemukan.');
             }
+
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) ($receiptReference['location_id'] ?? 0)
+            );
 
             $purchaseOrderId = (int) $receiptReference['purchase_order_id'];
 
@@ -1494,7 +1496,8 @@ class InventoryService
      */
     public function getFefoAllocation(
         int $productId,
-        float $quantity
+        float $quantity,
+        ?int $locationId = null
     ): array {
         if ($quantity <= 0) {
             throw new RuntimeException(
@@ -1504,29 +1507,39 @@ class InventoryService
 
         $tenant = $this->currentTenant();
 
+        $resolvedLocationId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id'],
+            $locationId
+        );
+
         $batches = $this->db->query(
             "SELECT
-                id,
-                lot_code,
-                batch_number,
-                expired_at,
-                quantity_remaining,
-                unit_cost
-             FROM product_batches
-             WHERE product_id = ?
-               AND organization_id = ?
-               AND organization_unit_id = ?
-               AND status = 'available'
-               AND quantity_remaining > 0
-               AND (
-                    expired_at IS NULL
-                    OR expired_at >= CURDATE()
-               )
+                pb.id,
+                pb.lot_code,
+                pb.batch_number,
+                pb.expired_at,
+                ib.quantity_available AS quantity_remaining,
+                pb.unit_cost,
+                ib.location_id
+             FROM inventory_balances ib
+             INNER JOIN product_batches pb
+                ON pb.id = ib.batch_id
+               AND pb.organization_id = ib.organization_id
+               AND pb.organization_unit_id = ib.organization_unit_id
+               AND pb.product_id = ib.product_id
+             WHERE ib.product_id = ?
+               AND ib.organization_id = ?
+               AND ib.organization_unit_id = ?
+               AND ib.location_id = ?
+               AND ib.quantity_available > 0
+               AND pb.status = 'available'
+               AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
              ORDER BY
-                expired_at IS NULL ASC,
-                expired_at ASC,
-                id ASC",
-            [$productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                pb.expired_at IS NULL ASC,
+                pb.expired_at ASC,
+                pb.id ASC",
+            [$productId, $tenant['organization_id'], $tenant['organization_unit_id'], $resolvedLocationId]
         )->getResultArray();
 
         $remaining = $quantity;
@@ -1543,6 +1556,7 @@ class InventoryService
 
             $allocation[] = [
                 'batch_id'     => (int) $batch['id'],
+                'location_id'  => (int) $batch['location_id'],
                 'lot_id'       => (int) $batch['id'],
                 'lot_code'     => $batch['lot_code'],
                 'batch_number' => $batch['batch_number'],
