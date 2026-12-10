@@ -116,6 +116,60 @@ final class InventoryMultiLocationFoundation extends Migration
             . '(organization_id, organization_unit_id, location_id, product_id, quantity_available, batch_id)');
 
         $this->createTransferTables($apps);
+
+        // Composite keys make location ownership enforceable at the database
+        // boundary, not only by application filters.
+        $this->ensureIndex($apps, 'inventory_locations', 'uq_inventory_location_identity',
+            'ALTER TABLE inventory_locations ADD UNIQUE KEY uq_inventory_location_identity '
+            . '(id, organization_id, organization_unit_id)');
+        $this->ensureIndex($apps, 'product_batches', 'uq_product_batches_identity',
+            'ALTER TABLE product_batches ADD UNIQUE KEY uq_product_batches_identity '
+            . '(id, organization_id, organization_unit_id)');
+
+        foreach (['sales', 'goods_receipts', 'stock_opnames', 'stock_movements'] as $table) {
+            $this->assertLocationTenantIntegrity($apps, $table);
+            $this->ensureForeignKey(
+                $apps, $table, 'fk_' . $table . '_location_tenant',
+                'ALTER TABLE ' . $table . ' ADD CONSTRAINT fk_' . $table . '_location_tenant '
+                . 'FOREIGN KEY (location_id, organization_id, organization_unit_id) '
+                . 'REFERENCES inventory_locations (id, organization_id, organization_unit_id)'
+            );
+        }
+
+        $this->ensureForeignKey(
+            $apps, 'inventory_balances', 'fk_inventory_balance_location_tenant',
+            'ALTER TABLE inventory_balances ADD CONSTRAINT fk_inventory_balance_location_tenant '
+            . 'FOREIGN KEY (location_id, organization_id, organization_unit_id) '
+            . 'REFERENCES inventory_locations (id, organization_id, organization_unit_id)'
+        );
+        $this->ensureForeignKey(
+            $apps, 'inventory_balances', 'fk_inventory_balance_batch_tenant',
+            'ALTER TABLE inventory_balances ADD CONSTRAINT fk_inventory_balance_batch_tenant '
+            . 'FOREIGN KEY (batch_id, organization_id, organization_unit_id) '
+            . 'REFERENCES product_batches (id, organization_id, organization_unit_id)'
+        );
+        $this->ensureForeignKey(
+            $apps, 'inventory_transfers', 'fk_inventory_transfer_from_tenant',
+            'ALTER TABLE inventory_transfers ADD CONSTRAINT fk_inventory_transfer_from_tenant '
+            . 'FOREIGN KEY (from_location_id, organization_id, organization_unit_id) '
+            . 'REFERENCES inventory_locations (id, organization_id, organization_unit_id)'
+        );
+        $this->ensureForeignKey(
+            $apps, 'inventory_transfers', 'fk_inventory_transfer_to_tenant',
+            'ALTER TABLE inventory_transfers ADD CONSTRAINT fk_inventory_transfer_to_tenant '
+            . 'FOREIGN KEY (to_location_id, organization_id, organization_unit_id) '
+            . 'REFERENCES inventory_locations (id, organization_id, organization_unit_id)'
+        );
+        $this->ensureForeignKey(
+            $apps, 'inventory_transfer_items', 'fk_inventory_transfer_item_header',
+            'ALTER TABLE inventory_transfer_items ADD CONSTRAINT fk_inventory_transfer_item_header '
+            . 'FOREIGN KEY (transfer_id) REFERENCES inventory_transfers (id)'
+        );
+        $this->ensureForeignKey(
+            $apps, 'inventory_transfer_items', 'fk_inventory_transfer_item_batch',
+            'ALTER TABLE inventory_transfer_items ADD CONSTRAINT fk_inventory_transfer_item_batch '
+            . 'FOREIGN KEY (batch_id) REFERENCES product_batches (id)'
+        );
     }
 
     private function assertTableExists(BaseConnection $db, string $table): void
@@ -220,6 +274,44 @@ final class InventoryMultiLocationFoundation extends Migration
         }
     }
 
+    private function assertLocationTenantIntegrity(BaseConnection $db, string $table): void
+    {
+        $row = $db->query(
+            'SELECT t.id FROM ' . $table . ' t
+             LEFT JOIN inventory_locations l
+               ON l.id = t.location_id
+              AND l.organization_id = t.organization_id
+              AND l.organization_unit_id = t.organization_unit_id
+             WHERE l.id IS NULL LIMIT 1'
+        )->getRowArray();
+
+        if ($row !== null) {
+            throw new RuntimeException(
+                'Inventory migration aborted: ' . $table . ' row ' . $row['id']
+                . ' references a location outside its organization/unit.'
+            );
+        }
+    }
+
+    private function ensureForeignKey(
+        BaseConnection $db,
+        string $table,
+        string $constraint,
+        string $sql
+    ): void {
+        $row = $db->query(
+            'SELECT COUNT(*) AS total FROM information_schema.TABLE_CONSTRAINTS
+             WHERE CONSTRAINT_SCHEMA = DATABASE()
+               AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?
+               AND CONSTRAINT_TYPE = "FOREIGN KEY"',
+            [$table, $constraint]
+        )->getRowArray();
+
+        if ((int) ($row['total'] ?? 0) === 0) {
+            $db->query($sql);
+        }
+    }
+
     private function createTransferTables(BaseConnection $db): void
     {
         $db->query(
@@ -231,7 +323,7 @@ final class InventoryMultiLocationFoundation extends Migration
                 from_location_id BIGINT UNSIGNED NOT NULL,
                 to_location_id BIGINT UNSIGNED NOT NULL,
                 transfer_date DATETIME NOT NULL,
-                status ENUM('draft','in_transit','posted','cancelled') NOT NULL DEFAULT 'draft',
+                status ENUM('draft','posted','cancelled') NOT NULL DEFAULT 'draft',
                 notes TEXT NULL,
                 created_by BIGINT UNSIGNED NULL,
                 posted_by BIGINT UNSIGNED NULL,
