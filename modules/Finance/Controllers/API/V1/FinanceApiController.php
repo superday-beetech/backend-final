@@ -403,10 +403,10 @@ class FinanceApiController extends ApiController
 
             $search = trim((string) ($this->request->getGet('search') ?? ''));
             $searchColumns = [
-                'supplier_payments' => ['supplier_payments.payment_number', 'supplier_payments.reference_number', 'supplier_payments.notes', 'suppliers.name'],
+                'supplier_payments' => ['supplier_payments.payment_number', 'supplier_payments.reference_number', 'supplier_payments.notes', 'supplier_payments.payment_method', 'supplier_payments.purchase_order_id', 'suppliers.name'],
                 'customer_payments' => ['customer_payments.payment_number', 'customer_payments.reference_number', 'customer_payments.notes', 'customer_payments.payment_method', 'customer_payments.distribution_order_id', 'customers.name'],
-                'expenses' => ['expense_number', 'category', 'description', 'reference_number', 'notes'],
-                'cash_transactions' => ['transaction_number', 'reference_type', 'reference_id', 'description'],
+                'expenses' => ['expense_number', 'category', 'description', 'payment_method', 'reference_number', 'notes'],
+                'cash_transactions' => ['transaction_number', 'transaction_type', 'reference_type', 'reference_id', 'description', 'payment_method'],
             ][$table] ?? [];
             if ($search !== '' && $table === 'customer_payments') {
                 $builder->join('customers', 'customers.id = customer_payments.customer_id', 'left');
