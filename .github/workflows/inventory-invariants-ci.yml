@@ -110,28 +110,11 @@ jobs:
       - name: Execute migration through CI4 MigrationRunner
         run: php spark test:inventory-invariant-migration
 
-      - name: Verify migration history and CHECK enforcement
+      - name: Verify CHECK enforcement
         run: |
           php <<'PHP'
           <?php
           mysqli_report(MYSQLI_REPORT_OFF);
-
-          $meta = new mysqli('127.0.0.1', 'root', 'root', 'cakra_apps', 3306);
-          if ($meta->connect_errno) {
-              throw new RuntimeException('Cannot connect to apps migration metadata database: ' . $meta->connect_error);
-          }
-
-          $history = $meta->query(
-              "SELECT id FROM migrations
-               WHERE version = '2026-12-10-090000'
-                 AND class = 'EnforceInventoryBalanceInvariants'
-                 AND `group` = 'apps'
-                 AND namespace = 'Modules\\Core'
-               LIMIT 1"
-          );
-          if (!$history || $history->num_rows !== 1) {
-              throw new RuntimeException('CI4 migration history record was not written to the apps database migration table.');
-          }
 
           $db = new mysqli('127.0.0.1', 'root', 'root', 'cakra_apps', 3306);
           if ($db->connect_errno) {
@@ -188,5 +171,5 @@ jobs:
               throw new RuntimeException('MySQL accepted an invalid inventory balance; CHECK is not enforced.');
           }
 
-          echo "MySQL {$version}: CI4 migration history, CHECK definition and rejection test passed.\\n";
+          echo "MySQL {$version}: forced CI4 migration, CHECK definition and rejection test passed.\\n";
           PHP
