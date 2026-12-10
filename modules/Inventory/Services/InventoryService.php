@@ -101,41 +101,57 @@ class InventoryService
 
         $total = $countBuilder->countAllResults();
 
+        $locationId = array_key_exists('location_id', $filters)
+            ? $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            )
+            : null;
+
         $builder = $this->db->table('products p')
             ->select("
-            p.id AS product_id,
-            p.sku,
-            p.barcode,
-            p.name AS product_name,
-            COALESCE(SUM(
-                CASE
-                    WHEN pb.status = 'available'
-                    AND (
-                        pb.expired_at IS NULL
-                        OR pb.expired_at >= CURDATE()
-                    )
-                    THEN pb.quantity_remaining
-                    ELSE 0
-                END
-            ), 0) AS available_stock,
-            COALESCE(SUM(
-                CASE
-                    WHEN pb.quantity_remaining > 0
-                    AND pb.expired_at < CURDATE()
-                    THEN pb.quantity_remaining
-                    ELSE 0
-                END
-            ), 0) AS expired_stock,
-            COUNT(pb.id) AS batch_count
-        ", false)
+                p.id AS product_id,
+                p.sku,
+                p.barcode,
+                p.name AS product_name,
+                COALESCE(SUM(
+                    CASE
+                        WHEN pb.status = 'available'
+                         AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+                        THEN ib.quantity_available
+                        ELSE 0
+                    END
+                ), 0) AS available_stock,
+                COALESCE(SUM(
+                    CASE
+                        WHEN ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
+                        THEN ib.quantity_on_hand
+                        ELSE 0
+                    END
+                ), 0) AS expired_stock,
+                COUNT(DISTINCT pb.id) AS batch_count
+            ", false)
+            ->join(
+                'inventory_balances ib',
+                'ib.product_id = p.id'
+                    . ' AND ib.organization_id = ' . $tenant['organization_id']
+                    . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'left',
+                false
+            )
             ->join(
                 'product_batches pb',
-                'pb.product_id = p.id'
-                    . ' AND pb.organization_id = ' . $tenant['organization_id']
-                    . ' AND pb.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'pb.id = ib.batch_id'
+                    . ' AND pb.organization_id = ib.organization_id'
+                    . ' AND pb.organization_unit_id = ib.organization_unit_id',
                 'left',
                 false
             );
+
+        if ($locationId !== null) {
+            $builder->where('ib.location_id', $locationId);
+        }
 
         if ($search !== '') {
             $builder->groupStart()
@@ -173,11 +189,29 @@ class InventoryService
             ->where('pb.organization_unit_id', $tenant['organization_unit_id'])
             ->join('products p', 'p.id = pb.product_id')
             ->select('
-            pb.*,
-            p.sku,
-            p.barcode,
-            p.name AS product_name
-        ');
+                pb.*,
+                p.sku,
+                p.barcode,
+                p.name AS product_name
+            ');
+
+        if (array_key_exists('location_id', $filters)) {
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            );
+            $builder->join(
+                'inventory_balances ib',
+                'ib.batch_id = pb.id'
+                    . ' AND ib.organization_id = pb.organization_id'
+                    . ' AND ib.organization_unit_id = pb.organization_unit_id',
+                'inner',
+                false
+            )
+                ->where('ib.location_id', $locationId)
+                ->select('ib.quantity_on_hand AS location_quantity, ib.quantity_available AS location_available');
+        }
 
         if (!empty($filters['product_id'])) {
             $builder->where('pb.product_id', (int) $filters['product_id']);
@@ -286,6 +320,15 @@ class InventoryService
                 'left',
                 false
             );
+
+        if (!empty($filters['location_id'])) {
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            );
+            $builder->where('sm.location_id', $locationId);
+        }
 
         if (!empty($filters['product_id'])) {
             $builder->where('sm.product_id', (int) $filters['product_id']);
