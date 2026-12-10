@@ -148,7 +148,7 @@ final class InventoryMultiLocationFoundation extends Migration
               AND pb.organization_id = ib.organization_id
               AND pb.organization_unit_id = ib.organization_unit_id
               AND pb.product_id = ib.product_id
-             WHERE l.id IS NULL OR pb.id IS NULL
+             WHERE l.id IS NULL OR (ib.batch_id > 0 AND pb.id IS NULL)
              LIMIT 1'
         )->getRowArray();
 
@@ -164,12 +164,6 @@ final class InventoryMultiLocationFoundation extends Migration
             'ALTER TABLE inventory_balances ADD CONSTRAINT fk_inventory_balance_location_tenant '
             . 'FOREIGN KEY (location_id, organization_id, organization_unit_id) '
             . 'REFERENCES inventory_locations (id, organization_id, organization_unit_id)'
-        );
-        $this->ensureForeignKey(
-            $apps, 'inventory_balances', 'fk_inventory_balance_batch_tenant',
-            'ALTER TABLE inventory_balances ADD CONSTRAINT fk_inventory_balance_batch_tenant '
-            . 'FOREIGN KEY (batch_id, organization_id, organization_unit_id) '
-            . 'REFERENCES product_batches (id, organization_id, organization_unit_id)'
         );
         $this->ensureForeignKey(
             $apps, 'inventory_transfers', 'fk_inventory_transfer_from_tenant',
