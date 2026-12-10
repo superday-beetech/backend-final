@@ -403,13 +403,16 @@ class FinanceApiController extends ApiController
 
             $search = trim((string) ($this->request->getGet('search') ?? ''));
             $searchColumns = [
-                'supplier_payments' => ['payment_number', 'reference_number', 'notes'],
+                'supplier_payments' => ['supplier_payments.payment_number', 'supplier_payments.reference_number', 'supplier_payments.notes', 'suppliers.name'],
                 'customer_payments' => ['customer_payments.payment_number', 'customer_payments.reference_number', 'customer_payments.notes', 'customer_payments.payment_method', 'customer_payments.distribution_order_id', 'customers.name'],
                 'expenses' => ['expense_number', 'category', 'description', 'reference_number', 'notes'],
                 'cash_transactions' => ['transaction_number', 'reference_type', 'reference_id', 'description'],
             ][$table] ?? [];
             if ($search !== '' && $table === 'customer_payments') {
                 $builder->join('customers', 'customers.id = customer_payments.customer_id', 'left');
+            }
+            if ($search !== '' && $table === 'supplier_payments') {
+                $builder->join('suppliers', 'suppliers.id = supplier_payments.supplier_id AND suppliers.organization_id = ' . (int) $tenant['organization_id'], 'left');
             }
             if ($search !== '' && $searchColumns !== []) {
                 $builder->groupStart();
@@ -422,14 +425,13 @@ class FinanceApiController extends ApiController
 
             $total = (clone $builder)->countAllResults();
             if ($total > 5000) return $this->apiFail('Hasil ekspor melebihi batas 5.000 baris. Persempit filter terlebih dahulu.', 422);
-            $items = $builder->orderBy($dateColumn, 'DESC')->orderBy('id', 'DESC')->get()->getResultArray();
+            $items = $builder->orderBy($table . '.' . $dateColumn, 'DESC')->orderBy($table . '.id', 'DESC')->get()->getResultArray();
             if (count($items) !== $total) throw new RuntimeException('Jumlah data berubah saat ekspor. Silakan ulangi.');
 
-            $columns = [];
-            foreach (array_keys($items[0] ?? []) as $key) {
-                if (in_array($key, ['organization_id', 'organization_unit_id'], true)) continue;
-                $columns[] = $key;
-            }
+            $columns = array_values(array_filter(
+                $db->getFieldNames($table),
+                static fn (string $key): bool => ! in_array($key, ['organization_id', 'organization_unit_id'], true)
+            ));
             if ($format === 'csv') {
                 $stream = fopen('php://temp', 'r+');
                 fwrite($stream, "\\xEF\\xBB\\xBF");
