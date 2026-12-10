@@ -31,6 +31,78 @@ class InventoryApiController extends ApiController
 
     }
 
+    public function locations(): ResponseInterface
+    {
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getInventoryLocations($this->request->getGet()),
+            'Daftar lokasi inventory berhasil dimuat.'
+        );
+    }
+
+    public function createLocation(): ResponseInterface
+    {
+        $data = $this->getJsonBody();
+        if ($data instanceof ResponseInterface) {
+            return $data;
+        }
+
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+
+        return $this->respondWithService(
+            fn () => ['id' => $this->inventoryService->createInventoryLocation($data, $userId)],
+            'Lokasi inventory berhasil dibuat.'
+        );
+    }
+
+    public function transfers(): ResponseInterface
+    {
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getInventoryTransfers($this->request->getGet()),
+            'Daftar transfer inventory berhasil dimuat.'
+        );
+    }
+
+    public function createTransfer(): ResponseInterface
+    {
+        $data = $this->getJsonBody();
+        if ($data instanceof ResponseInterface) {
+            return $data;
+        }
+
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+
+        return $this->respondWithService(
+            fn () => ['id' => $this->inventoryService->createInventoryTransfer($data, $userId)],
+            'Draft transfer inventory berhasil dibuat.'
+        );
+    }
+
+    public function postTransfer(int $id): ResponseInterface
+    {
+        if ($id < 1) {
+            return $this->apiFail('Transfer ID tidak valid.', 422);
+        }
+
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+
+        return $this->respondWithService(
+            fn () => $this->inventoryService->postInventoryTransfer($id, $userId),
+            'Transfer inventory berhasil diposting.'
+        );
+    }
+
     /**
      * Stock Overview
      */
@@ -105,7 +177,11 @@ class InventoryApiController extends ApiController
         return $this->respondWithService(
             fn () => $this->inventoryService->getFefoAllocation(
                 $productId,
-                (float) $quantity
+                (float) $quantity,
+                $this->request->getGet('location_id') !== null
+                    && $this->request->getGet('location_id') !== ''
+                    ? (int) $this->request->getGet('location_id')
+                    : null
             ),
             'Alokasi stok FEFO berhasil diperoleh.'
         );
