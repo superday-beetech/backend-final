@@ -116,9 +116,9 @@ jobs:
           <?php
           mysqli_report(MYSQLI_REPORT_OFF);
 
-          $meta = new mysqli('127.0.0.1', 'root', 'root', 'cakra', 3306);
+          $meta = new mysqli('127.0.0.1', 'root', 'root', 'cakra_apps', 3306);
           if ($meta->connect_errno) {
-              throw new RuntimeException('Cannot connect to migration metadata database: ' . $meta->connect_error);
+              throw new RuntimeException('Cannot connect to apps migration metadata database: ' . $meta->connect_error);
           }
 
           $history = $meta->query(
@@ -130,7 +130,7 @@ jobs:
                LIMIT 1"
           );
           if (!$history || $history->num_rows !== 1) {
-              throw new RuntimeException('CI4 migration history record was not written to the default metadata database.');
+              throw new RuntimeException('CI4 migration history record was not written to the apps database migration table.');
           }
 
           $db = new mysqli('127.0.0.1', 'root', 'root', 'cakra_apps', 3306);
