@@ -255,7 +255,10 @@ class InventoryService
             p.name AS product_name,
             pb.id AS lot_id,
             pb.lot_code,
-            pb.batch_number
+            pb.batch_number,
+            pb.source_type AS lot_source_type,
+            pb.source_id AS lot_source_id,
+            pb.source_line_id AS lot_source_line_id
         ')
             ->join('products p', 'p.id = sm.product_id')
             ->join(
