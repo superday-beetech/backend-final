@@ -14,6 +14,8 @@ class CustomerPaymentModel extends MasterModel
     protected $useTimestamps    = true;
 
     protected $allowedFields = [
+        'organization_id',
+        'organization_unit_id',
         'payment_number',
         'customer_id',
         'sale_id',
