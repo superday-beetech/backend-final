@@ -357,7 +357,7 @@ class FinanceApiController extends ApiController
         try {
             $tenant = $this->currentTenant();
             $db = Database::connect(config(DatabaseConnect::class)->con);
-            $builder = $db->table($table)
+            $builder = $db->table($table)->select($table . '.*')
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id']);
 
@@ -382,10 +382,13 @@ class FinanceApiController extends ApiController
             $search = trim((string) ($this->request->getGet('search') ?? ''));
             $searchColumns = [
                 'supplier_payments' => ['payment_number', 'reference_number', 'notes'],
-                'customer_payments' => ['payment_number', 'reference_number', 'notes'],
+                'customer_payments' => ['customer_payments.payment_number', 'customer_payments.reference_number', 'customer_payments.notes', 'customer_payments.payment_method', 'customer_payments.distribution_order_id', 'customers.name'],
                 'expenses' => ['expense_number', 'category', 'description', 'reference_number', 'notes'],
-                'cash_transactions' => ['transaction_number', 'reference_type', 'description'],
+                'cash_transactions' => ['transaction_number', 'reference_type', 'reference_id', 'description'],
             ][$table] ?? [];
+            if ($search !== '' && $table === 'customer_payments') {
+                $builder->join('customers', 'customers.id = customer_payments.customer_id', 'left');
+            }
             if ($search !== '' && $searchColumns !== []) {
                 $builder->groupStart();
                 foreach ($searchColumns as $index => $column) {
