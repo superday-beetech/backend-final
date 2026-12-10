@@ -1,0 +1,72 @@
+name: Inventory Multi-location Validation
+
+on:
+  push:
+    branches:
+      - fix/inventory-multi-location-foundation
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  php-and-schema:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, mbstring, mysqli, pdo_mysql, gd, zip, xml, dom
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate Composer files
+        run: composer validate --no-check-publish
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: PHP syntax check
+        run: find app modules -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Import operational schema into disposable MySQL
+        env:
+          MYSQL_PWD: root
+        run: mysql --host=127.0.0.1 --port=3306 --user=root < modules/Core/Database/Migrations/cakra_apps.sql
+
+      - name: Verify required multi-location tables and columns
+        env:
+          MYSQL_PWD: root
+        run: |
+          mysql --host=127.0.0.1 --port=3306 --user=root --database=cakra_apps --batch --skip-column-names -e "
+            SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='stock_movements' AND COLUMN_NAME='location_id';
+            SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='sales' AND COLUMN_NAME='location_id';
+            SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='inventory_locations' AND COLUMN_NAME='active_default_scope';
+            SELECT COUNT(*) = 1 FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='inventory_transfers';
+            SELECT COUNT(*) = 1 FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA='cakra_apps' AND TABLE_NAME='inventory_transfer_items';
+          " | grep -x 1
+
