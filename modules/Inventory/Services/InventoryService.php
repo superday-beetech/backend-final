@@ -252,6 +252,7 @@ class InventoryService
             sm.*,
             p.sku,
             p.name AS product_name,
+            pb.id AS lot_id,
             pb.lot_code,
             pb.batch_number
         ')
@@ -377,6 +378,7 @@ class InventoryService
             soi.*,
             p.sku,
             p.name AS product_name,
+            pb.id AS lot_id,
             pb.lot_code,
             pb.batch_number,
             pb.expired_at
@@ -1450,6 +1452,7 @@ class InventoryService
 
             $allocation[] = [
                 'batch_id'     => (int) $batch['id'],
+                'lot_id'       => (int) $batch['id'],
                 'lot_code'     => $batch['lot_code'],
                 'batch_number' => $batch['batch_number'],
                 'expired_at'   => $batch['expired_at'],
