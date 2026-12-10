@@ -729,6 +729,7 @@ class InventoryApiController extends ApiController
         $filters = [
             'search' => trim((string) ($this->request->getGet('search') ?? '')),
             'status' => trim((string) ($this->request->getGet('status') ?? '')),
+        'location_id' => $this->request->getGet('location_id'),
         ];
         $pageSize = 100;
         $first = $this->inventoryService->getOpnames(array_merge($filters, [
@@ -896,6 +897,7 @@ class InventoryApiController extends ApiController
         $filters = [
             'search' => trim((string) ($this->request->getGet('search') ?? '')),
             'status' => trim((string) ($this->request->getGet('status') ?? '')),
+        'location_id' => $this->request->getGet('location_id'),
         ];
         $pageSize = 100;
         $first = $this->inventoryService->getBatches(array_merge($filters, [
@@ -1067,7 +1069,10 @@ class InventoryApiController extends ApiController
 
     private function getStockOverviewExportData(): array
     {
-        $filters = ['search' => trim((string) ($this->request->getGet('search') ?? ''))];
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'location_id' => $this->request->getGet('location_id'),
+        ];
         $pageSize = 100;
         $first = $this->inventoryService->getStockOverview(array_merge($filters, [
             'page' => 1,
