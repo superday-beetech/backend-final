@@ -78,9 +78,8 @@ final class InventoryBalanceService
              VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                  quantity_on_hand = VALUES(quantity_on_hand),
-                 quantity_available = GREATEST(
-                     VALUES(quantity_on_hand) - quantity_reserved, 0
-                 ),
+                 quantity_available =
+                     VALUES(quantity_on_hand) - quantity_reserved,
                  unit_cost = VALUES(unit_cost),
                  updated_at = VALUES(updated_at)',
             [
