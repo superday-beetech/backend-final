@@ -475,6 +475,12 @@ class InventoryService
         }
 
         $tenant = $this->currentTenant();
+        $requestedLocationId = array_key_exists('location_id', $data)
+            ? (int) $data['location_id']
+            : null;
+        $locationId = $this->inventoryBalances->resolveLocationId(
+            $tenant['organization_id'], $tenant['organization_unit_id'], $requestedLocationId
+        );
         $this->db->transBegin();
 
         try {
@@ -494,16 +500,22 @@ class InventoryService
             // Lock batch agar snapshot diambil secara konsisten.
             $batches = $this->db->query(
                 "SELECT
-                id,
-                product_id,
-                quantity_remaining
-             FROM product_batches
-             WHERE organization_id = ?
-               AND organization_unit_id = ?
-               AND status = 'available'
-             ORDER BY product_id ASC, id ASC
-             FOR UPDATE",
-                [$tenant['organization_id'], $tenant['organization_unit_id']]
+                    pb.id,
+                    pb.product_id,
+                    ib.quantity_on_hand AS quantity_remaining
+                 FROM inventory_balances ib
+                 INNER JOIN product_batches pb
+                    ON pb.id = ib.batch_id
+                   AND pb.organization_id = ib.organization_id
+                   AND pb.organization_unit_id = ib.organization_unit_id
+                   AND pb.product_id = ib.product_id
+                 WHERE ib.organization_id = ?
+                   AND ib.organization_unit_id = ?
+                   AND ib.location_id = ?
+                   AND ib.quantity_on_hand > 0
+                 ORDER BY pb.product_id ASC, pb.id ASC
+                 FOR UPDATE",
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $locationId]
             )->getResultArray();
 
             if (empty($batches)) {
@@ -516,6 +528,7 @@ class InventoryService
                 'opname_number' => $number,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
+                'location_id'   => $locationId,
                 'opname_date'   => $date,
                 'status'        => 'draft',
                 'notes'         => $notes !== '' ? $notes : null,
@@ -736,10 +749,6 @@ class InventoryService
         }
 
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
@@ -765,6 +774,12 @@ class InventoryService
                     'Stock opname sudah diposting atau tidak berstatus draft.'
                 );
             }
+
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $opname['location_id']
+            );
 
             // Lock item dengan urutan batch_id agar konsisten.
             $items = $this->db->query(
@@ -871,8 +886,22 @@ class InventoryService
                     3
                 );
 
+                $balance = $this->db->table('inventory_balances')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('location_id', $locationId)
+                    ->where('product_id', (int) $item['product_id'])
+                    ->where('batch_id', $batchId)
+                    ->get()->getRowArray();
+
+                if ($balance === null) {
+                    throw new RuntimeException(
+                        "Saldo batch {$batch['lot_code']} tidak ditemukan pada lokasi opname."
+                    );
+                }
+
                 $currentQuantity = round(
-                    (float) $batch['quantity_remaining'],
+                    (float) $balance['quantity_on_hand'],
                     3
                 );
 
@@ -893,18 +922,7 @@ class InventoryService
                     3
                 );
 
-                // Update saldo fisik.
-                if (!$this->productBatchModel->update(
-                    $batchId,
-                    [
-                        'quantity_remaining' => $countedQuantity,
-                    ]
-                )) {
-                    throw new RuntimeException(
-                        "Gagal memperbarui saldo batch {$batch['batch_number']}."
-                    );
-                }
-
+                // Perbarui saldo lokasi hasil hitung fisik.
                 $this->inventoryBalances->syncBatchBalance(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -914,6 +932,21 @@ class InventoryService
                     $countedQuantity,
                     (float) $batch['unit_cost']
                 );
+
+                // product_batches.quantity_remaining adalah agregat lintas lokasi.
+                $aggregateQuantity = round(
+                    (float) $batch['quantity_remaining'] + $difference,
+                    3
+                );
+
+                if ($aggregateQuantity < -0.0005 || !$this->productBatchModel->update(
+                    $batchId,
+                    ['quantity_remaining' => max(0, $aggregateQuantity)]
+                )) {
+                    throw new RuntimeException(
+                        "Gagal memperbarui agregat batch {$batch['lot_code']}."
+                    );
+                }
 
                 // Simpan selisih untuk semua item, termasuk selisih nol.
                 if (!$this->stockOpnameItemModel->update(
