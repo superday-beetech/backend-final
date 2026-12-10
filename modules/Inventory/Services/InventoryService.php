@@ -273,6 +273,15 @@ class InventoryService
             throw new RuntimeException('Product batch tidak ditemukan.');
         }
 
+        $batch['location_balances'] = $this->db->table('inventory_balances ib')
+            ->select('ib.location_id, l.location_code, l.location_name, ib.quantity_on_hand, ib.quantity_reserved, ib.quantity_available, ib.unit_cost')
+            ->join('inventory_locations l', 'l.id = ib.location_id')
+            ->where('ib.organization_id', $tenant['organization_id'])
+            ->where('ib.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('ib.batch_id', $batchId)
+            ->orderBy('l.location_name', 'ASC')
+            ->get()->getResultArray();
+
         return $batch;
     }
 
@@ -304,6 +313,8 @@ class InventoryService
             sm.*,
             p.sku,
             p.name AS product_name,
+            l.location_code,
+            l.location_name,
             pb.id AS lot_id,
             pb.lot_code,
             pb.batch_number,
@@ -312,6 +323,13 @@ class InventoryService
             pb.source_line_id AS lot_source_line_id
         ')
             ->join('products p', 'p.id = sm.product_id')
+            ->join('inventory_locations l',
+                'l.id = sm.location_id'
+                    . ' AND l.organization_id = sm.organization_id'
+                    . ' AND l.organization_unit_id = sm.organization_unit_id',
+                'left',
+                false
+            )
             ->join(
                 'product_batches pb',
                 'pb.id = sm.batch_id'
@@ -523,6 +541,11 @@ class InventoryService
                 ->where('is_active', 1)
                 ->countAllResults();
             if ($existingDefault === 0) {
+                if (!$isActive) {
+                    throw new InvalidArgumentException(
+                        'Lokasi pertama pada unit harus aktif agar dapat menjadi lokasi default.'
+                    );
+                }
                 $isDefault = true;
             }
 
