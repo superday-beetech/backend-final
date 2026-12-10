@@ -12,12 +12,12 @@ use Modules\Core\Services\OrganizationContextService;
 use Modules\Finance\Services\FinanceService;
 use RuntimeException;
 use Throwable;
-use PhpOffice\\PhpSpreadsheet\\Spreadsheet;
-use PhpOffice\\PhpSpreadsheet\\Writer\\Xlsx;
-use PhpOffice\\PhpSpreadsheet\\Cell\\Coordinate;
-use PhpOffice\\PhpSpreadsheet\\Cell\\DataType;
-use Dompdf\\Dompdf;
-use Dompdf\\Options;
+use PhpOffice\PhpSpreadsheet\\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\\Writer\\Xlsx;
+use PhpOffice\PhpSpreadsheet\\Cell\\Coordinate;
+use PhpOffice\PhpSpreadsheet\\Cell\\DataType;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 
 class FinanceApiController extends ApiController
 {
@@ -365,7 +365,7 @@ class FinanceApiController extends ApiController
             $dateTo = trim((string) ($this->request->getGet('date_to') ?? ''));
             foreach (['date_from' => $dateFrom, 'date_to' => $dateTo] as $field => $value) {
                 if ($value === '') continue;
-                $parsed = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+                $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
                 if ($parsed === false || $parsed->format('Y-m-d') !== $value) {
                     return $this->apiFail("Format {$field} harus YYYY-MM-DD.", 422);
                 }
@@ -378,6 +378,28 @@ class FinanceApiController extends ApiController
 
             $saleId = (int) ($this->request->getGet('sale_id') ?? 0);
             if ($table === 'customer_payments' && $saleId > 0) $builder->where('sale_id', $saleId);
+
+            $selectedIds = $this->request->getGet('selected_ids');
+            if (is_string($selectedIds) && trim($selectedIds) !== '') {
+                $selectedIds = explode(',', $selectedIds);
+            }
+            if ($selectedIds !== null && $selectedIds !== '') {
+                if (! is_array($selectedIds) || count($selectedIds) > 5000) {
+                    return $this->apiFail('selected_ids harus berupa daftar ID yang valid (maksimal 5.000).', 422);
+                }
+                $normalizedIds = [];
+                foreach ($selectedIds as $selectedId) {
+                    $validatedId = filter_var($selectedId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    if ($validatedId === false) {
+                        return $this->apiFail('selected_ids berisi ID yang tidak valid.', 422);
+                    }
+                    $normalizedIds[] = (int) $validatedId;
+                }
+                if ($normalizedIds === []) {
+                    return $this->apiFail('Pilih minimal satu ID untuk filter selected_ids.', 422);
+                }
+                $builder->whereIn($table . '.id', array_values(array_unique($normalizedIds)));
+            }
 
             $search = trim((string) ($this->request->getGet('search') ?? ''));
             $searchColumns = [
@@ -420,7 +442,7 @@ class FinanceApiController extends ApiController
                     $row = [];
                     foreach ($columns as $key) {
                         $value = (string) ($item[$key] ?? '');
-                        $row[] = preg_match('/^[\\\\s]*[=+\\\\-@]/u', $value) ? "'" . $value : $value;
+                        $row[] = preg_match('/^\s*[=\-+@]/u', $value) ? "'" . $value : $value;
                     }
                     fputcsv($stream, $row);
                 }
