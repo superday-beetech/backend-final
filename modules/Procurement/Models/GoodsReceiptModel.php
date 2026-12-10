@@ -15,6 +15,8 @@ class GoodsReceiptModel extends MasterModel
     'organization_unit_id',
     'receipt_number',
     'purchase_order_id',
+        'supplier_id',
+        'location_id',
     'received_date',
     'supplier_delivery_number',
     'status',
