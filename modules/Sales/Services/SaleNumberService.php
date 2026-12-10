@@ -102,9 +102,16 @@ final class SaleNumberService
             $this->validateManualNumber($manualNumber);
         }
 
+        $storageKey = $this->scopedReservationKey(
+            $reservationKey,
+            $organizationId,
+            $organizationUnitId
+        );
+
         for ($attempt = 1; ; $attempt++) {
             try {
-                return $this->reserveOnce(
+                $result = $this->reserveOnce(
+                    $storageKey,
                     $reservationKey,
                     $userId,
                     $manualNumber,
@@ -112,6 +119,8 @@ final class SaleNumberService
                     $organizationUnitId,
                     $unitCode
                 );
+                $result['reservation_key'] = $reservationKey;
+                return $result;
             } catch (Throwable $e) {
                 if (
                     $attempt >= self::MAX_RESERVE_ATTEMPTS
@@ -127,6 +136,7 @@ final class SaleNumberService
 
     private function reserveOnce(
         string $reservationKey,
+        string $clientReservationKey,
         int $userId,
         ?string $manualNumber,
         int $organizationId,
@@ -145,11 +155,12 @@ final class SaleNumberService
             $existing = $this->db->query(
                 'SELECT *
                  FROM sales_number_reservations
-                 WHERE reservation_key = ?
+                 WHERE reservation_key IN (?, ?)
                    AND organization_id = ?
                    AND organization_unit_id = ?
-                 FOR UPDATE',
-                [$reservationKey, $organizationId, $organizationUnitId]
+                 ORDER BY CASE WHEN reservation_key = ? THEN 0 ELSE 1 END
+                 LIMIT 1 FOR UPDATE',
+                [$reservationKey, $clientReservationKey, $organizationId, $organizationUnitId, $reservationKey]
             )->getRowArray();
 
             if ($existing !== null) {
@@ -293,11 +304,18 @@ final class SaleNumberService
         $reservation = $this->db->query(
             'SELECT *
              FROM sales_number_reservations
-             WHERE reservation_key = ?
+             WHERE reservation_key IN (?, ?)
                AND organization_id = ?
                AND organization_unit_id = ?
-             FOR UPDATE',
-            [$reservationKey, $organizationId, $organizationUnitId]
+             ORDER BY CASE WHEN reservation_key = ? THEN 0 ELSE 1 END
+             LIMIT 1 FOR UPDATE',
+            [
+                $this->scopedReservationKey($reservationKey, $organizationId, $organizationUnitId),
+                $reservationKey,
+                $organizationId,
+                $organizationUnitId,
+                $this->scopedReservationKey($reservationKey, $organizationId, $organizationUnitId),
+            ]
         )->getRowArray();
 
         if ($reservation === null) {
@@ -359,11 +377,18 @@ final class SaleNumberService
         $reservation = $this->db->query(
             'SELECT id, sale_id, status
              FROM sales_number_reservations
-             WHERE reservation_key = ?
+             WHERE reservation_key IN (?, ?)
                AND organization_id = ?
                AND organization_unit_id = ?
-             FOR UPDATE',
-            [$reservationKey, $organizationId, $organizationUnitId]
+             ORDER BY CASE WHEN reservation_key = ? THEN 0 ELSE 1 END
+             LIMIT 1 FOR UPDATE',
+            [
+                $this->scopedReservationKey($reservationKey, $organizationId, $organizationUnitId),
+                $reservationKey,
+                $organizationId,
+                $organizationUnitId,
+                $this->scopedReservationKey($reservationKey, $organizationId, $organizationUnitId),
+            ]
         )->getRowArray();
 
         if ($reservation === null) {
@@ -421,7 +446,10 @@ final class SaleNumberService
         }
 
         $this->db->table('sales_number_reservations')
-            ->where('reservation_key', $reservationKey)
+            ->whereIn('reservation_key', [
+                $this->scopedReservationKey($reservationKey, $organizationId, $organizationUnitId),
+                $reservationKey,
+            ])
             ->where('user_id', $userId)
             ->where('organization_id', $organizationId)
             ->where('organization_unit_id', $organizationUnitId)
@@ -594,6 +622,20 @@ final class SaleNumberService
         }
 
         return $locationCode;
+    }
+
+    /**
+     * The database has a global unique key on reservation_key. Prefixing a
+     * stable tenant hash keeps identical client keys independent per unit.
+     * Raw keys remain accepted for reservations created before this fix.
+     */
+    private function scopedReservationKey(
+        string $key,
+        int $organizationId,
+        int $organizationUnitId
+    ): string {
+        return 't' . $organizationId . '.u' . $organizationUnitId . '.'
+            . hash('sha256', $key);
     }
 
     private function validateReservationKey(string $key): void
