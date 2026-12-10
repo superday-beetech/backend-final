@@ -11,6 +11,8 @@ class SupplierPaymentModel extends MasterModel
     protected $table = 'supplier_payments';
 
     protected $allowedFields = [
+        'organization_id',
+        'organization_unit_id',
         'payment_number',
         'supplier_id',
         'purchase_order_id',
