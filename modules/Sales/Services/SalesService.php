@@ -662,7 +662,7 @@ class SalesService
         $now = $this->nowString();
 
         $customerId = $this->resolveCustomerId($data, $branch['organization_id']);
-        $requestedLocationId = array_key_exists('location_id', $data)
+        $requestedLocationId = isset($data['location_id']) && $data['location_id'] !== ''
             ? $this->positiveInteger($data['location_id'], 'Lokasi inventory')
             : null;
         $locationId = $this->inventoryBalances->resolveLocationId(
