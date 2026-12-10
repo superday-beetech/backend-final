@@ -15,6 +15,7 @@ class ProductBatchModel extends MasterModel
         'organization_id',
         'organization_unit_id',
         'goods_receipt_item_id',
+        'lot_code',
         'batch_number',
         'expired_at',
         'received_quantity',
