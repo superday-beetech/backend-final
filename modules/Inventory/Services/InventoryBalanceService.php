@@ -40,7 +40,10 @@ final class InventoryBalanceService
             ->where('organization_unit_id', $unitId)
             ->where('is_active', 1);
 
-        if ($locationId !== null && $locationId > 0) {
+        if ($locationId !== null) {
+            if ($locationId < 1) {
+                throw new InvalidArgumentException('ID lokasi inventory tidak valid.');
+            }
             $builder->where('id', $locationId);
         } else {
             $builder->where('is_default', 1);
