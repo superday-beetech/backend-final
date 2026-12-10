@@ -20,6 +20,7 @@ final class GeneralizeInventoryLots extends Migration
 {
     private const TABLE = 'product_batches';
     private const LOT_INDEX = 'uq_product_batches_tenant_unit_lot_code';
+    private const SOURCE_INDEX = 'idx_product_batches_source';
 
     public function up(): void
     {
@@ -88,6 +89,14 @@ final class GeneralizeInventoryLots extends Migration
                 'ALTER TABLE ' . self::TABLE
                 . ' ADD UNIQUE INDEX ' . self::LOT_INDEX
                 . ' (organization_id, organization_unit_id, lot_code)'
+            );
+        }
+
+        if (! $this->indexExists($apps, self::SOURCE_INDEX)) {
+            $apps->query(
+                'ALTER TABLE ' . self::TABLE
+                . ' ADD INDEX ' . self::SOURCE_INDEX
+                . ' (organization_id, organization_unit_id, source_type, source_id, source_line_id)'
             );
         }
     }
