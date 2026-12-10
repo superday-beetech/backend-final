@@ -61,20 +61,40 @@ class EnforceInventoryBalanceInvariants extends Migration
         }
 
         $existing = $this->db->query(
-            'SELECT CONSTRAINT_NAME
-             FROM information_schema.TABLE_CONSTRAINTS
-             WHERE CONSTRAINT_SCHEMA = DATABASE()
-               AND TABLE_NAME = ?
-               AND CONSTRAINT_NAME = ?
-               AND CONSTRAINT_TYPE = "CHECK"',
+            'SELECT cc.CHECK_CLAUSE
+             FROM information_schema.TABLE_CONSTRAINTS tc
+             INNER JOIN information_schema.CHECK_CONSTRAINTS cc
+                ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
+               AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+             WHERE tc.CONSTRAINT_SCHEMA = DATABASE()
+               AND tc.TABLE_NAME = ?
+               AND tc.CONSTRAINT_NAME = ?
+               AND tc.CONSTRAINT_TYPE = "CHECK"',
             ['inventory_balances', self::CONSTRAINT]
         )->getRowArray();
 
         if ($existing !== null) {
-            throw new RuntimeException(
-                'Constraint ' . self::CONSTRAINT
-                . ' sudah ada. Verifikasi definisinya sebelum menjalankan migration ulang.'
+            $actual = $this->normalizeCheckExpression((string) $existing['CHECK_CLAUSE']);
+            $expected = $this->normalizeCheckExpression(
+                'quantity_on_hand >= 0
+                 AND quantity_reserved >= 0
+                 AND quantity_available >= 0
+                 AND unit_cost >= 0
+                 AND quantity_reserved <= quantity_on_hand
+                 AND quantity_available = quantity_on_hand - quantity_reserved'
             );
+
+            if ($actual !== $expected) {
+                throw new RuntimeException(
+                    'Constraint ' . self::CONSTRAINT
+                    . ' sudah ada dengan definisi berbeda. Migration dibatalkan; '
+                    . 'periksa definisi constraint sebelum melanjutkan.'
+                );
+            }
+
+            // The same invariant may already have been applied manually.
+            // Accept it so CI4 can record this migration without duplicating DDL.
+            return;
         }
 
         $this->db->query(
@@ -89,6 +109,11 @@ class EnforceInventoryBalanceInvariants extends Migration
                  AND quantity_available = quantity_on_hand - quantity_reserved
              )'
         );
+    }
+
+    private function normalizeCheckExpression(string $expression): string
+    {
+        return (string) preg_replace('/[\\s`()]+/', '', strtolower($expression));
     }
 
     public function down(): void
