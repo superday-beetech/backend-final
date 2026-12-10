@@ -429,16 +429,34 @@ class InventoryService
 
         $tenant = $this->currentTenant();
 
-        $builder = $this->db->table('stock_opnames')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id']);
+        $builder = $this->db->table('stock_opnames so')
+            ->select('so.*, l.location_code, l.location_name')
+            ->join(
+                'inventory_locations l',
+                'l.id = so.location_id'
+                    . ' AND l.organization_id = so.organization_id'
+                    . ' AND l.organization_unit_id = so.organization_unit_id',
+                'left',
+                false
+            )
+            ->where('so.organization_id', $tenant['organization_id'])
+            ->where('so.organization_unit_id', $tenant['organization_unit_id']);
+
+        if (!empty($filters['location_id'])) {
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            );
+            $builder->where('so.location_id', $locationId);
+        }
 
         if (!empty($filters['status'])) {
-            $builder->where('status', $filters['status']);
+            $builder->where('so.status', $filters['status']);
         }
 
         if (!empty($filters['search'])) {
-            $builder->like('opname_number', trim((string) $filters['search']));
+            $builder->like('so.opname_number', trim((string) $filters['search']));
         }
 
         $countBuilder = clone $builder;
@@ -464,10 +482,19 @@ class InventoryService
     {
         $tenant = $this->currentTenant();
 
-        $opname = $this->db->table('stock_opnames')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('id', $id)
+        $opname = $this->db->table('stock_opnames so')
+            ->select('so.*, l.location_code, l.location_name')
+            ->join(
+                'inventory_locations l',
+                'l.id = so.location_id'
+                    . ' AND l.organization_id = so.organization_id'
+                    . ' AND l.organization_unit_id = so.organization_unit_id',
+                'left',
+                false
+            )
+            ->where('so.organization_id', $tenant['organization_id'])
+            ->where('so.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('so.id', $id)
             ->get()
             ->getRowArray();
 
