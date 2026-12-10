@@ -252,6 +252,7 @@ class InventoryService
             sm.*,
             p.sku,
             p.name AS product_name,
+            pb.lot_code,
             pb.batch_number
         ')
             ->join('products p', 'p.id = sm.product_id')
@@ -376,6 +377,7 @@ class InventoryService
             soi.*,
             p.sku,
             p.name AS product_name,
+            pb.lot_code,
             pb.batch_number,
             pb.expired_at
         ')
@@ -1219,15 +1221,14 @@ class InventoryService
                     $batchNumber = trim(
                         (string) ($batch['batch_number'] ?? '')
                     );
-
-                                        $batchNumber = $batchNumber !== '' ? $batchNumber : null;
+                    $batchNumber = $batchNumber !== '' ? $batchNumber : null;
 
                     // External lot/batch number is optional descriptive data.
-                    // Every stock layer receives its own internal lot identity.
-
-// Quantity batch menggunakan satuan Goods Receipt.
+                    // The internal lot identity is generated for every stock layer.
                     $quantity = $batch['quantity'] ?? 0;
-                    $expiredAt = $batch['expired_at'] ?? null;if (
+                    $expiredAt = $batch['expired_at'] ?? null;
+
+                    if (
                         !is_numeric($quantity) ||
                         !is_finite((float) $quantity) ||
                         (float) $quantity <= 0
@@ -1469,9 +1470,6 @@ class InventoryService
     }
 
     /**
-     * Validate YYYY-MM-DD date.
-     */
-    /**
      * Generate an immutable internal identity for one inventory lot.
      * Supplier/manufacturer lot numbers remain optional descriptive data.
      */
@@ -1480,6 +1478,9 @@ class InventoryService
         return 'LOT-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(5)));
     }
 
+    /**
+     * Validate YYYY-MM-DD date.
+     */
     private function isValidDate(string $date): bool
     {
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
