@@ -1956,7 +1956,8 @@ ALTER TABLE `inventory_balances`
   ADD UNIQUE KEY `uq_inventory_balance` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`),
   ADD KEY `idx_inventory_balance_product` (`organization_id`,`organization_unit_id`,`product_id`),
   ADD KEY `idx_inventory_balance_location` (`location_id`,`product_id`),
-  ADD KEY `idx_inventory_balance_batch` (`batch_id`);
+  ADD KEY `idx_inventory_balance_batch` (`batch_id`),
+  ADD KEY `idx_inventory_balance_fefo` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`quantity_available`,`batch_id`);
 
 --
 -- Indexes for table `inventory_transfers`
