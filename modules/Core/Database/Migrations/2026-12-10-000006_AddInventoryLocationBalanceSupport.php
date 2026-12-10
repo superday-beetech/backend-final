@@ -74,17 +74,9 @@ final class AddInventoryLocationBalanceSupport extends Migration
 
     public function down(): void
     {
-        $apps = Database::connect('apps');
-
-        if ($this->indexExists($apps, 'stock_movements', 'idx_stock_movements_location')) {
-            $apps->query('ALTER TABLE stock_movements DROP INDEX idx_stock_movements_location');
-        }
-
-        if ($this->fieldExists($apps, 'stock_movements', 'location_id')) {
-            $apps->query('ALTER TABLE stock_movements DROP COLUMN location_id');
-        }
-
-        // Location and balance tables are retained because they may contain business data.
+        // Intentionally non-destructive: these tables/columns are part of the
+        // canonical cakra_apps schema and may predate this migration or contain
+        // operational data. Rollback must not silently erase location history.
     }
 
     private function fieldExists($db, string $table, string $field): bool
