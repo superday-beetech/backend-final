@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 05:54 AM
+-- Generation Time: Dec 10, 2026 at 06:13 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -20,6 +20,8 @@ SET time_zone = "+00:00";
 --
 -- Database: `cakra_apps`
 --
+CREATE DATABASE IF NOT EXISTS `cakra_apps` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+USE `cakra_apps`;
 
 -- --------------------------------------------------------
 
@@ -27,6 +29,7 @@ SET time_zone = "+00:00";
 -- Table structure for table `active_ingredients`
 --
 
+DROP TABLE IF EXISTS `active_ingredients`;
 CREATE TABLE `active_ingredients` (
   `id` bigint UNSIGNED NOT NULL,
   `name` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -53,6 +56,7 @@ INSERT INTO `active_ingredients` (`id`, `name`, `inn_name`, `cas_number`, `descr
 -- Table structure for table `cash_transactions`
 --
 
+DROP TABLE IF EXISTS `cash_transactions`;
 CREATE TABLE `cash_transactions` (
   `id` bigint UNSIGNED NOT NULL,
   `transaction_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -75,6 +79,7 @@ CREATE TABLE `cash_transactions` (
 -- Table structure for table `categories`
 --
 
+DROP TABLE IF EXISTS `categories`;
 CREATE TABLE `categories` (
   `id` bigint UNSIGNED NOT NULL,
   `module` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'general',
@@ -103,6 +108,7 @@ INSERT INTO `categories` (`id`, `module`, `type`, `name`, `description`, `is_act
 -- Table structure for table `category_types`
 --
 
+DROP TABLE IF EXISTS `category_types`;
 CREATE TABLE `category_types` (
   `id` tinyint UNSIGNED NOT NULL,
   `module` varchar(30) NOT NULL,
@@ -137,6 +143,7 @@ INSERT INTO `category_types` (`id`, `module`, `code`, `label`, `sort_order`, `is
 -- Table structure for table `customers`
 --
 
+DROP TABLE IF EXISTS `customers`;
 CREATE TABLE `customers` (
   `id` bigint UNSIGNED NOT NULL,
   `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -171,6 +178,7 @@ INSERT INTO `customers` (`id`, `code`, `member_number`, `barcode`, `name`, `cust
 -- Table structure for table `customer_payments`
 --
 
+DROP TABLE IF EXISTS `customer_payments`;
 CREATE TABLE `customer_payments` (
   `id` bigint UNSIGNED NOT NULL,
   `payment_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -195,6 +203,7 @@ CREATE TABLE `customer_payments` (
 -- Table structure for table `customer_types`
 --
 
+DROP TABLE IF EXISTS `customer_types`;
 CREATE TABLE `customer_types` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED DEFAULT NULL,
@@ -230,6 +239,7 @@ INSERT INTO `customer_types` (`id`, `organization_id`, `code`, `name`, `descript
 -- Table structure for table `deliveries`
 --
 
+DROP TABLE IF EXISTS `deliveries`;
 CREATE TABLE `deliveries` (
   `id` bigint UNSIGNED NOT NULL,
   `delivery_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -254,6 +264,7 @@ CREATE TABLE `deliveries` (
 -- Table structure for table `delivery_items`
 --
 
+DROP TABLE IF EXISTS `delivery_items`;
 CREATE TABLE `delivery_items` (
   `id` bigint UNSIGNED NOT NULL,
   `delivery_id` bigint UNSIGNED NOT NULL,
@@ -271,6 +282,7 @@ CREATE TABLE `delivery_items` (
 -- Table structure for table `distribution_items`
 --
 
+DROP TABLE IF EXISTS `distribution_items`;
 CREATE TABLE `distribution_items` (
   `id` bigint UNSIGNED NOT NULL,
   `distribution_order_id` bigint UNSIGNED NOT NULL,
@@ -290,6 +302,7 @@ CREATE TABLE `distribution_items` (
 -- Table structure for table `distribution_orders`
 --
 
+DROP TABLE IF EXISTS `distribution_orders`;
 CREATE TABLE `distribution_orders` (
   `id` bigint UNSIGNED NOT NULL,
   `order_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -316,6 +329,7 @@ CREATE TABLE `distribution_orders` (
 -- Table structure for table `doctors`
 --
 
+DROP TABLE IF EXISTS `doctors`;
 CREATE TABLE `doctors` (
   `id` bigint UNSIGNED NOT NULL,
   `name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -342,6 +356,7 @@ INSERT INTO `doctors` (`id`, `name`, `sip_number`, `specialization`, `phone`, `a
 -- Table structure for table `document_number_counters`
 --
 
+DROP TABLE IF EXISTS `document_number_counters`;
 CREATE TABLE `document_number_counters` (
   `document_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
   `date_key` char(8) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -374,6 +389,7 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 -- Table structure for table `document_number_types`
 --
 
+DROP TABLE IF EXISTS `document_number_types`;
 CREATE TABLE `document_number_types` (
   `document_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
   `prefix` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -403,6 +419,7 @@ INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `cr
 -- Table structure for table `drug_interactions`
 --
 
+DROP TABLE IF EXISTS `drug_interactions`;
 CREATE TABLE `drug_interactions` (
   `id` bigint UNSIGNED NOT NULL,
   `ingredient_a_id` bigint UNSIGNED NOT NULL,
@@ -424,6 +441,7 @@ CREATE TABLE `drug_interactions` (
 -- Table structure for table `expenses`
 --
 
+DROP TABLE IF EXISTS `expenses`;
 CREATE TABLE `expenses` (
   `id` bigint UNSIGNED NOT NULL,
   `expense_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -448,6 +466,7 @@ CREATE TABLE `expenses` (
 -- Table structure for table `goods_receipts`
 --
 
+DROP TABLE IF EXISTS `goods_receipts`;
 CREATE TABLE `goods_receipts` (
   `id` bigint UNSIGNED NOT NULL,
   `receipt_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -473,6 +492,7 @@ CREATE TABLE `goods_receipts` (
 -- Table structure for table `goods_receipt_items`
 --
 
+DROP TABLE IF EXISTS `goods_receipt_items`;
 CREATE TABLE `goods_receipt_items` (
   `id` bigint UNSIGNED NOT NULL,
   `goods_receipt_id` bigint UNSIGNED NOT NULL,
@@ -496,6 +516,7 @@ CREATE TABLE `goods_receipt_items` (
 -- Table structure for table `inventory_balances`
 --
 
+DROP TABLE IF EXISTS `inventory_balances`;
 CREATE TABLE `inventory_balances` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
@@ -517,6 +538,7 @@ CREATE TABLE `inventory_balances` (
 -- Table structure for table `inventory_locations`
 --
 
+DROP TABLE IF EXISTS `inventory_locations`;
 CREATE TABLE `inventory_locations` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
@@ -544,6 +566,7 @@ INSERT INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_i
 -- Table structure for table `master_code_counters`
 --
 
+DROP TABLE IF EXISTS `master_code_counters`;
 CREATE TABLE `master_code_counters` (
   `entity_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL DEFAULT '0',
@@ -566,6 +589,7 @@ INSERT INTO `master_code_counters` (`entity_type`, `organization_id`, `last_numb
 -- Table structure for table `prescriptions`
 --
 
+DROP TABLE IF EXISTS `prescriptions`;
 CREATE TABLE `prescriptions` (
   `id` bigint UNSIGNED NOT NULL,
   `prescription_number` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -594,6 +618,7 @@ CREATE TABLE `prescriptions` (
 -- Table structure for table `prescription_items`
 --
 
+DROP TABLE IF EXISTS `prescription_items`;
 CREATE TABLE `prescription_items` (
   `id` bigint UNSIGNED NOT NULL,
   `prescription_id` bigint UNSIGNED NOT NULL,
@@ -617,6 +642,7 @@ CREATE TABLE `prescription_items` (
 -- Table structure for table `print_templates`
 --
 
+DROP TABLE IF EXISTS `print_templates`;
 CREATE TABLE `print_templates` (
   `id` int UNSIGNED NOT NULL,
   `name` varchar(100) NOT NULL,
@@ -642,6 +668,7 @@ INSERT INTO `print_templates` (`id`, `name`, `type`, `paper_type`, `paper_config
 -- Table structure for table `products`
 --
 
+DROP TABLE IF EXISTS `products`;
 CREATE TABLE `products` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED DEFAULT NULL,
@@ -700,6 +727,7 @@ INSERT INTO `products` (`id`, `organization_id`, `sku`, `barcode`, `name`, `cate
 -- Table structure for table `product_attributes`
 --
 
+DROP TABLE IF EXISTS `product_attributes`;
 CREATE TABLE `product_attributes` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -758,6 +786,7 @@ INSERT INTO `product_attributes` (`id`, `product_id`, `attr_type`, `attr_group`,
 -- Table structure for table `product_batches`
 --
 
+DROP TABLE IF EXISTS `product_batches`;
 CREATE TABLE `product_batches` (
   `id` bigint UNSIGNED NOT NULL,
   `lot_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -786,6 +815,7 @@ CREATE TABLE `product_batches` (
 -- Table structure for table `product_details`
 --
 
+DROP TABLE IF EXISTS `product_details`;
 CREATE TABLE `product_details` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -844,6 +874,7 @@ INSERT INTO `product_details` (`id`, `product_id`, `generic_name`, `active_ingre
 -- Table structure for table `product_dosage_forms`
 --
 
+DROP TABLE IF EXISTS `product_dosage_forms`;
 CREATE TABLE `product_dosage_forms` (
   `id` tinyint UNSIGNED NOT NULL,
   `name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -878,6 +909,7 @@ INSERT INTO `product_dosage_forms` (`id`, `name`, `sort_order`, `is_active`, `cr
 -- Table structure for table `product_drug_classes`
 --
 
+DROP TABLE IF EXISTS `product_drug_classes`;
 CREATE TABLE `product_drug_classes` (
   `id` tinyint UNSIGNED NOT NULL,
   `code` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -907,6 +939,7 @@ INSERT INTO `product_drug_classes` (`id`, `code`, `label`, `sort_order`, `is_act
 -- Table structure for table `product_inventory_settings`
 --
 
+DROP TABLE IF EXISTS `product_inventory_settings`;
 CREATE TABLE `product_inventory_settings` (
   `product_id` bigint UNSIGNED NOT NULL,
   `tracking_method` enum('none','lot','serial') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'lot',
@@ -957,6 +990,7 @@ INSERT INTO `product_inventory_settings` (`product_id`, `tracking_method`, `requ
 -- Table structure for table `product_prices`
 --
 
+DROP TABLE IF EXISTS `product_prices`;
 CREATE TABLE `product_prices` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -1014,6 +1048,7 @@ INSERT INTO `product_prices` (`id`, `product_id`, `unit_id`, `customer_type`, `m
 -- Table structure for table `product_recalls`
 --
 
+DROP TABLE IF EXISTS `product_recalls`;
 CREATE TABLE `product_recalls` (
   `id` bigint UNSIGNED NOT NULL,
   `recall_number` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1037,6 +1072,7 @@ CREATE TABLE `product_recalls` (
 -- Table structure for table `product_recall_batches`
 --
 
+DROP TABLE IF EXISTS `product_recall_batches`;
 CREATE TABLE `product_recall_batches` (
   `id` bigint UNSIGNED NOT NULL,
   `recall_id` bigint UNSIGNED NOT NULL,
@@ -1054,6 +1090,7 @@ CREATE TABLE `product_recall_batches` (
 -- Table structure for table `product_recall_products`
 --
 
+DROP TABLE IF EXISTS `product_recall_products`;
 CREATE TABLE `product_recall_products` (
   `id` bigint UNSIGNED NOT NULL,
   `recall_id` bigint UNSIGNED NOT NULL,
@@ -1068,6 +1105,7 @@ CREATE TABLE `product_recall_products` (
 -- Table structure for table `product_units`
 --
 
+DROP TABLE IF EXISTS `product_units`;
 CREATE TABLE `product_units` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -1131,6 +1169,7 @@ INSERT INTO `product_units` (`id`, `product_id`, `unit_id`, `conversion_factor`,
 -- Table structure for table `purchase_invoices`
 --
 
+DROP TABLE IF EXISTS `purchase_invoices`;
 CREATE TABLE `purchase_invoices` (
   `id` bigint UNSIGNED NOT NULL,
   `invoice_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1169,6 +1208,7 @@ CREATE TABLE `purchase_invoices` (
 -- Table structure for table `purchase_invoice_items`
 --
 
+DROP TABLE IF EXISTS `purchase_invoice_items`;
 CREATE TABLE `purchase_invoice_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_invoice_id` bigint UNSIGNED NOT NULL,
@@ -1194,6 +1234,7 @@ CREATE TABLE `purchase_invoice_items` (
 -- Table structure for table `purchase_invoice_receipt_allocations`
 --
 
+DROP TABLE IF EXISTS `purchase_invoice_receipt_allocations`;
 CREATE TABLE `purchase_invoice_receipt_allocations` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_invoice_item_id` bigint UNSIGNED NOT NULL,
@@ -1212,6 +1253,7 @@ CREATE TABLE `purchase_invoice_receipt_allocations` (
 -- Table structure for table `purchase_orders`
 --
 
+DROP TABLE IF EXISTS `purchase_orders`;
 CREATE TABLE `purchase_orders` (
   `id` bigint UNSIGNED NOT NULL,
   `order_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1241,6 +1283,7 @@ CREATE TABLE `purchase_orders` (
 -- Table structure for table `purchase_order_items`
 --
 
+DROP TABLE IF EXISTS `purchase_order_items`;
 CREATE TABLE `purchase_order_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_order_id` bigint UNSIGNED NOT NULL,
@@ -1263,6 +1306,7 @@ CREATE TABLE `purchase_order_items` (
 -- Table structure for table `purchase_returns`
 --
 
+DROP TABLE IF EXISTS `purchase_returns`;
 CREATE TABLE `purchase_returns` (
   `id` bigint UNSIGNED NOT NULL,
   `return_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1287,6 +1331,7 @@ CREATE TABLE `purchase_returns` (
 -- Table structure for table `purchase_return_items`
 --
 
+DROP TABLE IF EXISTS `purchase_return_items`;
 CREATE TABLE `purchase_return_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_return_id` bigint UNSIGNED NOT NULL,
@@ -1306,6 +1351,7 @@ CREATE TABLE `purchase_return_items` (
 -- Table structure for table `sales`
 --
 
+DROP TABLE IF EXISTS `sales`;
 CREATE TABLE `sales` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1341,6 +1387,7 @@ CREATE TABLE `sales` (
 -- Table structure for table `sales_audit_logs`
 --
 
+DROP TABLE IF EXISTS `sales_audit_logs`;
 CREATE TABLE `sales_audit_logs` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED DEFAULT NULL,
@@ -1358,6 +1405,7 @@ CREATE TABLE `sales_audit_logs` (
 -- Table structure for table `sales_number_reservations`
 --
 
+DROP TABLE IF EXISTS `sales_number_reservations`;
 CREATE TABLE `sales_number_reservations` (
   `id` bigint UNSIGNED NOT NULL,
   `reservation_key` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1385,6 +1433,7 @@ INSERT INTO `sales_number_reservations` (`id`, `reservation_key`, `sale_number`,
 -- Table structure for table `sales_returns`
 --
 
+DROP TABLE IF EXISTS `sales_returns`;
 CREATE TABLE `sales_returns` (
   `id` bigint UNSIGNED NOT NULL,
   `return_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1410,6 +1459,7 @@ CREATE TABLE `sales_returns` (
 -- Table structure for table `sales_return_items`
 --
 
+DROP TABLE IF EXISTS `sales_return_items`;
 CREATE TABLE `sales_return_items` (
   `id` bigint UNSIGNED NOT NULL,
   `sales_return_id` bigint UNSIGNED NOT NULL,
@@ -1431,6 +1481,7 @@ CREATE TABLE `sales_return_items` (
 -- Table structure for table `sale_additional_charges`
 --
 
+DROP TABLE IF EXISTS `sale_additional_charges`;
 CREATE TABLE `sale_additional_charges` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
@@ -1448,6 +1499,7 @@ CREATE TABLE `sale_additional_charges` (
 -- Table structure for table `sale_items`
 --
 
+DROP TABLE IF EXISTS `sale_items`;
 CREATE TABLE `sale_items` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
@@ -1472,6 +1524,7 @@ CREATE TABLE `sale_items` (
 -- Table structure for table `sale_payments`
 --
 
+DROP TABLE IF EXISTS `sale_payments`;
 CREATE TABLE `sale_payments` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
@@ -1491,6 +1544,7 @@ CREATE TABLE `sale_payments` (
 -- Table structure for table `sale_sync_requests`
 --
 
+DROP TABLE IF EXISTS `sale_sync_requests`;
 CREATE TABLE `sale_sync_requests` (
   `id` bigint UNSIGNED NOT NULL,
   `user_id` int UNSIGNED NOT NULL,
@@ -1509,6 +1563,7 @@ CREATE TABLE `sale_sync_requests` (
 -- Table structure for table `stock_movements`
 --
 
+DROP TABLE IF EXISTS `stock_movements`;
 CREATE TABLE `stock_movements` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
@@ -1524,8 +1579,7 @@ CREATE TABLE `stock_movements` (
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `location_id` bigint UNSIGNED DEFAULT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ;
 
 -- --------------------------------------------------------
@@ -1534,6 +1588,7 @@ CREATE TABLE `stock_movements` (
 -- Table structure for table `stock_opnames`
 --
 
+DROP TABLE IF EXISTS `stock_opnames`;
 CREATE TABLE `stock_opnames` (
   `id` bigint UNSIGNED NOT NULL,
   `opname_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1554,6 +1609,7 @@ CREATE TABLE `stock_opnames` (
 -- Table structure for table `stock_opname_items`
 --
 
+DROP TABLE IF EXISTS `stock_opname_items`;
 CREATE TABLE `stock_opname_items` (
   `id` bigint UNSIGNED NOT NULL,
   `stock_opname_id` bigint UNSIGNED NOT NULL,
@@ -1573,6 +1629,7 @@ CREATE TABLE `stock_opname_items` (
 -- Table structure for table `suppliers`
 --
 
+DROP TABLE IF EXISTS `suppliers`;
 CREATE TABLE `suppliers` (
   `id` bigint UNSIGNED NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
@@ -1603,6 +1660,7 @@ INSERT INTO `suppliers` (`id`, `organization_id`, `code`, `name`, `phone`, `emai
 -- Table structure for table `supplier_payments`
 --
 
+DROP TABLE IF EXISTS `supplier_payments`;
 CREATE TABLE `supplier_payments` (
   `id` bigint UNSIGNED NOT NULL,
   `payment_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1626,6 +1684,7 @@ CREATE TABLE `supplier_payments` (
 -- Table structure for table `supplier_payment_allocations`
 --
 
+DROP TABLE IF EXISTS `supplier_payment_allocations`;
 CREATE TABLE `supplier_payment_allocations` (
   `id` bigint UNSIGNED NOT NULL,
   `supplier_payment_id` bigint UNSIGNED NOT NULL,
@@ -1646,6 +1705,7 @@ CREATE TABLE `supplier_payment_allocations` (
 -- Table structure for table `units`
 --
 
+DROP TABLE IF EXISTS `units`;
 CREATE TABLE `units` (
   `id` bigint UNSIGNED NOT NULL,
   `name` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -2198,8 +2258,7 @@ ALTER TABLE `stock_movements`
   ADD KEY `reference_type_reference_id` (`reference_type`,`reference_id`),
   ADD KEY `product_id_movement_date` (`product_id`,`movement_date`),
   ADD KEY `idx_sm_unit_ref` (`organization_unit_id`,`reference_type`,`reference_id`),
-  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`),
-  ADD KEY `idx_stock_movements_location` (`organization_id`,`organization_unit_id`,`location_id`,`movement_date`);
+  ADD KEY `idx_stock_movements_tenant_unit` (`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `stock_opnames`
