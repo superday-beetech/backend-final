@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 03:43 AM
+-- Generation Time: Dec 10, 2026 at 05:35 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -712,9 +712,13 @@ INSERT INTO `product_attributes` (`id`, `product_id`, `attr_type`, `attr_group`,
 
 CREATE TABLE `product_batches` (
   `id` bigint UNSIGNED NOT NULL,
+  `lot_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
-  `goods_receipt_item_id` bigint UNSIGNED NOT NULL,
-  `batch_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `goods_receipt_item_id` bigint UNSIGNED DEFAULT NULL,
+  `source_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'goods_receipt',
+  `source_id` bigint UNSIGNED DEFAULT NULL,
+  `source_line_id` bigint UNSIGNED DEFAULT NULL,
+  `batch_number` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `expired_at` date DEFAULT NULL,
   `received_quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_remaining` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -1803,6 +1807,7 @@ ALTER TABLE `product_attributes`
 --
 ALTER TABLE `product_batches`
   ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_product_batches_tenant_unit_lot_code` (`organization_id`,`organization_unit_id`,`lot_code`),
   ADD KEY `product_id` (`product_id`),
   ADD KEY `goods_receipt_item_id` (`goods_receipt_item_id`),
   ADD KEY `batch_number` (`batch_number`),
@@ -1813,6 +1818,7 @@ ALTER TABLE `product_batches`
   ADD KEY `idx_product_batches_number` (`batch_number`),
   ADD KEY `idx_pb_unit_fefo` (`organization_unit_id`,`product_id`,`status`,`expired_at`,`id`),
   ADD KEY `idx_product_batches_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_product_batches_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`source_line_id`),
   ADD KEY `idx_pb_fefo` (`product_id`,`status`,(-31));
 
 --
