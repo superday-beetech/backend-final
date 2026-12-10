@@ -311,6 +311,7 @@ class OrganizationService
         }
 
         $unitData = $this->normalizeUnitData($data, true);
+        $this->assertUnitTypeAvailable($organizationId, $unitData['unit_type']);
 
         $this->validateParentUnit(
             $organizationId,
@@ -349,6 +350,10 @@ class OrganizationService
         }
 
         $unitData = $this->normalizeUnitData($data, false);
+
+        if (array_key_exists('unit_type', $unitData) && $unitData['unit_type'] !== $unit['unit_type']) {
+            $this->assertUnitTypeAvailable($organizationId, $unitData['unit_type']);
+        }
 
         if (array_key_exists('parent_id', $unitData)) {
             $this->validateParentUnit(
@@ -536,6 +541,27 @@ class OrganizationService
         }
 
         return $data;
+    }
+
+    /**
+     * Jenis unit baru harus terdaftar pada katalog sistem atau organisasi.
+     * Nilai historis tetap dapat dipertahankan saat jenisnya tidak diubah.
+     */
+    private function assertUnitTypeAvailable(int $organizationId, string $unitType): void
+    {
+        $exists = $this->db->table('core_organization_unit_types')
+            ->where('code', $unitType)
+            ->where('status', 'active')
+            ->where('deleted_at', null)
+            ->groupStart()
+                ->where('organization_id', null)
+                ->orWhere('organization_id', $organizationId)
+            ->groupEnd()
+            ->countAllResults();
+
+        if ($exists < 1) {
+            throw new RuntimeException('Jenis unit tidak terdaftar atau sudah tidak aktif.');
+        }
     }
 
     /**
