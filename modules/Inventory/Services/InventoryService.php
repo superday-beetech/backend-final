@@ -701,12 +701,11 @@ class InventoryService
         );
 
         $normalized = [];
-        foreach ($items as $index => $item) {
+        foreach ($items as $item) {
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
             $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
-            $productId = $this->positiveInteger($item['product_id'] ?? null, 'Produk');
             $quantity = $item['quantity'] ?? null;
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
@@ -720,7 +719,6 @@ class InventoryService
             }
             $normalized[$batchId] = [
                 'batch_id' => $batchId,
-                'product_id' => $productId,
                 'quantity' => round((float) $quantity, 3),
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
@@ -748,18 +746,20 @@ class InventoryService
             $transferId = (int) $this->db->insertID();
 
             foreach ($normalized as $line) {
+                // Product identity is derived from the tenant-scoped batch.
+                // The client only needs to submit batch_id and quantity.
                 $batch = $this->db->query(
                     'SELECT id, product_id, unit_cost FROM product_batches
-                     WHERE id = ? AND product_id = ?
+                     WHERE id = ?
                        AND organization_id = ? AND organization_unit_id = ?',
-                    [$line['batch_id'], $line['product_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+                    [$line['batch_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
                 )->getRowArray();
                 if ($batch === null) {
                     throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
                 }
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
-                    'product_id' => $line['product_id'],
+                    'product_id' => (int) $batch['product_id'],
                     'batch_id' => $line['batch_id'],
                     'quantity' => $line['quantity'],
                     'unit_cost' => (float) $batch['unit_cost'],
