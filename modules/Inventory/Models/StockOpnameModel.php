@@ -14,6 +14,7 @@ class StockOpnameModel extends MasterModel
         'opname_number',
         'organization_id',
         'organization_unit_id',
+        'location_id',
         'opname_date',
         'status',
         'notes',

@@ -254,10 +254,6 @@ class ReturnsService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
@@ -288,6 +284,13 @@ class ReturnsService
                     'Penerimaan barang asal tidak ditemukan atau belum diposting.'
                 );
             }
+
+            // Return to the location where the original receipt was posted.
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $receipt['location_id']
+            );
 
             // 3. Ambil dan kunci detail retur.
             $items = $this->db->query(
@@ -427,14 +430,15 @@ class ReturnsService
                     );
                 }
 
-                $this->inventoryBalances->syncBatchBalance(
+                // The batch quantity is the cross-location aggregate;
+                // decrease only the default location's own available balance.
+                $this->inventoryBalances->decreaseBatchBalance(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
                     $locationId,
                     (int) $batch['product_id'],
                     $batchId,
-                    $newBalance,
-                    (float) $batch['unit_cost']
+                    $quantity
                 );
 
                 // 9. Catat stock movement.
@@ -730,7 +734,7 @@ class ReturnsService
                     $newBalance =
                         (float) $batch['quantity_remaining'] + $quantity;
 
-                    $this->db->table('product_batches')
+                    $updated = $this->db->table('product_batches')
                         ->where('id', $batchId)
                         ->where('organization_id', $tenant['organization_id'])
                         ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -738,13 +742,18 @@ class ReturnsService
                             'quantity_remaining' => $newBalance,
                         ]);
 
-                    $this->inventoryBalances->syncBatchBalance(
+                    if (!$updated || $this->db->affectedRows() !== 1) {
+                        throw new RuntimeException('Gagal memperbarui agregat batch retur penjualan.');
+                    }
+
+                    // Return goods increase stock only at the designated default location.
+                    $this->inventoryBalances->increaseBatchBalance(
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $locationId,
                         (int) $batch['product_id'],
                         $batchId,
-                        $newBalance,
+                        $quantity,
                         (float) $batch['unit_cost']
                     );
 
