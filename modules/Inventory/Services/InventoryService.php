@@ -880,7 +880,7 @@ class InventoryService
                 $sourceLayer = $this->db->query(
                     'SELECT received_at, expired_at FROM inventory_layers
                      WHERE organization_id = ? AND organization_unit_id = ?
-                       AND location_id = ? AND product_id = ? AND batch_id = ?
+                       AND location_id = ? AND product_id = ? AND batch_id <=> ?
                        AND quantity_on_hand > 0
                      ORDER BY received_at ASC LIMIT 1',
                     [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
@@ -1443,7 +1443,7 @@ class InventoryService
                         $tenant['organization_unit_id'],
                         $locationId,
                         (int) $item['product_id'],
-                        $batchId,
+                        $batchId > 0 ? $batchId : null,
                     ]
                 )->getRowArray();
 
@@ -1532,7 +1532,7 @@ class InventoryService
                     'organization_id' => $tenant['organization_id'],
                     'organization_unit_id' => $tenant['organization_unit_id'],
                     'location_id'    => $locationId,
-                    'batch_id'       => $batchId,
+                    'batch_id'       => $batchId > 0 ? $batchId : null,
                     'movement_date'  => $opname['opname_date'] . ' 00:00:00',
                     'movement_type'  => $movementType,
                     'reference_type' => 'stock_opname',
