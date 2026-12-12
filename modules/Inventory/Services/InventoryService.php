@@ -1893,14 +1893,16 @@ class InventoryService
                         throw new RuntimeException('Gagal mencatat stock movement untuk produk tanpa tracking.');
                     }
 
-                    $this->inventoryBalances->syncBatchBalance(
+                    $this->inventoryBalances->receiveInventory(
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $locationId,
                         $productId,
                         0,
                         $quantityBase,
-                        $baseUnitCost
+                        $baseUnitCost,
+                        $receipt['received_date'],
+                        null
                     );
 
                     continue;
@@ -2028,14 +2030,16 @@ $allocatedQuantity = 0.0;
                         );
                     }
 
-                    $this->inventoryBalances->syncBatchBalance(
+                    $this->inventoryBalances->receiveInventory(
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $locationId,
                         (int) $item['product_id'],
                         (int) $batchId,
                         $quantityBase,
-                        $baseUnitCost
+                        $baseUnitCost,
+                        $receipt['received_date'],
+                        $expiredAt
                     );
 
                     $createdBatches[] = (int) $batchId;
