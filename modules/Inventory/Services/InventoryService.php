@@ -148,12 +148,12 @@ class InventoryService
                                   AND il.location_id = ib.location_id
                                   AND il.product_id = ib.product_id
                                   AND il.batch_id IS NULL
-                                  AND (il.expired_at IS NULL OR il.expired_at >= CURDATE())
+                                  AND (il.expired_at >= CURDATE() OR (il.expired_at IS NULL AND COALESCE(pis.requires_expiry, 0) = 0))
                             ), 0) - ib.quantity_reserved,
                             0
                         )
                         WHEN pb.status = 'available'
-                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+                          AND (pb.expired_at >= CURDATE() OR (pb.expired_at IS NULL AND COALESCE(pis.requires_expiry, 0) = 0))
                         THEN ib.quantity_available
                         ELSE 0
                     END
