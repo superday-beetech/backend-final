@@ -134,6 +134,68 @@ class ProcurementService
     }
 
 
+    /**
+     * Preview nomor PO otomatis. Menggabungkan counter dengan nomor historis
+     * agar preview tidak kembali ke 000001 saat counter belum ada/tertinggal.
+     */
+    public function previewPurchaseNumber(): string
+    {
+        $tenant = $this->currentTenant();
+        $context = (new OrganizationContextService())
+            ->getCurrentContext($this->currentUserId());
+
+        $locationCode = strtoupper(trim(
+            (string) ($context['unit']['code'] ?? '')
+        ));
+        $locationCode = preg_replace('/[^A-Z0-9]/', '', $locationCode) ?? '';
+
+        if ($locationCode === '') {
+            throw DomainException::forbidden('Kode unit aktif belum tersedia.');
+        }
+
+        $preview = service('DocumentNumberService')->preview(
+            'purchase_order',
+            $locationCode,
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
+
+        if (preg_match('/^(.*-)([0-9]{6})$/', $preview, $matches) !== 1) {
+            throw new RuntimeException('Format preview nomor Purchase Order tidak valid.');
+        }
+
+        $numberPrefix = $matches[1];
+        $counterNext = (int) $matches[2];
+
+        // Query tetap menghitung nomor dari PO soft-deleted agar tidak dipakai ulang.
+        $rows = $this->db->table('purchase_orders')
+            ->select('order_number')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->like('order_number', $numberPrefix, 'after')
+            ->get()
+            ->getResultArray();
+
+        $maxSequence = 0;
+        $pattern = '/^' . preg_quote($numberPrefix, '/') . '([0-9]{6})$/';
+
+        foreach ($rows as $row) {
+            $number = (string) ($row['order_number'] ?? '');
+            if (preg_match($pattern, $number, $sequence) === 1) {
+                $maxSequence = max($maxSequence, (int) $sequence[1]);
+            }
+        }
+
+        $nextNumber = max($counterNext, $maxSequence + 1);
+
+        if ($nextNumber > 999999) {
+            throw DomainException::conflict('Batas nomor Purchase Order harian telah tercapai.');
+        }
+
+        return $numberPrefix . sprintf('%06d', $nextNumber);
+    }
+
+
     /* ------------------------------------------------------------------
      | Use case
      * ----------------------------------------------------------------- */
