@@ -83,6 +83,9 @@ final class InventoryBalanceService
 
         $quantity = round($quantity, 3);
         $cost = round($unitCost, 6);
+        if ($quantity <= 0) {
+            throw new InvalidArgumentException('Kuantitas penerimaan harus lebih dari nol.');
+        }
         $now = date('Y-m-d H:i:s');
 
         $this->db->transBegin();
@@ -171,12 +174,15 @@ final class InventoryBalanceService
         }
 
         $quantityToConsume = round($quantityToConsume, 3);
+        if ($quantityToConsume <= 0) {
+            throw new InvalidArgumentException('Kuantitas pengeluaran harus minimal 0,001.');
+        }
         $now = date('Y-m-d H:i:s');
 
         // 1. Tentukan urutan pengambilan berdasarkan metode
         $orderBy = match ($valuationMethod) {
             self::METHOD_FIFO => 'received_at ASC, id ASC',
-            self::METHOD_FEFO => 'expired_at ASC, received_at ASC, id ASC', // Expired terdekat dulu
+            self::METHOD_FEFO => 'expired_at IS NULL ASC, expired_at ASC, received_at ASC, id ASC', // Expiry terdekat; tanpa expiry terakhir
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
