@@ -76,6 +76,7 @@ final class InventoryBalanceService
         string $receivedAt,
         ?string $expiredAt = null
     ): void {
+        $batchId = $this->normalizeBatchId($batchId);
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertNonNegative($quantity, $unitCost);
 
@@ -137,6 +138,9 @@ final class InventoryBalanceService
         float $quantityToConsume,
         string $valuationMethod = self::METHOD_FIFO
     ): array {
+        $batchId = $this->normalizeBatchId($batchId);
+        $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
+
         if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO])) {
             throw new InvalidArgumentException('Metode valuasi tidak didukung.');
         }
@@ -292,9 +296,15 @@ final class InventoryBalanceService
         }
     }
 
+    private function normalizeBatchId(?int $batchId): ?int
+    {
+        // Accept the legacy sentinel at the service boundary, but persist NULL.
+        return $batchId === 0 ? null : $batchId;
+    }
+
     private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, ?int $batchId): void
     {
-        if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || ($batchId !== null && $batchId < 0)) {
+        if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || ($batchId !== null && $batchId < 1)) {
             throw new InvalidArgumentException('Identitas saldo inventory tidak valid.');
         }
     }
