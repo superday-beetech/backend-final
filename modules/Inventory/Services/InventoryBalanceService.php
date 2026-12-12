@@ -312,6 +312,8 @@ final class InventoryBalanceService
                     'quantity' => $take,
                     'unit_cost' => $unitCost,
                     'total_cost' => round($take * $unitCost, 6),
+                    'received_at' => (string) $layer['received_at'],
+                    'expired_at' => $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null,
                 ];
 
                 $availableByBatch[$key] = $available - $take;
