@@ -73,6 +73,11 @@ final class GeneralizeInventoryLedger extends Migration
         }
 
         if ($apps->tableExists('inventory_layers')) {
+            foreach (['fk_inventory_layers_batch_tenant', 'fk_inventory_layers_location_tenant'] as $foreignKey) {
+                if ($this->foreignKeyExists($apps, 'inventory_layers', $foreignKey)) {
+                    $apps->query("ALTER TABLE inventory_layers DROP FOREIGN KEY `{$foreignKey}`");
+                }
+            }
             $apps->query('UPDATE inventory_layers SET batch_id = NULL WHERE batch_id = 0');
             $apps->query("
                 ALTER TABLE inventory_layers
