@@ -1722,7 +1722,8 @@ class InventoryService
     public function postGoodsReceipt(
         int $receiptId,
         array $batchBreakdown,
-        int $userId
+        int $userId,
+        array $serialBreakdown = []
     ): array {
         $tenant = $this->currentTenant();
         $this->db->transBegin();
@@ -1915,10 +1916,16 @@ class InventoryService
                     $productId
                 );
                 $batchRows = $batchBreakdown[$itemId] ?? [];
+                $serialRows = $serialBreakdown[$itemId] ?? [];
 
                 if (!is_array($batchRows)) {
                     throw new RuntimeException(
                         "Format rincian batch untuk receipt item {$itemId} tidak valid."
+                    );
+                }
+                if (!is_array($serialRows)) {
+                    throw new RuntimeException(
+                        "Format rincian serial untuk receipt item {$itemId} tidak valid."
                     );
                 }
 
@@ -1961,15 +1968,15 @@ class InventoryService
                 // Policy-driven receipt behavior: non-stock products do not create
                 // inventory ledger rows; untracked products use the neutral batch key 0.
                 if (!$policy['stock_managed']) {
-                    if (!empty($batchRows)) {
-                        throw new RuntimeException("Produk non-persediaan tidak boleh menerima rincian batch pada receipt item {$itemId}.");
+                    if ($batchRows !== [] || $serialRows !== []) {
+                        throw new RuntimeException("Produk non-persediaan tidak boleh menerima rincian lot atau serial pada receipt item {$itemId}.");
                     }
                     continue;
                 }
 
                 if ($policy['tracking_method'] === 'none') {
-                    if (!empty($batchRows)) {
-                        throw new RuntimeException("Produk tanpa tracking tidak boleh menerima rincian lot pada receipt item {$itemId}.");
+                    if ($batchRows !== [] || $serialRows !== []) {
+                        throw new RuntimeException("Produk tanpa tracking tidak boleh menerima rincian lot atau serial pada receipt item {$itemId}.");
                     }
 
                     $quantityBase = round($receivedQuantity * $conversionFactor, 3);
@@ -2014,7 +2021,116 @@ class InventoryService
                 }
 
                 if ($policy['tracking_method'] === 'serial') {
-                    throw new RuntimeException('Tracking serial belum dapat diposting karena modul serial ledger belum tersedia.');
+                    if ($batchRows !== []) {
+                        throw new RuntimeException("Produk serial tidak boleh menerima rincian lot pada receipt item {$itemId}.");
+                    }
+
+                    $quantityBase = round($receivedQuantity * $conversionFactor, 3);
+                    if ($quantityBase <= 0 || abs($quantityBase - round($quantityBase)) > 0.0001) {
+                        throw new RuntimeException("Jumlah satuan dasar produk serial harus berupa bilangan bulat pada receipt item {$itemId}.");
+                    }
+
+                    if (count($serialRows) !== (int) round($quantityBase)) {
+                        throw new RuntimeException("Jumlah serial harus sama dengan jumlah satuan dasar ({$quantityBase}) pada receipt item {$itemId}.");
+                    }
+
+                    $seenSerials = [];
+                    foreach ($serialRows as $serialRow) {
+                        if (!is_array($serialRow)) {
+                            throw new RuntimeException("Format serial pada receipt item {$itemId} tidak valid.");
+                        }
+
+                        $serialNumber = trim((string) ($serialRow['serial_number'] ?? ''));
+                        if ($serialNumber === '' || mb_strlen($serialNumber) > 120) {
+                            throw new RuntimeException("Nomor serial wajib diisi dan maksimal 120 karakter pada receipt item {$itemId}.");
+                        }
+
+                        $serialKey = mb_strtolower($serialNumber);
+                        if (isset($seenSerials[$serialKey])) {
+                            throw new RuntimeException("Nomor serial {$serialNumber} dikirim lebih dari satu kali.");
+                        }
+                        $seenSerials[$serialKey] = true;
+
+                        $expiredAt = $serialRow['expired_at'] ?? null;
+                        if ($expiredAt !== null && $expiredAt !== '' && (!is_string($expiredAt) || !$this->isValidDate($expiredAt))) {
+                            throw new RuntimeException("Tanggal kedaluwarsa serial {$serialNumber} tidak valid.");
+                        }
+                        if ($policy['requires_expiry'] && empty($expiredAt)) {
+                            throw new RuntimeException("Tanggal kedaluwarsa wajib diisi untuk serial {$serialNumber}.");
+                        }
+
+                        $exists = $this->db->table('product_batches')
+                            ->where('organization_id', $tenant['organization_id'])
+                            ->where('organization_unit_id', $tenant['organization_unit_id'])
+                            ->where('serial_number', $serialNumber)
+                            ->countAllResults();
+                        if ($exists > 0) {
+                            throw new RuntimeException("Nomor serial {$serialNumber} sudah terdaftar pada organisasi/unit ini.");
+                        }
+
+                        $serialBatchId = $this->productBatchModel->insert([
+                            'lot_code' => $this->generateLotCode(),
+                            'product_id' => $productId,
+                            'organization_id' => $tenant['organization_id'],
+                            'organization_unit_id' => $tenant['organization_unit_id'],
+                            'goods_receipt_item_id' => $itemId,
+                            'source_type' => 'goods_receipt',
+                            'source_id' => $receiptId,
+                            'source_line_id' => $itemId,
+                            'batch_number' => null,
+                            'serial_number' => $serialNumber,
+                            'expired_at' => $expiredAt ?: null,
+                            'received_quantity' => 1,
+                            'quantity_remaining' => 1,
+                            'unit_cost' => $baseUnitCost,
+                            'status' => 'available',
+                        ]);
+
+                        if (!$serialBatchId || (int) $serialBatchId < 1) {
+                            throw new RuntimeException("Gagal membuat identitas serial {$serialNumber}.");
+                        }
+
+                        $movementId = $this->stockMovementModel->insert([
+                            'product_id' => $productId,
+                            'organization_id' => $tenant['organization_id'],
+                            'organization_unit_id' => $tenant['organization_unit_id'],
+                            'location_id' => $locationId,
+                            'batch_id' => (int) $serialBatchId,
+                            'movement_type' => 'in',
+                            'reference_type' => 'goods_receipt',
+                            'reference_id' => $receiptId,
+                            'quantity_in' => 1,
+                            'quantity_out' => 0,
+                            'unit_cost' => $baseUnitCost,
+                            'notes' => 'Penerimaan serial ' . $serialNumber,
+                            'created_by' => $userId,
+                            'created_at' => date('Y-m-d H:i:s'),
+                        ]);
+
+                        if (!$movementId) {
+                            throw new RuntimeException("Gagal mencatat mutasi penerimaan serial {$serialNumber}.");
+                        }
+
+                        $this->inventoryBalances->receiveInventory(
+                            $tenant['organization_id'],
+                            $tenant['organization_unit_id'],
+                            $locationId,
+                            $productId,
+                            (int) $serialBatchId,
+                            1,
+                            $baseUnitCost,
+                            $receipt['received_date'],
+                            $expiredAt ?: null
+                        );
+
+                        $createdBatches[] = (int) $serialBatchId;
+                    }
+
+                    continue;
+                }
+
+                if ($serialRows !== []) {
+                    throw new RuntimeException("Rincian serial tidak boleh dikirim untuk produk tracking lot pada receipt item {$itemId}.");
                 }
 
                 if ($batchRows === []) {
