@@ -141,9 +141,9 @@ final class InventoryBalanceService
                      unit_cost, created_at, updated_at)
                  VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
                  ON DUPLICATE KEY UPDATE
+                    ' . $costExpression . ',
                     quantity_on_hand = quantity_on_hand + new_data.quantity_on_hand,
                     quantity_available = quantity_available + new_data.quantity_available,
-                    ' . $costExpression . ',
                     updated_at = new_data.updated_at',
                 [
                     $organizationId, $unitId, $locationId, $productId,
