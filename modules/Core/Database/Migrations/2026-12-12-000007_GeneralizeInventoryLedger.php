@@ -36,7 +36,7 @@ final class GeneralizeInventoryLedger extends Migration
             && !$apps->fieldExists('issue_strategy', 'product_inventory_settings')) {
             $apps->query("
                 ALTER TABLE product_inventory_settings
-                ADD COLUMN issue_strategy ENUM('fifo','fefo','manual') NOT NULL DEFAULT 'fifo'
+                ADD COLUMN issue_strategy ENUM('fifo','fefo','manual') NULL DEFAULT NULL
                 AFTER costing_method
             ");
         }
