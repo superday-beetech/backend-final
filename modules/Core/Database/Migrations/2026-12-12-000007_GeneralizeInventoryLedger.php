@@ -19,13 +19,13 @@ use RuntimeException;
 final class GeneralizeInventoryLedger extends Migration
 {
     private const BATCH_FOREIGN_KEYS = [
-        'inventory_balances' => 'fk_inventory_balance_batch_tenant',
-        'stock_movements' => 'fk_stock_movements_batch_tenant',
-        'inventory_transfer_items' => 'fk_inventory_transfer_item_batch_tenant',
-        'stock_opname_items' => 'fk_stock_opname_items_batch_tenant',
-        'delivery_items' => 'fk_delivery_items_batch_tenant',
-        'purchase_return_items' => 'fk_purchase_return_items_batch_tenant',
-        'sales_return_items' => 'fk_sales_return_items_batch_tenant',
+        'inventory_balances' => ['fk_inventory_balance_batch_tenant', 'batch_id, product_id, organization_id, organization_unit_id', 'id, product_id, organization_id, organization_unit_id'],
+        'stock_movements' => ['fk_stock_movements_batch_tenant', 'batch_id, product_id, organization_id, organization_unit_id', 'id, product_id, organization_id, organization_unit_id'],
+        'inventory_transfer_items' => ['fk_inventory_transfer_item_batch_tenant', 'batch_id, product_id, organization_id, organization_unit_id', 'id, product_id, organization_id, organization_unit_id'],
+        'stock_opname_items' => ['fk_stock_opname_items_batch_tenant', 'batch_id, product_id, organization_id, organization_unit_id', 'id, product_id, organization_id, organization_unit_id'],
+        'delivery_items' => ['fk_delivery_items_batch_tenant', 'batch_id, organization_id, organization_unit_id', 'id, organization_id, organization_unit_id'],
+        'purchase_return_items' => ['fk_purchase_return_items_batch_tenant', 'batch_id, organization_id, organization_unit_id', 'id, organization_id, organization_unit_id'],
+        'sales_return_items' => ['fk_sales_return_items_batch_tenant', 'batch_id, organization_id, organization_unit_id', 'id, organization_id, organization_unit_id'],
     ];
 
     public function up(): void
@@ -59,7 +59,7 @@ final class GeneralizeInventoryLedger extends Migration
         ");
 
         // Normalize the old 0 sentinel before enabling nullable composite FKs.
-        foreach (self::BATCH_FOREIGN_KEYS as $table => $foreignKey) {
+        foreach (self::BATCH_FOREIGN_KEYS as $table => [$foreignKey]) {
             if (!$apps->tableExists($table) || !$apps->fieldExists('batch_id', $table)) {
                 continue;
             }
@@ -111,7 +111,7 @@ final class GeneralizeInventoryLedger extends Migration
             }
         }
 
-        foreach (self::BATCH_FOREIGN_KEYS as $table => $foreignKey) {
+        foreach (self::BATCH_FOREIGN_KEYS as $table => [$foreignKey, $columns, $references]) {
             if ($table === 'inventory_balances' || !$apps->tableExists($table)) {
                 continue;
             }
