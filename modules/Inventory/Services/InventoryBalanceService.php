@@ -289,7 +289,7 @@ final class InventoryBalanceService
         }
     }
 
-    private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, int $batchId): void
+    private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, ?int $batchId): void
     {
         if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || ($batchId !== null && $batchId < 0)) {
             throw new InvalidArgumentException('Identitas saldo inventory tidak valid.');
