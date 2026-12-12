@@ -158,7 +158,11 @@ final class InventoryBalanceService
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
-        // 2. Ambil layer yang tersedia
+        // Start the transaction BEFORE SELECT ... FOR UPDATE so the row locks
+        // remain held while layers and the summary balance are updated.
+        $this->db->transStart();
+
+        // 2. Ambil layer yang tersedia di dalam transaksi.
         $layers = $this->db->query(
             "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
              FROM inventory_layers
@@ -174,13 +178,12 @@ final class InventoryBalanceService
         )->getResultArray();
 
         if (empty($layers)) {
+            $this->db->transRollback();
             throw new RuntimeException('Tidak ada lapisan inventory yang tersedia.');
         }
 
         $remainingToConsume = $quantityToConsume;
         $consumedLayers = [];
-
-        $this->db->transStart();
 
         foreach ($layers as $layer) {
             if ($remainingToConsume <= 0.0001) {
