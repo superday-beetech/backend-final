@@ -33,6 +33,7 @@ class InventoryService
     private DatabaseConnect $dbGroup;
     private ?array $tenantContext = null;
     private InventoryBalanceService $inventoryBalances;
+    private InventoryPolicyService $inventoryPolicies;
 
     public function __construct()
     {
@@ -48,6 +49,7 @@ class InventoryService
         $this->stockOpnameModel = new StockOpnameModel();
         $this->stockOpnameItemModel = new StockOpnameItemModel();
         $this->inventoryBalances = new InventoryBalanceService($this->db);
+        $this->inventoryPolicies = new InventoryPolicyService($this->db);
     }
 
     /**
@@ -1800,6 +1802,12 @@ class InventoryService
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
 
+                $productId = (int) $item['product_id'];
+                $policy = $this->inventoryPolicies->resolve(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $productId
+                );
                 $batchRows = $batchBreakdown[$itemId] ?? [];
 
                 if (!is_array($batchRows) || empty($batchRows)) {
@@ -1843,7 +1851,73 @@ class InventoryService
                     6
                 );
 
-                $allocatedQuantity = 0.0;
+                
+                // Policy-driven receipt behavior: non-stock products do not create
+                // inventory ledger rows; untracked products use the neutral batch key 0.
+                if (!$policy['stock_managed']) {
+                    if (!empty($batchRows)) {
+                        throw new RuntimeException("Produk non-persediaan tidak boleh menerima rincian batch pada receipt item {$itemId}.");
+                    }
+                    continue;
+                }
+
+                if ($policy['tracking_method'] === 'none') {
+                    if (!empty($batchRows)) {
+                        throw new RuntimeException("Produk tanpa tracking tidak boleh menerima rincian lot pada receipt item {$itemId}.");
+                    }
+
+                    $quantityBase = round($receivedQuantity * $conversionFactor, 3);
+                    if ($quantityBase <= 0) {
+                        throw new RuntimeException("Jumlah penerimaan receipt item {$itemId} tidak valid.");
+                    }
+
+                    $movementId = $this->stockMovementModel->insert([
+                        'product_id' => $productId,
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'location_id' => $locationId,
+                        'batch_id' => 0,
+                        'movement_date' => $receipt['received_date'],
+                        'movement_type' => 'in',
+                        'reference_type' => 'goods_receipt',
+                        'reference_id' => $receiptId,
+                        'quantity_in' => $quantityBase,
+                        'quantity_out' => 0,
+                        'unit_cost' => $baseUnitCost,
+                        'notes' => 'Goods Receipt ' . $receipt['receipt_number'],
+                        'created_by' => $userId,
+                        'created_at' => date('Y-m-d H:i:s'),
+                    ]);
+
+                    if (!$movementId) {
+                        throw new RuntimeException('Gagal mencatat stock movement untuk produk tanpa tracking.');
+                    }
+
+                    $this->inventoryBalances->syncBatchBalance(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        $productId,
+                        0,
+                        $quantityBase,
+                        $baseUnitCost
+                    );
+
+                    continue;
+                }
+
+                if ($policy['tracking_method'] === 'serial') {
+                    throw new RuntimeException('Tracking serial belum dapat diposting karena modul serial ledger belum tersedia.');
+                }
+
+                if ($policy['requires_expiry']) {
+                    foreach ($batchRows as $batchRow) {
+                        if (!is_array($batchRow) || empty($batchRow['expired_at'])) {
+                            throw new RuntimeException("Tanggal kedaluwarsa wajib diisi untuk receipt item {$itemId}.");
+                        }
+                    }
+                }
+$allocatedQuantity = 0.0;
 
                 foreach ($batchRows as $batch) {
                     if (!is_array($batch)) {
