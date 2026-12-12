@@ -142,7 +142,7 @@ class InventoryService
                 COALESCE(pis.stock_managed, 1) AS stock_managed,
                 COALESCE(SUM(
                     CASE
-                        WHEN ib.batch_id = 0
+                        WHEN ib.batch_id IS NULL
                           OR (pb.status = 'available'
                               AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
                         THEN ib.quantity_available
@@ -827,7 +827,7 @@ class InventoryService
                         ->where('organization_unit_id', $tenant['organization_unit_id'])
                         ->where('location_id', $fromId)
                         ->where('product_id', $productId)
-                        ->where('batch_id', 0)
+                        ->where('batch_id', null)
                         ->get()->getRowArray();
                     $unitCost = (float) ($balance['unit_cost'] ?? 0);
                 } elseif ($policy['tracking_method'] === 'lot') {
@@ -973,14 +973,14 @@ class InventoryService
                        AND organization_unit_id = ?
                        AND location_id = ?
                        AND product_id = ?
-                       AND batch_id = ?
+                       AND batch_id <=> ?
                      FOR UPDATE',
                     [
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $fromId,
                         $productId,
-                        $batchId,
+                        $batchId > 0 ? $batchId : null,
                     ]
                 )->getRowArray();
 
@@ -1263,7 +1263,7 @@ class InventoryService
                 $items[] = [
                     'stock_opname_id'    => (int) $opnameId,
                     'product_id'         => (int) $batch['product_id'],
-                    'batch_id'           => (int) $batch['batch_id'],
+                    'batch_id'           => $batch['batch_id'] !== null ? (int) $batch['batch_id'] : null,
                     'system_quantity'    => round(
                         (float) $batch['quantity_remaining'],
                         3
@@ -1593,14 +1593,14 @@ class InventoryService
                        AND organization_unit_id = ?
                        AND location_id = ?
                        AND product_id = ?
-                       AND batch_id = ?
+                       AND batch_id <=> ?
                      FOR UPDATE',
                     [
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $locationId,
                         (int) $item['product_id'],
-                        $batchId,
+                        $batchId > 0 ? $batchId : null,
                     ]
                 )->getRowArray();
 
@@ -2439,7 +2439,7 @@ $allocatedQuantity = 0.0;
                     $tenant['organization_unit_id'],
                     (int) ($locationId ?? 0)
                 ))
-                ->where('batch_id', 0)
+                ->where('batch_id', null)
                 ->where('quantity_available >', 0)
                 ->get()
                 ->getRowArray();
