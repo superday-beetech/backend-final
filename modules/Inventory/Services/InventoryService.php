@@ -133,7 +133,7 @@ class InventoryService
                 p.name AS product_name,
                 COALESCE(SUM(
                     CASE
-                        WHEN ib.batch_id = 0
+                        WHEN ib.batch_id IS NULL
                           OR (pb.status = 'available'
                               AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
                         THEN ib.quantity_available
@@ -142,7 +142,7 @@ class InventoryService
                 ), 0) AS available_stock,
                 COALESCE(SUM(
                     CASE
-                        WHEN ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
+                        WHEN ib.batch_id IS NOT NULL AND ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
                         THEN ib.quantity_on_hand
                         ELSE 0
                     END
