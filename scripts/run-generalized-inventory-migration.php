@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Run the generic inventory ledger migration against the configured
+ * cakra (core) and cakra_apps (business) databases.
+ *
+ * Back up both databases before running this script.
+ */
+
+define('FCPATH', dirname(__DIR__) . DIRECTORY_SEPARATOR);
+chdir(FCPATH);
+
+require FCPATH . 'app/Config/Paths.php';
+
+$pathsConfig = new Config\Paths();
+require $pathsConfig->systemDirectory . '/Boot.php';
+
+if (!defined('ENVIRONMENT')) {
+    define('ENVIRONMENT', 'development');
+}
+
+CodeIgniter\Boot::bootConsole($pathsConfig);
+
+$core = Config\Database::connect();
+$apps = Config\Database::connect('apps');
+
+$coreDatabase = $core->getDatabase();
+$appsDatabase = $apps->getDatabase();
+
+if ($coreDatabase !== 'cakra' || $appsDatabase !== 'cakra_apps') {
+    throw new RuntimeException(
+        'Database target mismatch. Expected cakra and cakra_apps; got '
+        . $coreDatabase . ' and ' . $appsDatabase . '.'
+    );
+}
+
+if (!$core->tableExists('tbl_settings')) {
+    throw new RuntimeException('Core database cakra.tbl_settings was not found.');
+}
+
+foreach (['products', 'product_batches', 'inventory_balances', 'inventory_locations'] as $table) {
+    if (!$apps->tableExists($table)) {
+        throw new RuntimeException('Business database cakra_apps.' . $table . ' was not found.');
+    }
+}
+
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-12-000007_GeneralizeInventoryLedger.php';
+
+echo "Target databases: cakra + cakra_apps\n";
+echo "Applying generic inventory ledger migration...\n";
+
+$migration = new Modules\Core\Database\Migrations\GeneralizeInventoryLedger();
+$migration->up();
+
+if (!$apps->tableExists('inventory_layers')) {
+    throw new RuntimeException('Migration did not create inventory_layers.');
+}
+
+if (!$apps->fieldExists('batch_key', 'inventory_balances')) {
+    throw new RuntimeException('Migration did not create inventory_balances.batch_key.');
+}
+
+echo "Generic inventory ledger migration completed successfully.\n";
