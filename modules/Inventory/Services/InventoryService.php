@@ -2118,9 +2118,9 @@ class InventoryService
             $allocated = min($available, $remaining);
 
             $allocation[] = [
-                'batch_id'     => (int) $batch['id'],
+                'batch_id'     => $batch['id'] !== null ? (int) $batch['id'] : null,
                 'location_id'  => (int) $batch['location_id'],
-                'lot_id'       => (int) $batch['id'],
+                'lot_id'       => $batch['id'] !== null ? (int) $batch['id'] : null,
                 'lot_code'     => $batch['lot_code'],
                 'batch_number' => $batch['batch_number'],
                 'expired_at'   => $batch['expired_at'],
