@@ -1436,7 +1436,7 @@ class InventoryService
                        AND organization_unit_id = ?
                        AND location_id = ?
                        AND product_id = ?
-                       AND batch_id = ?
+                       AND batch_id <=> ?
                      FOR UPDATE',
                     [
                         $tenant['organization_id'],
