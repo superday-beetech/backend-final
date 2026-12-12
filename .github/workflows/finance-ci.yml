@@ -59,7 +59,10 @@ jobs:
           mysql --host=127.0.0.1 --user=root --password=root cakra -e "CREATE TABLE tbl_settings (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, organization_id BIGINT UNSIGNED NULL, unit_id BIGINT UNSIGNED NULL, input_type VARCHAR(30) NOT NULL, options TEXT NULL, show_editor VARCHAR(10) NULL, label VARCHAR(191) NULL, value TEXT NULL, class VARCHAR(191) NULL, validation TEXT NULL, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME NULL, type VARCHAR(50) NULL, deleted TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;"
           sed -i "s/'hostname'     => 'localhost'/'hostname'     => '127.0.0.1'/g; s/'password'     => ''/'password'     => 'root'/g" app/Config/Database.php
 
-      - name: Run generic inventory migration against MySQL 8.4 dump
+      - name: Run local migration runner against MySQL 8.4 dump
+        run: php scripts/run-generalized-inventory-migration.php
+
+      - name: Verify migration and non-lot FIFO/layer reconciliation
         run: php scripts/ci/verify-inventory-migration.php
 
       - name: PHP syntax check
