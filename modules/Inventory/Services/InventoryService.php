@@ -872,19 +872,23 @@ class InventoryService
             }
 
             foreach ($items as $item) {
-                $batchId = (int) $item['batch_id'];
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 $productId = (int) $item['product_id'];
                 $quantity = round((float) $item['quantity'], 3);
-                $batch = $this->db->query(
-                    'SELECT id FROM product_batches
-                     WHERE id = ? AND product_id = ?
-                       AND organization_id = ? AND organization_unit_id = ?
-                     FOR UPDATE',
-                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+
+                if ($batchId !== null) {
+                    $batch = $this->db->query(
+                        'SELECT id FROM product_batches
+                         WHERE id = ? AND product_id = ?
+                           AND organization_id = ? AND organization_unit_id = ?
+                         FOR UPDATE',
+                        [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                    )->getRowArray();
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                    }
                 }
+
                 $source = $this->db->table('inventory_balances')
                     ->where('organization_id', $tenant['organization_id'])
                     ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -894,63 +898,46 @@ class InventoryService
                     ->get()->getRowArray();
 
                 if ($source === null || (float) $source['quantity_available'] + 0.000001 < $quantity) {
-                    throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk transfer batch ' . $batchId . '.');
+                    throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk produk ' . $productId . '.');
                 }
 
-                /*  $this->inventoryBalances->decreaseBatchBalance(
-                     $tenant['organization_id'],
-                     $tenant['organization_unit_id'],
-                     $fromId,
-                     $productId,
-                     $batchId,
-                     $quantity
-                 );
-                 $this->inventoryBalances->increaseBatchBalance(
-                     $tenant['organization_id'],
-                     $tenant['organization_unit_id'],
-                     $toId,
-                     $productId,
-                     $batchId,
-                     $quantity,
-                     (float) $item['unit_cost']
-                 ); */
-
-                // 1. Ambil tanggal asli dari layer sumber agar riwayat FEFO/FIFO tidak hilang di lokasi tujuan
                 $sourceLayer = $this->db->query(
                     'SELECT received_at, expired_at FROM inventory_layers
                      WHERE organization_id = ? AND organization_unit_id = ?
                        AND location_id = ? AND product_id = ? AND batch_id <=> ?
                        AND quantity_on_hand > 0
-                     ORDER BY received_at ASC LIMIT 1',
+                     ORDER BY received_at ASC, id ASC LIMIT 1 FOR UPDATE',
                     [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
                 )->getRowArray();
 
-                $originalReceivedAt = $sourceLayer['received_at'] ?? date('Y-m-d H:i:s');
-                $originalExpiredAt = $sourceLayer['expired_at'] ?? null;
+                if ($sourceLayer === null) {
+                    throw new RuntimeException('Layer sumber tidak ditemukan untuk transfer inventory.');
+                }
 
-                // 2. Kurangi stok dari lokasi asal (mengelola layer secara otomatis)
-                $this->inventoryBalances->consumeInventory(
+                $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
                     $fromId,
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FEFO
+                    InventoryBalanceService::METHOD_FIFO
                 );
 
-                // 3. Tambah stok ke lokasi tujuan sebagai layer baru dengan riwayat tanggal yang sama persis
-                $this->inventoryBalances->receiveInventory(
-                    $tenant['organization_id'],
-                    $tenant['organization_unit_id'],
-                    $toId,
-                    $productId,
-                    $batchId,
-                    $quantity,
-                    (float) $item['unit_cost'],
-                    $originalReceivedAt,
-                    $originalExpiredAt
-                );
+                // Preserve the source receipt dates/cost layers at the destination.
+                foreach ($consumedLayers as $layer) {
+                    $this->inventoryBalances->receiveInventory(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $toId,
+                        $productId,
+                        $batchId,
+                        (float) $layer['quantity'],
+                        (float) $layer['unit_cost'],
+                        (string) $sourceLayer['received_at'],
+                        $sourceLayer['expired_at'] !== null ? (string) $sourceLayer['expired_at'] : null
+                    );
+                }
 
                 foreach ([
                     ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
