@@ -174,7 +174,7 @@ final class InventoryBalanceService
                 'SELECT id, quantity_available
                  FROM inventory_balances
                  WHERE organization_id = ? AND organization_unit_id = ?
-                   AND location_id = ? AND product_id = ? AND batch_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
                  FOR UPDATE',
                 [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
             )->getRowArray();
@@ -187,7 +187,7 @@ final class InventoryBalanceService
                 "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
                  FROM inventory_layers
                  WHERE organization_id = ? AND organization_unit_id = ?
-                   AND location_id = ? AND product_id = ? AND batch_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
                    AND quantity_on_hand > 0
                  ORDER BY {$orderBy}
                  FOR UPDATE",
@@ -290,7 +290,7 @@ final class InventoryBalanceService
                 'SELECT id, quantity_reserved
                  FROM inventory_balances
                  WHERE organization_id = ? AND organization_unit_id = ?
-                   AND location_id = ? AND product_id = ? AND batch_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
                  FOR UPDATE',
                 [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
             )->getRowArray();
@@ -303,7 +303,7 @@ final class InventoryBalanceService
                 'SELECT id, quantity_on_hand
                  FROM inventory_layers
                  WHERE organization_id = ? AND organization_unit_id = ?
-                   AND location_id = ? AND product_id = ? AND batch_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
                    AND quantity_on_hand > 0
                  ORDER BY received_at DESC, id DESC
                  FOR UPDATE',
