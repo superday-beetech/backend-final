@@ -712,11 +712,26 @@ class InventoryService
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
 
-            $productId = $this->positiveInteger($item['product_id'] ?? null, 'Produk');
             $rawBatchId = $item['batch_id'] ?? null;
             $batchId = $rawBatchId === null || $rawBatchId === ''
                 ? null
                 : $this->positiveInteger($rawBatchId, 'Batch');
+            if (isset($item['product_id'])) {
+                $productId = $this->positiveInteger($item['product_id'], 'Produk');
+            } elseif ($batchId !== null) {
+                // Backward compatibility for the existing batch-only UI payload.
+                $batchIdentity = $this->db->query(
+                    'SELECT product_id FROM product_batches
+                     WHERE id = ? AND organization_id = ? AND organization_unit_id = ?',
+                    [$batchId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batchIdentity === null) {
+                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                }
+                $productId = (int) $batchIdentity['product_id'];
+            } else {
+                throw new InvalidArgumentException('Produk wajib dipilih untuk transfer tanpa lot.');
+            }
             $quantity = $item['quantity'] ?? null;
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
