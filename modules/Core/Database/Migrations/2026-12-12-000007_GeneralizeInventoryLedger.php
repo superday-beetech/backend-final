@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\BaseConnection;
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 use RuntimeException;
 
 /**
@@ -116,12 +116,12 @@ final class GeneralizeInventoryLedger extends Migration
                 continue;
             }
 
-            if ($this->foreignKeyExists($apps, $table, $foreignKey)) {
+            if (!$this->foreignKeyExists($apps, $table, $foreignKey)) {
                 $apps->query("
                     ALTER TABLE `{$table}`
                     ADD CONSTRAINT `{$foreignKey}`
-                    FOREIGN KEY (batch_id, product_id, organization_id, organization_unit_id)
-                    REFERENCES product_batches (id, product_id, organization_id, organization_unit_id)
+                    FOREIGN KEY ({$columns})
+                    REFERENCES product_batches ({$references})
                     ON UPDATE RESTRICT ON DELETE RESTRICT
                 ");
             }
