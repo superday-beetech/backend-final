@@ -1455,7 +1455,7 @@ class InventoryService
                     );
                 }
 
-                $batchId = (int) ($item['batch_id'] ?? 0);
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 // 0 adalah identitas saldo produk yang tidak memakai lot.
                 if ($batchId > 0) {
                     $batchIds[] = $batchId;
@@ -1493,10 +1493,10 @@ class InventoryService
 
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
-                $batchId = (int) ($item['batch_id'] ?? 0);
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 $batch = $batchId > 0 ? ($batchMap[$batchId] ?? null) : null;
 
-                if ($batchId > 0 && $batch === null) {
+                if ($batchId !== null && $batch === null) {
                     throw new RuntimeException("Batch ID {$batchId} tidak ditemukan.");
                 }
 
