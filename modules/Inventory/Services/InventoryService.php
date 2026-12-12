@@ -823,7 +823,8 @@ class InventoryService
 
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
-                    p'batch_id' => $batchId > 0 ? $batchId : null,
+                    'product_id' => $productId,
+                    'batch_id' => $batchId > 0 ? $batchId : null,
                     'quantity' => $line['quantity'],
                     'unit_cost' => $unitCost,
                     'notes' => $line['notes'],
@@ -987,7 +988,8 @@ class InventoryService
                         'product_id' => $productId,
                         'organization_id' => $tenant['organization_id'],
                         'organization_unit_id' => $tenant['organization_unit_id'],
-                        l'batch_id' => $batchId > 0 ? $batchId : null,
+                        'location_id' => $movement['location_id'],
+                        'batch_id' => $batchId > 0 ? $batchId : null,
                         'movement_date' => date('Y-m-d H:i:s'),
                         'movement_type' => $movement['movement_type'],
                         'reference_type' => 'inventory_transfer',
