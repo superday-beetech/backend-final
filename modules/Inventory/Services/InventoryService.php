@@ -2068,30 +2068,40 @@ class InventoryService
 
         $batches = $this->db->query(
             "SELECT
-                pb.id,
+                ib.batch_id AS id,
                 pb.lot_code,
                 pb.batch_number,
                 pb.expired_at,
                 ib.quantity_available AS quantity_remaining,
-                pb.unit_cost,
-                ib.location_id
+                COALESCE(pb.unit_cost, ib.unit_cost) AS unit_cost,
+                ib.location_id,
+                COALESCE(pis.tracking_method, 'lot') AS tracking_method
              FROM inventory_balances ib
-             INNER JOIN product_batches pb
+             LEFT JOIN product_batches pb
                 ON pb.id = ib.batch_id
                AND pb.organization_id = ib.organization_id
                AND pb.organization_unit_id = ib.organization_unit_id
                AND pb.product_id = ib.product_id
+             LEFT JOIN product_inventory_settings pis
+                ON pis.product_id = ib.product_id
              WHERE ib.product_id = ?
                AND ib.organization_id = ?
                AND ib.organization_unit_id = ?
                AND ib.location_id = ?
                AND ib.quantity_available > 0
-               AND pb.status = 'available'
-               AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+               AND (
+                    (COALESCE(pis.tracking_method, 'lot') = 'none' AND ib.batch_id IS NULL)
+                    OR (
+                        COALESCE(pis.tracking_method, 'lot') IN ('lot', 'serial')
+                        AND pb.id IS NOT NULL
+                        AND pb.status = 'available'
+                        AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+                    )
+               )
              ORDER BY
                 pb.expired_at IS NULL ASC,
                 pb.expired_at ASC,
-                pb.id ASC",
+                ib.batch_id ASC",
             [$productId, $tenant['organization_id'], $tenant['organization_unit_id'], $resolvedLocationId]
         )->getResultArray();
 
