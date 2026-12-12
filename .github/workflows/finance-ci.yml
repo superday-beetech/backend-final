@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/finance-report-exports
+      - fix/generic-inventory-contract-dec-2026
   pull_request:
     branches:
       - feat/sales-report-exports-clean
+      - main
 
 permissions:
   contents: read
