@@ -157,6 +157,9 @@ final class InventoryBalanceService
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
+        // Lock layer rows before calculating consumption to avoid concurrent double issue.
+        $this->db->transStart();
+
         // 2. Ambil layer yang tersedia
         $layers = $this->db->query(
             "SELECT id, quantity_on_hand, unit_cost
@@ -167,18 +170,18 @@ final class InventoryBalanceService
                AND product_id = ?
                AND batch_id <=> ?
                AND quantity_on_hand > 0
-             ORDER BY {$orderBy}",
+             ORDER BY {$orderBy}
+             FOR UPDATE",
             [$organizationId, $unitId, $locationId, $productId, $batchId]
         )->getResultArray();
 
         if (empty($layers)) {
+            $this->db->transRollback();
             throw new RuntimeException('Tidak ada lapisan inventory yang tersedia.');
         }
 
         $remainingToConsume = $quantityToConsume;
         $consumedLayers = [];
-
-        $this->db->transStart();
 
         foreach ($layers as $layer) {
             if ($remainingToConsume <= 0.0001) {
