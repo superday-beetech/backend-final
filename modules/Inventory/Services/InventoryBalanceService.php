@@ -400,7 +400,7 @@ final class InventoryBalanceService
             if ($result === false || $this->db->transStatus() === false || !$this->db->transCommit()) {
                 throw new RuntimeException('Gagal menyelaraskan saldo dan layer inventory setelah stock opname.');
             }
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
         }
