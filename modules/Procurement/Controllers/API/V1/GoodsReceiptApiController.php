@@ -149,6 +149,20 @@ class GoodsReceiptApiController extends ApiController
             return $receipt;
         }
 
+        // Expose the resolved generic inventory policy to the receipt UI.
+        $inventoryPolicies = new \\Modules\\Inventory\\Services\\InventoryPolicyService($this->db);
+        foreach ($items as &$item) {
+            $policy = $inventoryPolicies->resolve(
+                (int) $tenant['organization_id'],
+                (int) $tenant['organization_unit_id'],
+                (int) $item['product_id']
+            );
+            $item['tracking_method'] = $policy['tracking_method'];
+            $item['requires_expiry'] = $policy['requires_expiry'];
+            $item['stock_managed'] = $policy['stock_managed'];
+        }
+        unset($item);
+
         /*
          * Ambil progres seluruh GR untuk PO yang sama.
          * GR posted = penerimaan aktual.
