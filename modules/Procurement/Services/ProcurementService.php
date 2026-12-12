@@ -140,10 +140,15 @@ class ProcurementService
 
     public function createPurchaseOrder(array $data, int $userId): int
     {
-        $data = $this->validatePurchaseOrder($data);
+        $data = $this->validatePurchaseOrder($data, true);
         $tenant = $this->currentTenant();
 
         return $this->transactional(function () use ($data, $tenant, $userId): int {
+            // Nomor otomatis dialokasikan server-side di dalam transaksi.
+            if ($data['number_mode'] === 'auto') {
+                $data['order_number'] = $this->allocatePurchaseOrderNumber($tenant);
+            }
+
             $this->assertOrderNumberAvailable($data['order_number'], $tenant);
             $this->assertSupplierExists($data['supplier_id'], $tenant);
             $calc = $this->buildLines($data, $tenant);
@@ -1218,6 +1223,95 @@ class ProcurementService
      * di-soft-delete tidak boleh dipakai ulang. Penjaga sebenarnya adalah
      * UNIQUE INDEX (organization_id, order_number) di database.
      */
+    /**
+     * Allocate the next PO number atomically and synchronize against historical PO numbers.
+     */
+    private function allocatePurchaseOrderNumber(array $tenant): string
+    {
+        $context = (new OrganizationContextService())
+            ->getCurrentContext($this->currentUserId());
+
+        $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+        $locationCode = preg_replace('/[^A-Z0-9]/', '', $locationCode) ?? '';
+
+        if ($locationCode === '') {
+            throw DomainException::forbidden('Kode unit aktif belum tersedia untuk nomor Purchase Order.');
+        }
+
+        $now = new DateTimeImmutable('now');
+        $dateKey = $now->format('Ymd');
+        $timestamp = $now->format('Y-m-d H:i:s');
+
+        $typeRow = $this->db->table('document_number_types')
+            ->select('prefix')
+            ->where('document_type', 'purchase_order')
+            ->where('is_active', 1)
+            ->get()
+            ->getRowArray();
+
+        if (!$typeRow || trim((string) ($typeRow['prefix'] ?? '')) === '') {
+            throw new RuntimeException('Jenis nomor dokumen Purchase Order belum dikonfigurasi.');
+        }
+
+        $prefix = strtoupper(trim((string) $typeRow['prefix']));
+        $pattern = $prefix . '-' . $locationCode . '-' . $dateKey . '-%';
+
+        // Sertakan PO soft-deleted agar nomor yang pernah dipakai tidak dipakai ulang.
+        $maxRow = $this->db->query(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(order_number, '-', -1) AS UNSIGNED)), 0) AS last_number
+             FROM purchase_orders
+             WHERE organization_id = ?
+               AND organization_unit_id = ?
+               AND order_number LIKE ?",
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $pattern]
+        )->getRowArray();
+
+        $minimumNext = max(1, (int) ($maxRow['last_number'] ?? 0) + 1);
+
+        $result = $this->db->query(
+            'INSERT INTO document_number_counters
+                (document_type, date_key, organization_id, organization_unit_id, location_code, next_number, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                next_number = GREATEST(next_number, VALUES(next_number)),
+                updated_at = VALUES(updated_at)',
+            [
+                'purchase_order', $dateKey, $tenant['organization_id'],
+                $tenant['organization_unit_id'], '', $minimumNext, $timestamp, $timestamp,
+            ]
+        );
+
+        if ($result === false) {
+            throw new RuntimeException('Gagal menyiapkan counter nomor Purchase Order.');
+        }
+
+        /** @var \\Modules\\Core\\Services\\DocumentNumberService $numberService */
+        $numberService = service('DocumentNumberService');
+
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            $number = $numberService->next(
+                'purchase_order',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
+
+            $exists = $this->db->table('purchase_orders')
+                ->select('id')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('order_number', $number)
+                ->limit(1)
+                ->get()
+                ->getRowArray();
+
+            if (!$exists) {
+                return $number;
+            }
+        }
+
+        throw new RuntimeException('Tidak berhasil memperoleh nomor Purchase Order yang unik.');
+    }
+
     private function assertOrderNumberAvailable(string $number, array $tenant, ?int $exceptId = null): void
     {
         $sql = 'SELECT id FROM purchase_orders WHERE organization_id = ? AND order_number = ?';
@@ -1346,9 +1440,19 @@ class ProcurementService
      * Memvalidasi sekaligus menormalkan payload.
      * Angka dikembalikan sebagai string desimal (aman untuk bcmath).
      */
-    private function validatePurchaseOrder(array $data): array
+    private function validatePurchaseOrder(array $data, bool $forCreate = false): array
     {
-        $orderNumber = $this->requiredString($data, 'order_number', 50); // sesuaikan panjang kolom
+        $numberMode = $forCreate
+            ? strtolower(trim((string) ($data['number_mode'] ?? 'auto')))
+            : 'manual';
+
+        if (!in_array($numberMode, ['auto', 'manual'], true)) {
+            throw DomainException::validation('Mode nomor Purchase Order tidak valid.');
+        }
+
+        $orderNumber = $forCreate && $numberMode === 'auto'
+            ? ''
+            : $this->requiredString($data, 'order_number', 50);
         $orderDate = $this->requiredString($data, 'order_date', 10);
 
         if (!$this->isValidDate($orderDate)) {
@@ -1429,6 +1533,7 @@ class ProcurementService
 
         return [
             'order_number'    => $orderNumber,
+            'number_mode'     => $numberMode,
             'order_date'      => $orderDate,
             'expected_date'   => $expectedDate,
             'supplier_id'     => $supplierId,
