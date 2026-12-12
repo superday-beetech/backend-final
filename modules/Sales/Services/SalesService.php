@@ -2402,7 +2402,7 @@ class SalesService
 
         if ($trackingMethod === 'none') {
             $balance = $this->db->query(
-                'SELECT quantity_reserved
+                'SELECT quantity_reserved, unit_cost
                  FROM inventory_balances
                  WHERE organization_id = ? AND organization_unit_id = ?
                    AND location_id = ? AND product_id = ? AND batch_id IS NULL
@@ -2463,7 +2463,9 @@ class SalesService
             foreach ($consumedLayers as $layer) {
                 $totalCost += (float) $layer['total_cost'];
             }
-            $unitCost = round($totalCost / $originalQuantityBase, 6);
+            $unitCost = (string) $inventoryPolicy['costing_method'] === 'weighted_average'
+                ? (float) $balance['unit_cost']
+                : round($totalCost / $originalQuantityBase, 6);
 
             $updated = $this->db->table('sale_items')
                 ->where('id', (int) $item['id'])
@@ -2816,7 +2818,8 @@ class SalesService
                     COALESCE(pis.tracking_method, 'lot') AS tracking_method,
                     COALESCE(pis.stock_managed, 1) AS stock_managed,
                     COALESCE(pis.requires_expiry, 0) AS requires_expiry,
-                    COALESCE(pis.issue_strategy, 'fefo') AS issue_strategy
+                    COALESCE(pis.issue_strategy, 'fefo') AS issue_strategy,
+                    COALESCE(pis.costing_method, 'fifo') AS costing_method
              FROM products p
              LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
              WHERE p.id = ?
