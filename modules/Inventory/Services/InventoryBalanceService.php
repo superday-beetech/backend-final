@@ -239,6 +239,14 @@ final class InventoryBalanceService
             $weightedAverageCost = null;
 
             if (($costing['costing_method'] ?? 'fifo') === 'weighted_average') {
+                $this->db->query(
+                    'SELECT id FROM inventory_balances
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ?
+                     ORDER BY batch_id ASC FOR UPDATE',
+                    [$organizationId, $unitId, $locationId, $productId]
+                )->getResultArray();
+
                 $average = $this->db->query(
                     'SELECT
                         CASE WHEN SUM(quantity_on_hand) > 0
@@ -333,6 +341,7 @@ final class InventoryBalanceService
                     'batch_id' => $layerBatchId,
                     'quantity' => $take,
                     'unit_cost' => $unitCost,
+                    'layer_unit_cost' => (float) $layer['unit_cost'],
                     'total_cost' => round($take * $unitCost, 6),
                     'received_at' => (string) $layer['received_at'],
                     'expired_at' => $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null,
