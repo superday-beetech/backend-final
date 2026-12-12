@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 07:05 PM
+-- Generation Time: Dec 12, 2026 at 07:32 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -40,6 +40,21 @@ CREATE TABLE `active_ingredients` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `active_ingredients`
+--
+
+TRUNCATE TABLE `active_ingredients`;
+--
+-- Dumping data for table `active_ingredients`
+--
+
+INSERT DELAYED IGNORE INTO `active_ingredients` (`id`, `name`, `inn_name`, `cas_number`, `description`, `created_at`, `updated_at`) VALUES
+(1, 'Paracetamol', 'Acetaminophen', '103-90-2', 'Analgesik dan antipiretik', '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(2, 'Amoxicillin', 'Amoxicillin', '26787-78-0', 'Antibiotik golongan penisilin', '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(3, 'Warfarin', 'Warfarin', '81-81-2', 'Antikoagulan', '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(4, 'Ibuprofen', 'Ibuprofen', '15687-27-1', 'NSAID, analgesik dan antiinflamasi', '2026-11-20 10:00:00', '2026-11-20 10:00:00');
+
 -- --------------------------------------------------------
 
 --
@@ -63,6 +78,11 @@ CREATE TABLE `cash_transactions` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ;
 
+--
+-- Truncate table before insert `cash_transactions`
+--
+
+TRUNCATE TABLE `cash_transactions`;
 -- --------------------------------------------------------
 
 --
@@ -81,6 +101,22 @@ CREATE TABLE `categories` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `categories`
+--
+
+TRUNCATE TABLE `categories`;
+--
+-- Dumping data for table `categories`
+--
+
+INSERT DELAYED IGNORE INTO `categories` (`id`, `module`, `type`, `name`, `description`, `is_active`, `created_at`, `updated_at`) VALUES
+(1, 'pharmacy', 'obat', 'Analgesik', NULL, 1, '2026-11-06 02:26:11', '2026-11-14 23:55:32'),
+(2, 'pharmacy', 'obat', 'Antibiotik', NULL, 1, '2026-11-06 17:27:48', '2026-11-14 20:09:28'),
+(4, 'pharmacy', 'obat', 'Vitamin', NULL, 1, '2026-11-14 20:09:39', '2026-11-14 20:09:39'),
+(5, 'pharmacy', 'obat', 'Antihistamin', NULL, 1, '2026-11-14 23:39:15', '2026-11-14 23:39:15'),
+(6, 'pharmacy', 'obat', 'Antihistaminaas', NULL, 1, '2026-11-14 23:39:15', '2026-11-22 21:41:13');
+
 -- --------------------------------------------------------
 
 --
@@ -96,6 +132,30 @@ CREATE TABLE `category_types` (
   `sort_order` smallint UNSIGNED DEFAULT '0',
   `is_active` tinyint(1) DEFAULT '1'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `category_types`
+--
+
+TRUNCATE TABLE `category_types`;
+--
+-- Dumping data for table `category_types`
+--
+
+INSERT DELAYED IGNORE INTO `category_types` (`id`, `module`, `code`, `label`, `sort_order`, `is_active`) VALUES
+(1, 'pharmacy', 'obat', 'Obat', 1, 1),
+(2, 'pharmacy', 'alkes', 'Alat Kesehatan', 2, 1),
+(3, 'pharmacy', 'herbal', 'Herbal', 3, 1),
+(4, 'pharmacy', 'vitamin', 'Vitamin & Suplemen', 4, 1),
+(5, 'pharmacy', 'kosmetik', 'Kosmetik', 5, 1),
+(6, 'pharmacy', 'umum', 'Umum', 6, 1),
+(7, 'minimarket', 'makanan', 'Makanan', 1, 1),
+(8, 'minimarket', 'minuman', 'Minuman', 2, 1),
+(9, 'minimarket', 'sembako', 'Sembako', 3, 1),
+(10, 'minimarket', 'kebersihan', 'Kebersihan', 4, 1),
+(11, 'minimarket', 'rumah_tangga', 'Rumah Tangga', 5, 1),
+(12, 'minimarket', 'rokok', 'Rokok', 6, 1),
+(13, 'minimarket', 'umum', 'Umum', 7, 1);
 
 -- --------------------------------------------------------
 
@@ -123,6 +183,20 @@ CREATE TABLE `customers` (
   `organization_id` bigint UNSIGNED DEFAULT NULL COMMENT 'NULL = dipakai bersama semua organisasi'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `customers`
+--
+
+TRUNCATE TABLE `customers`;
+--
+-- Dumping data for table `customers`
+--
+
+INSERT DELAYED IGNORE INTO `customers` (`id`, `code`, `member_number`, `barcode`, `name`, `customer_type`, `customer_type_id`, `phone`, `email`, `address`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`) VALUES
+(1, 'CUS-00001', NULL, '8889978657667', 'abce', 'grosir', 2, '082214', 'abc@gmail.com', 'ksasa', 1, 1, 1, '2026-11-06 18:56:25', '2026-11-06 18:56:33', NULL),
+(2, 'CUS-00002', NULL, NULL, 'Customer 2', 'Retail', 1, '088234221', 'customer@gmail.com', '-', 1, 1, NULL, '2026-11-29 06:34:33', '2026-11-29 06:34:33', NULL),
+(3, 'CUS-CNA-00002', NULL, NULL, 'ADI', 'Individu', 9, '099898', 'adi@gmail.com', 'ajhsjahsjahsas', 1, 1, NULL, '2026-12-10 00:14:56', '2026-12-10 00:14:56', 2);
+
 -- --------------------------------------------------------
 
 --
@@ -148,6 +222,11 @@ CREATE TABLE `customer_payments` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ;
 
+--
+-- Truncate table before insert `customer_payments`
+--
+
+TRUNCATE TABLE `customer_payments`;
 -- --------------------------------------------------------
 
 --
@@ -172,6 +251,11 @@ CREATE TABLE `customer_payment_allocations` (
   `target_id` bigint UNSIGNED GENERATED ALWAYS AS (coalesce(`sale_id`,`distribution_order_id`)) STORED
 ) ;
 
+--
+-- Truncate table before insert `customer_payment_allocations`
+--
+
+TRUNCATE TABLE `customer_payment_allocations`;
 --
 -- Triggers `customer_payment_allocations`
 --
@@ -235,6 +319,26 @@ CREATE TABLE `customer_types` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `customer_types`
+--
+
+TRUNCATE TABLE `customer_types`;
+--
+-- Dumping data for table `customer_types`
+--
+
+INSERT DELAYED IGNORE INTO `customer_types` (`id`, `organization_id`, `code`, `name`, `description`, `is_system`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
+(1, NULL, 'RETAIL', 'Retail', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(2, NULL, 'WHOLESALE', 'Grosir', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(3, NULL, 'RESELLER', 'Reseller', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(4, NULL, 'DISTRIBUTOR', 'Distributor', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(5, NULL, 'UMKM', 'UMKM', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(6, NULL, 'COOPERATIVE', 'Koperasi', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(7, NULL, 'CORPORATE', 'Perusahaan', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(8, NULL, 'GOVERNMENT', 'Instansi', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15'),
+(9, NULL, 'INDIVIDUAL', 'Individu', NULL, 1, 1, NULL, NULL, '2026-12-10 00:13:15', '2026-12-10 00:13:15');
+
 -- --------------------------------------------------------
 
 --
@@ -261,6 +365,11 @@ CREATE TABLE `deliveries` (
   `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `deliveries`
+--
+
+TRUNCATE TABLE `deliveries`;
 -- --------------------------------------------------------
 
 --
@@ -271,6 +380,8 @@ DROP TABLE IF EXISTS `delivery_items`;
 CREATE TABLE `delivery_items` (
   `id` bigint UNSIGNED NOT NULL,
   `delivery_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
   `distribution_item_id` bigint UNSIGNED NOT NULL,
   `batch_id` bigint UNSIGNED NOT NULL,
   `quantity_dispatched` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -279,6 +390,11 @@ CREATE TABLE `delivery_items` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `delivery_items`
+--
+
+TRUNCATE TABLE `delivery_items`;
 -- --------------------------------------------------------
 
 --
@@ -299,6 +415,11 @@ CREATE TABLE `distribution_items` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `distribution_items`
+--
+
+TRUNCATE TABLE `distribution_items`;
 -- --------------------------------------------------------
 
 --
@@ -326,6 +447,11 @@ CREATE TABLE `distribution_orders` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `distribution_orders`
+--
+
+TRUNCATE TABLE `distribution_orders`;
 -- --------------------------------------------------------
 
 --
@@ -346,6 +472,18 @@ CREATE TABLE `doctors` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `doctors`
+--
+
+TRUNCATE TABLE `doctors`;
+--
+-- Dumping data for table `doctors`
+--
+
+INSERT DELAYED IGNORE INTO `doctors` (`id`, `name`, `sip_number`, `specialization`, `phone`, `address`, `is_active`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 'Dr. Sunda', '1234567789', 'Penyakit', '082213212321', 'Jalan TOkoh Negara Desa Damai Sejahtera Kecamtan Linglung', 1, '-', NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -364,6 +502,29 @@ CREATE TABLE `document_number_counters` (
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `document_number_counters`
+--
+
+TRUNCATE TABLE `document_number_counters`;
+--
+-- Dumping data for table `document_number_counters`
+--
+
+INSERT DELAYED IGNORE INTO `document_number_counters` (`document_type`, `date_key`, `organization_id`, `organization_unit_id`, `location_code`, `next_number`, `created_at`, `updated_at`) VALUES
+('good_receipt', '20261207', 2, 3, '', 5, '2026-12-07 12:44:12', '2026-12-07 20:11:42'),
+('good_receipt', '20261211', 2, 3, '', 4, '2026-12-11 03:39:41', '2026-12-11 04:05:07'),
+('inventory', '20261130', 0, 0, 'CAB-MAJ', 2, '2026-11-30 00:51:59', '2026-11-30 00:51:59'),
+('purchase_invoice', '20261207', 2, 3, '', 2, '2026-12-07 19:40:45', '2026-12-07 19:40:45'),
+('purchase_invoice', '20261211', 2, 3, '', 2, '2026-12-11 03:59:06', '2026-12-11 03:59:06'),
+('sales', '20261130', 2, 3, '', 6, '2026-11-30 00:50:15', '2026-11-30 19:31:15'),
+('sales', '20261201', 2, 3, '', 6, '2026-12-01 09:06:38', '2026-12-01 13:59:59'),
+('sales', '20261202', 2, 3, '', 3, '2026-12-02 05:07:37', '2026-12-02 05:10:22'),
+('sales', '20261204', 2, 3, '', 8, '2026-12-04 02:23:50', '2026-12-04 08:49:44'),
+('sales', '20261205', 2, 3, '', 2, '2026-12-05 09:14:14', '2026-12-05 09:14:14'),
+('sales', '20261208', 2, 3, '', 2, '2026-12-08 21:53:12', '2026-12-08 21:53:12'),
+('sales', '20261211', 2, 3, '', 3, '2026-12-11 17:56:26', '2026-12-11 19:47:52');
+
 -- --------------------------------------------------------
 
 --
@@ -378,6 +539,28 @@ CREATE TABLE `document_number_types` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `document_number_types`
+--
+
+TRUNCATE TABLE `document_number_types`;
+--
+-- Dumping data for table `document_number_types`
+--
+
+INSERT DELAYED IGNORE INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `created_at`, `updated_at`) VALUES
+('cash_transaction', 'CT', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
+('customer_payment', 'CP', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
+('distribution', 'DST', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('finance', 'FIN', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('good_receipt', 'GR', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('inventory', 'INV', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('inventory_transfer', 'TRF', 1, '2026-12-10 14:10:44', '2026-12-10 14:10:44'),
+('procurement', 'PRC', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('purchase_invoice', 'PI', 1, '2026-12-07 14:42:08', '2026-12-07 14:42:08'),
+('purchase_order', 'PO', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
+('sales', 'POS', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10');
 
 -- --------------------------------------------------------
 
@@ -401,6 +584,11 @@ CREATE TABLE `drug_interactions` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `drug_interactions`
+--
+
+TRUNCATE TABLE `drug_interactions`;
 -- --------------------------------------------------------
 
 --
@@ -426,6 +614,11 @@ CREATE TABLE `expenses` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `expenses`
+--
+
+TRUNCATE TABLE `expenses`;
 -- --------------------------------------------------------
 
 --
@@ -453,6 +646,20 @@ CREATE TABLE `goods_receipts` (
   `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `goods_receipts`
+--
+
+TRUNCATE TABLE `goods_receipts`;
+--
+-- Dumping data for table `goods_receipts`
+--
+
+INSERT DELAYED IGNORE INTO `goods_receipts` (`id`, `receipt_number`, `purchase_order_id`, `supplier_id`, `received_date`, `supplier_delivery_number`, `status`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `location_id`, `deleted_at`, `deleted_by`) VALUES
+(12, 'GR-CABMAJ-20261211-000001', 8, 3, '2026-12-11', 'SJ-001', 'posted', 'baru 10', 1, 1, '2026-12-11 03:39:41', '2026-12-11 03:40:05', 2, 3, 1, NULL, NULL),
+(13, 'GR-CABMAJ-20261211-000002', 8, 3, '2026-12-11', 'SJ-0213', 'posted', NULL, 1, 1, '2026-12-11 04:04:18', '2026-12-11 04:04:44', 2, 3, 1, NULL, NULL),
+(14, 'GR-CABMAJ-20261211-000003', 8, 3, '2026-12-11', 'SJ-0023', 'draft', NULL, 1, 1, '2026-12-11 04:05:07', '2026-12-11 04:05:07', 2, 3, 1, NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -477,6 +684,20 @@ CREATE TABLE `goods_receipt_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `goods_receipt_items`
+--
+
+TRUNCATE TABLE `goods_receipt_items`;
+--
+-- Dumping data for table `goods_receipt_items`
+--
+
+INSERT DELAYED IGNORE INTO `goods_receipt_items` (`id`, `goods_receipt_id`, `purchase_order_item_id`, `product_id`, `quantity_received`, `unit_id`, `conversion_factor`, `batch_number`, `expired_at`, `unit_cost`, `notes`, `created_at`, `updated_at`) VALUES
+(30, 12, 30, 19, 10.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-11 03:39:41', '2026-12-11 03:39:41'),
+(31, 13, 30, 19, 7.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-11 04:04:18', '2026-12-11 04:04:18'),
+(32, 14, 30, 19, 2.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-11 04:05:07', '2026-12-11 04:05:07');
+
 -- --------------------------------------------------------
 
 --
@@ -490,7 +711,7 @@ CREATE TABLE `inventory_balances` (
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `location_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
   `quantity_on_hand` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_reserved` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_available` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -499,6 +720,46 @@ CREATE TABLE `inventory_balances` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `inventory_balances`
+--
+
+TRUNCATE TABLE `inventory_balances`;
+--
+-- Dumping data for table `inventory_balances`
+--
+
+INSERT DELAYED IGNORE INTO `inventory_balances` (`id`, `organization_id`, `organization_unit_id`, `location_id`, `product_id`, `batch_id`, `quantity_on_hand`, `quantity_reserved`, `quantity_available`, `unit_cost`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 1, 19, 48, 10.000, 0.000, 10.000, 700.000000, '2026-12-11 03:40:05', '2026-12-11 03:40:05'),
+(2, 2, 3, 1, 19, 49, 7.000, 0.000, 7.000, 700.000000, '2026-12-11 04:04:44', '2026-12-11 04:04:44');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `inventory_layers`
+--
+
+DROP TABLE IF EXISTS `inventory_layers`;
+CREATE TABLE `inventory_layers` (
+  `id` int NOT NULL,
+  `organization_id` int NOT NULL,
+  `organization_unit_id` int NOT NULL,
+  `location_id` int NOT NULL,
+  `product_id` int NOT NULL,
+  `batch_id` int DEFAULT NULL,
+  `quantity_on_hand` decimal(15,3) NOT NULL,
+  `unit_cost` decimal(15,6) NOT NULL,
+  `received_at` datetime NOT NULL,
+  `expired_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `inventory_layers`
+--
+
+TRUNCATE TABLE `inventory_layers`;
 -- --------------------------------------------------------
 
 --
@@ -520,6 +781,18 @@ CREATE TABLE `inventory_locations` (
   `updated_at` datetime DEFAULT NULL,
   `active_default_scope` tinyint GENERATED ALWAYS AS (if(((`is_default` = 1) and (`is_active` = 1)),1,NULL)) STORED
 ) ;
+
+--
+-- Truncate table before insert `inventory_locations`
+--
+
+TRUNCATE TABLE `inventory_locations`;
+--
+-- Dumping data for table `inventory_locations`
+--
+
+INSERT DELAYED IGNORE INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_id`, `location_code`, `location_name`, `location_type`, `is_default`, `is_active`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 'WH-MAIN', 'Gudang Utama', 'warehouse', 1, 1, NULL, '2026-12-10 12:53:32', '2026-12-10 12:53:32');
 
 -- --------------------------------------------------------
 
@@ -545,6 +818,11 @@ CREATE TABLE `inventory_transfers` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `inventory_transfers`
+--
+
+TRUNCATE TABLE `inventory_transfers`;
 -- --------------------------------------------------------
 
 --
@@ -566,6 +844,11 @@ CREATE TABLE `inventory_transfer_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `inventory_transfer_items`
+--
+
+TRUNCATE TABLE `inventory_transfer_items`;
 -- --------------------------------------------------------
 
 --
@@ -580,6 +863,19 @@ CREATE TABLE `master_code_counters` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `master_code_counters`
+--
+
+TRUNCATE TABLE `master_code_counters`;
+--
+-- Dumping data for table `master_code_counters`
+--
+
+INSERT DELAYED IGNORE INTO `master_code_counters` (`entity_type`, `organization_id`, `last_number`, `created_at`, `updated_at`) VALUES
+('customer', 2, 2, '2026-12-09 19:20:36', '2026-12-10 00:14:56'),
+('supplier', 2, 2, '2026-12-09 19:20:48', '2026-12-09 23:57:32');
 
 -- --------------------------------------------------------
 
@@ -610,6 +906,11 @@ CREATE TABLE `prescriptions` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ;
 
+--
+-- Truncate table before insert `prescriptions`
+--
+
+TRUNCATE TABLE `prescriptions`;
 -- --------------------------------------------------------
 
 --
@@ -634,6 +935,11 @@ CREATE TABLE `prescription_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `prescription_items`
+--
+
+TRUNCATE TABLE `prescription_items`;
 -- --------------------------------------------------------
 
 --
@@ -652,6 +958,18 @@ CREATE TABLE `print_templates` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `print_templates`
+--
+
+TRUNCATE TABLE `print_templates`;
+--
+-- Dumping data for table `print_templates`
+--
+
+INSERT DELAYED IGNORE INTO `print_templates` (`id`, `name`, `type`, `paper_type`, `paper_config`, `design_json`, `created_by`, `created_at`, `updated_at`) VALUES
+(1, 'test', 'kwitansi', '80mm', '{\"type\": \"80mm\", \"unit\": \"mm\", \"width\": 80, \"height\": 0, \"orientation\": \"portrait\"}', '{\"elements\": []}', 1, '2026-11-11 21:40:13', '2026-11-11 21:40:13');
 
 -- --------------------------------------------------------
 
@@ -678,6 +996,44 @@ CREATE TABLE `products` (
   `updated_at` datetime DEFAULT NULL,
   `deleted_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `products`
+--
+
+TRUNCATE TABLE `products`;
+--
+-- Dumping data for table `products`
+--
+
+INSERT DELAYED IGNORE INTO `products` (`id`, `organization_id`, `sku`, `barcode`, `name`, `category_id`, `unit_id`, `purchase_price`, `selling_price`, `description`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1, 2, '1234', '8889978657667', 'amsasn', 1, 3, 2000.00, 2500.00, 'anmsnas', 1, 1, 1, '2026-11-06 18:19:28', '2026-11-20 21:36:52', NULL),
+(3, 2, '676766', '9090', 'Kombantrin', 1, 3, 2.00, 3.00, 'kklsd12345', 1, 1, 1, '2026-11-06 18:28:12', '2026-11-14 23:21:19', NULL),
+(4, 2, '1221', '1221', 'Vitacimin', 2, 2, 4999.90, 7500.00, 'lalalalala', 1, 1, 1, '2026-11-14 23:15:50', '2026-11-14 23:21:46', NULL),
+(5, 2, '122122', '122123', 'Vitacimin 2', 2, 2, 4999.90, 7500.00, 'lalalalala', 1, 1, 1, '2026-11-14 23:15:50', '2026-11-20 21:36:35', NULL),
+(6, 2, '22222', '22222', 'Rokok', 5, 2, 10000.00, 12500.00, 'nmxz', 1, 1, 1, '2026-11-19 06:32:58', '2026-11-19 06:32:58', NULL),
+(7, 2, 'PCT-500', '8991234567890', 'Paracetamol 500mg', 1, 2, 2000.00, 2500.00, NULL, 1, 1, NULL, '2026-11-20 19:12:10', NULL, NULL),
+(8, 2, 'SKU-008', '8990000000008', 'Amoxicillin 500mg', 2, 3, 1500.00, 2000.00, 'Antibiotik', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(9, 2, 'SKU-009', '8990000000009', 'Ibuprofen 400mg', 1, 3, 1200.00, 1800.00, 'NSAID', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(10, 2, 'SKU-010', '8990000000010', 'Cetirizine 10mg', 5, 3, 800.00, 1200.00, 'Antihistamin', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(11, 2, 'SKU-011', '8990000000011', 'Omeprazole 20mg', 2, 3, 2000.00, 3000.00, 'PPI', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(12, 2, 'SKU-012', '8990000000012', 'Vitamin C 500mg', 4, 3, 500.00, 1000.00, 'Suplemen', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(13, 2, 'SKU-013', '8990000000013', 'Vitamin D3 1000IU', 4, 3, 1500.00, 2500.00, 'Suplemen', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(14, 2, 'SKU-014', '8990000000014', 'Antasida DOEN', 1, 3, 300.00, 500.00, 'Antasida', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(15, 2, 'SKU-015', '8990000000015', 'Dexamethasone 0.5mg', 2, 3, 400.00, 800.00, 'Kortikosteroid', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(16, 2, 'SKU-016', '8990000000016', 'Salbutamol Inhaler', 2, 2, 15000.00, 20000.00, 'Bronkodilator', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(17, 2, 'SKU-017', '8990000000017', 'Betadine Solution 30ml', 5, 2, 8000.00, 12000.00, 'Antiseptik', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(18, 2, 'SKU-018', '8990000000018', 'Paracetamol Sirup 60ml', 1, 2, 6000.00, 9000.00, 'Analgesik Sirup', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(19, 2, 'SKU-019', '8990000000019', 'Ambroxol 30mg', 2, 3, 700.00, 1200.00, 'Mukolitik', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(20, 2, 'SKU-020', '8990000000020', 'Loratadine 10mg', 5, 3, 900.00, 1500.00, 'Antihistamin', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(21, 2, 'SKU-021', '8990000000021', 'Metformin 500mg', 2, 3, 500.00, 1000.00, 'Antidiabetik', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(22, 2, 'SKU-022', '8990000000022', 'Amlodipine 5mg', 2, 3, 600.00, 1100.00, 'Antihipertensi', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(23, 2, 'SKU-OBT-001', '8990000000023', 'Simvastatin 20mg', 2, 3, 800.00, 1500.00, 'Statin', 1, 1, 1, '2026-11-20 23:50:42', '2026-12-02 04:05:34', NULL),
+(24, 2, 'SKU-024', '8990000000024', 'Ranitidine 150mg', 2, 3, 700.00, 1300.00, 'H2 Blocker', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(25, 2, 'SKU-025', '8990000000025', 'Tolak Angin Cair', 4, 2, 2500.00, 4000.00, 'Herbal', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(26, 2, 'SKU-026', '8990000000026', 'Minyak Kayu Putih 30ml', 4, 2, 10000.00, 15000.00, 'Herbal', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(27, 2, 'SKU-027', '8990000000027', 'Hansaplast 10s', 5, 5, 5000.00, 8000.00, 'Plester', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(28, 2, 'PHA-OBT-001', '123456789', 'OBH Combi', 1, 5, 0.00, 0.00, NULL, 1, 1, 1, '2026-12-02 07:52:45', '2026-12-02 07:52:45', NULL);
 
 -- --------------------------------------------------------
 
@@ -706,6 +1062,42 @@ CREATE TABLE `product_attributes` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `product_attributes`
+--
+
+TRUNCATE TABLE `product_attributes`;
+--
+-- Dumping data for table `product_attributes`
+--
+
+INSERT DELAYED IGNORE INTO `product_attributes` (`id`, `product_id`, `attr_type`, `attr_group`, `title`, `content`, `severity`, `value_num`, `value_num_2`, `value_json`, `ref_id`, `ref_type`, `is_primary`, `is_active`, `sort_order`, `created_by`, `created_at`, `updated_at`) VALUES
+(12, 1, 'ingredient', NULL, '500 mg', NULL, NULL, NULL, NULL, NULL, 1, 'active_ingredients', 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(13, 1, 'interaction', NULL, 'Paracetamol + Warfarin', 'Risiko peningkatan INR dan perdarahan', 'major', NULL, NULL, '{\"management\": \"Monitor INR, sesuaikan dosis warfarin\"}', 3, 'active_ingredients', 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(14, 1, 'cert', 'halal', 'ID00110000234567', 'LPPOM MUI', NULL, NULL, NULL, '{\"doc_url\": \"/docs/halal-paracetamol.pdf\", \"issued_at\": \"2025-01-01\", \"expired_at\": \"2027-01-01\"}', NULL, NULL, 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(15, 1, 'cert', 'gmp', 'CPOB-2024-001', 'BPOM', NULL, NULL, NULL, '{\"issued_at\": \"2024-06-01\", \"expired_at\": \"2029-06-01\"}', NULL, NULL, 0, 1, 2, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(16, 1, 'recall', NULL, 'REC-2026-001', 'Kontaminasi mikroba pada batch tertentu', 'class_ii', NULL, NULL, '{\"status\": \"active\", \"batch_id\": 2, \"recalled_at\": \"2026-11-15\"}', NULL, NULL, 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(17, 1, 'distributor', NULL, 'DIST-PCT-001', NULL, NULL, NULL, NULL, NULL, 1, 'suppliers', 1, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(18, 3, 'unit', NULL, 'Tablet', NULL, NULL, 1.000, 3.000, NULL, 3, 'units', 1, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(19, 3, 'info', 'indication', NULL, 'Infeksi saluran kemih', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(20, 3, 'info', 'dosage_rule', 'Dewasa', '1 tablet 2x sehari', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(21, 3, 'info', 'side_effect', NULL, 'Mual, pusing', 'mild', NULL, NULL, NULL, NULL, NULL, 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(22, 3, 'ingredient', NULL, '1000 mg', NULL, NULL, NULL, NULL, NULL, 2, 'active_ingredients', 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(23, 3, 'cert', 'bpom', '123BPOM', 'BPOM', NULL, NULL, NULL, '{\"issued_at\": \"2024-01-01\", \"expired_at\": \"2029-01-01\"}', NULL, NULL, 0, 1, 1, 1, '2026-11-20 10:00:00', '2026-11-20 10:00:00'),
+(24, 1, 'unit', NULL, 'tablet', NULL, NULL, 1.000, NULL, NULL, NULL, 'units', 1, 1, 1, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(25, 1, 'unit', NULL, 'strip', NULL, NULL, 10.000, NULL, NULL, NULL, 'units', 0, 1, 2, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(26, 1, 'unit', NULL, 'box', NULL, NULL, 100.000, NULL, NULL, NULL, 'units', 0, 1, 3, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(27, 1, 'image', NULL, NULL, NULL, NULL, NULL, NULL, '{\"url\": \"https://cakra.test\"}', NULL, NULL, 1, 1, 1, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(28, 1, 'info', 'indication', NULL, 'Demam, nyeri ringan hingga sedang', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 1, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(29, 1, 'info', 'dosage_rule', 'Dewasa', '1 tablet 3x sehari setelah makan', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 2, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(30, 1, 'info', 'side_effect', NULL, 'Mual, ruam kulit, gangguan hati (jarang)', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 3, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(31, 1, 'info', 'contraindication', NULL, 'Gagal hati berat', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 4, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(32, 1, 'info', 'warning', 'Kehamilan', 'Konsultasikan dengan dokter sebelum digunakan', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 5, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(33, 1, 'info', 'storage', NULL, 'Simpan di suhu ruang, jauh dari cahaya dan kelembapan', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 6, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(34, 1, 'info', 'dosage_rule', 'Anak 6-12 tahun', '1/2 tablet 3x sehari', NULL, NULL, NULL, NULL, NULL, NULL, 0, 1, 7, 1, '2026-11-20 21:36:52', '2026-11-20 21:36:52'),
+(35, 23, 'pharmacy', 'profile', 'Profil Farmasi', NULL, NULL, NULL, NULL, '{\"strength\": \"ZAAAAA\", \"max_stock\": null, \"min_stock\": 0, \"drug_class\": null, \"bpom_number\": null, \"dosage_form\": \"Krim\", \"generic_name\": \"Gnerik\", \"manufacturer\": null, \"rack_location\": null, \"active_ingredient\": \"Zaaaa\", \"requires_prescription\": 0}', NULL, NULL, 0, 1, 1, 1, '2026-11-22 23:17:24', '2026-12-02 04:05:34'),
+(36, 28, 'pharmacy', 'profile', 'Profil Farmasi', NULL, NULL, NULL, NULL, '{\"strength\": null, \"max_stock\": null, \"min_stock\": 0, \"drug_class\": null, \"bpom_number\": null, \"dosage_form\": \"Kapsul\", \"generic_name\": null, \"manufacturer\": null, \"rack_location\": null, \"active_ingredient\": null, \"requires_prescription\": 0}', NULL, NULL, 0, 1, 1, 1, '2026-12-02 07:52:45', '2026-12-02 07:52:45');
 
 -- --------------------------------------------------------
 
@@ -736,6 +1128,19 @@ CREATE TABLE `product_batches` (
   `expiry_sort` date GENERATED ALWAYS AS (coalesce(`expired_at`,_utf8mb4'9999-12-31')) STORED
 ) ;
 
+--
+-- Truncate table before insert `product_batches`
+--
+
+TRUNCATE TABLE `product_batches`;
+--
+-- Dumping data for table `product_batches`
+--
+
+INSERT DELAYED IGNORE INTO `product_batches` (`id`, `lot_code`, `product_id`, `goods_receipt_item_id`, `source_type`, `source_id`, `source_line_id`, `batch_number`, `expired_at`, `received_quantity`, `quantity_remaining`, `unit_cost`, `status`, `status_before_recall`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`) VALUES
+(48, 'LOT-20261211-6374D82828', 19, 30, 'goods_receipt', 12, 30, 'BATCH-001', '2027-06-11', 10.000, 10.000, 700.000000, 'available', NULL, '2026-12-11 03:40:05', '2026-12-11 03:40:05', 2, 3),
+(49, 'LOT-20261211-CF973863E9', 19, 31, 'goods_receipt', 13, 31, 'BATCH-001', '2027-05-14', 7.000, 7.000, 700.000000, 'available', NULL, '2026-12-11 04:04:44', '2026-12-11 04:04:44', 2, 3);
+
 -- --------------------------------------------------------
 
 --
@@ -751,6 +1156,30 @@ CREATE TABLE `product_dosage_forms` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `product_dosage_forms`
+--
+
+TRUNCATE TABLE `product_dosage_forms`;
+--
+-- Dumping data for table `product_dosage_forms`
+--
+
+INSERT DELAYED IGNORE INTO `product_dosage_forms` (`id`, `name`, `sort_order`, `is_active`, `created_at`, `updated_at`) VALUES
+(1, 'Tablet', 1, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(2, 'Kapsul', 2, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(3, 'Sirup', 3, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(4, 'Suspensi', 4, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(5, 'Salep', 5, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(6, 'Krim', 6, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(7, 'Tetes', 7, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(8, 'Injeksi', 8, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(9, 'Suppositoria', 9, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(10, 'Serbuk', 10, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(11, 'Gel', 11, 1, '2026-11-14 22:34:59', '2026-11-22 22:40:09'),
+(12, 'Lainnya', 12, 1, '2026-11-14 22:34:59', '2026-11-14 22:34:59'),
+(13, 'Lainnya 2', 0, 1, '2026-11-22 22:40:20', '2026-11-22 22:40:20');
 
 -- --------------------------------------------------------
 
@@ -769,6 +1198,24 @@ CREATE TABLE `product_drug_classes` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `product_drug_classes`
+--
+
+TRUNCATE TABLE `product_drug_classes`;
+--
+-- Dumping data for table `product_drug_classes`
+--
+
+INSERT DELAYED IGNORE INTO `product_drug_classes` (`id`, `code`, `label`, `sort_order`, `is_active`, `created_at`, `updated_at`) VALUES
+(1, 'bebas', 'Obat Bebas', 1, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
+(2, 'bebas_terbatas', 'Obat Bebas Terbatas', 2, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
+(3, 'keras', 'Obat Keras', 3, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
+(4, 'narkotika', 'Narkotika', 4, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
+(5, 'psikotropika', 'Psikotropika', 5, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
+(6, 'alkes', 'Alat Kesehatan', 6, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28'),
+(7, 'umum', 'Umum', 7, 1, '2026-11-14 22:34:28', '2026-11-14 22:34:28');
+
 -- --------------------------------------------------------
 
 --
@@ -786,6 +1233,44 @@ CREATE TABLE `product_inventory_settings` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
+
+--
+-- Truncate table before insert `product_inventory_settings`
+--
+
+TRUNCATE TABLE `product_inventory_settings`;
+--
+-- Dumping data for table `product_inventory_settings`
+--
+
+INSERT DELAYED IGNORE INTO `product_inventory_settings` (`product_id`, `tracking_method`, `requires_expiry`, `allow_negative_stock`, `costing_method`, `stock_managed`, `created_at`, `updated_at`) VALUES
+(1, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(3, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(4, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(5, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(6, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(7, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(8, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(9, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(10, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(11, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(12, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(13, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(14, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(15, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(16, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(17, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(18, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(19, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(20, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(21, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(22, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(23, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(24, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(25, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(26, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(27, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27'),
+(28, 'lot', 0, 0, 'fifo', 1, '2026-12-10 12:42:27', '2026-12-10 12:42:27');
 
 -- --------------------------------------------------------
 
@@ -811,6 +1296,45 @@ CREATE TABLE `product_prices` (
   `open_key` tinyint GENERATED ALWAYS AS ((case when ((`is_active` = 1) and (`valid_to` is null)) then 1 else NULL end)) STORED
 ) ;
 
+--
+-- Truncate table before insert `product_prices`
+--
+
+TRUNCATE TABLE `product_prices`;
+--
+-- Dumping data for table `product_prices`
+--
+
+INSERT DELAYED IGNORE INTO `product_prices` (`id`, `product_id`, `unit_id`, `customer_type`, `min_qty`, `price`, `valid_from`, `valid_to`, `is_active`, `created_at`, `updated_at`) VALUES
+(1, 27, 5, NULL, 1.000, 8000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(2, 1, 3, NULL, 1.000, 2500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(3, 3, 3, NULL, 1.000, 3.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(4, 4, 2, NULL, 1.000, 7500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(5, 5, 2, NULL, 1.000, 7500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(6, 6, 2, NULL, 1.000, 12500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(7, 7, 2, NULL, 1.000, 2500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(8, 16, 2, NULL, 1.000, 20000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(9, 17, 2, NULL, 1.000, 12000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(10, 18, 2, NULL, 1.000, 9000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(11, 25, 2, NULL, 1.000, 4000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(12, 26, 2, NULL, 1.000, 15000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(13, 8, 3, NULL, 1.000, 2000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(14, 9, 3, NULL, 1.000, 1800.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(15, 10, 3, NULL, 1.000, 1200.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(16, 11, 3, NULL, 1.000, 3000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(17, 12, 3, NULL, 1.000, 1000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(18, 13, 3, NULL, 1.000, 2500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(19, 14, 3, NULL, 1.000, 500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(20, 15, 3, NULL, 1.000, 800.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(21, 19, 3, NULL, 1.000, 1200.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(22, 20, 3, NULL, 1.000, 1500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(23, 21, 3, NULL, 1.000, 1000.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(24, 22, 3, NULL, 1.000, 1100.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(25, 23, 3, NULL, 1.000, 1500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(26, 24, 3, NULL, 1.000, 1300.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
+(27, 23, 5, NULL, 1.000, 20000.00, '2026-12-02 04:05:34', NULL, 1, '2026-12-02 04:05:34', '2026-12-02 04:05:34'),
+(28, 28, 5, NULL, 1.000, 0.00, '2026-12-02 07:52:45', NULL, 1, '2026-12-02 07:52:45', '2026-12-02 07:52:45');
+
 -- --------------------------------------------------------
 
 --
@@ -835,6 +1359,11 @@ CREATE TABLE `product_recalls` (
   `organization_id` bigint UNSIGNED NOT NULL
 ) ;
 
+--
+-- Truncate table before insert `product_recalls`
+--
+
+TRUNCATE TABLE `product_recalls`;
 -- --------------------------------------------------------
 
 --
@@ -853,6 +1382,11 @@ CREATE TABLE `product_recall_batches` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `product_recall_batches`
+--
+
+TRUNCATE TABLE `product_recall_batches`;
 -- --------------------------------------------------------
 
 --
@@ -868,6 +1402,11 @@ CREATE TABLE `product_recall_products` (
   `created_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `product_recall_products`
+--
+
+TRUNCATE TABLE `product_recall_products`;
 -- --------------------------------------------------------
 
 --
@@ -890,6 +1429,52 @@ CREATE TABLE `product_units` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
+
+--
+-- Truncate table before insert `product_units`
+--
+
+TRUNCATE TABLE `product_units`;
+--
+-- Dumping data for table `product_units`
+--
+
+INSERT DELAYED IGNORE INTO `product_units` (`id`, `product_id`, `unit_id`, `conversion_factor`, `barcode`, `is_base`, `is_purchase_unit`, `is_sale_unit`, `is_active`, `sort_order`, `created_at`, `updated_at`) VALUES
+(1, 27, 5, 1.000000, '8990000000027', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(2, 1, 3, 1.000000, '122222', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(3, 3, 3, 1.000000, '9090', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(4, 4, 2, 1.000000, '1221', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(5, 5, 2, 1.000000, '122123', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(6, 6, 2, 1.000000, '22222', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(7, 7, 2, 1.000000, '8991234567890', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(8, 16, 2, 1.000000, '8990000000016', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(9, 17, 2, 1.000000, '8990000000017', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(10, 18, 2, 1.000000, '8990000000018', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(11, 25, 2, 1.000000, '8990000000025', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(12, 26, 2, 1.000000, '8990000000026', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(13, 8, 3, 1.000000, '8990000000008', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(14, 9, 3, 1.000000, '8990000000009', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(15, 10, 3, 1.000000, '8990000000010', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(16, 11, 3, 1.000000, '8990000000011', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(17, 12, 3, 1.000000, '8990000000012', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(18, 13, 3, 1.000000, '8990000000013', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(19, 14, 3, 1.000000, '8990000000014', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(20, 15, 3, 1.000000, '8990000000015', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(21, 19, 3, 1.000000, '8990000000019', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(22, 20, 3, 1.000000, '8990000000020', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(23, 21, 3, 1.000000, '8990000000021', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(24, 22, 3, 1.000000, '8990000000022', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(25, 23, 3, 1.000000, '8990000000023', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(26, 24, 3, 1.000000, '8990000000024', 1, 1, 1, 1, 0, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(32, 1, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(33, 1, 4, 10.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(34, 3, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(35, 8, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(36, 8, 4, 10.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(37, 9, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(38, 9, 4, 10.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(39, 23, 5, 1.000000, NULL, 0, 0, 1, 1, 1, '2026-12-02 04:05:34', '2026-12-02 04:05:34'),
+(40, 28, 5, 1.000000, '123456789', 1, 1, 1, 1, 0, '2026-12-02 07:52:45', '2026-12-02 07:52:45');
 
 -- --------------------------------------------------------
 
@@ -930,6 +1515,18 @@ CREATE TABLE `purchase_invoices` (
   `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `purchase_invoices`
+--
+
+TRUNCATE TABLE `purchase_invoices`;
+--
+-- Dumping data for table `purchase_invoices`
+--
+
+INSERT DELAYED IGNORE INTO `purchase_invoices` (`id`, `invoice_number`, `supplier_invoice_number`, `supplier_id`, `source_type`, `purchase_order_id`, `invoice_date`, `due_date`, `subtotal`, `discount_amount`, `tax_amount`, `other_charges`, `total_amount`, `receipt_verification_status`, `verified_by`, `verified_at`, `status`, `notes`, `void_reason`, `created_by`, `updated_by`, `posted_by`, `posted_at`, `organization_id`, `organization_unit_id`, `created_at`, `updated_at`, `deleted_at`, `deleted_by`) VALUES
+(2, 'PI-CABMAJ-20261211-000001', 'INV-CNA-0001', 3, 'purchase_order', 8, '2026-12-10', '2026-12-11', 5600.00, 0.00, 0.00, 0.00, 5600.00, 'verified', 1, '2026-12-11 03:59:11', 'posted', NULL, NULL, 1, 1, 1, '2026-12-11 04:00:49', 2, 3, '2026-12-11 03:59:06', '2026-12-11 04:00:49', NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -956,6 +1553,18 @@ CREATE TABLE `purchase_invoice_items` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `purchase_invoice_items`
+--
+
+TRUNCATE TABLE `purchase_invoice_items`;
+--
+-- Dumping data for table `purchase_invoice_items`
+--
+
+INSERT DELAYED IGNORE INTO `purchase_invoice_items` (`id`, `purchase_invoice_id`, `purchase_order_item_id`, `product_id`, `unit_id`, `quantity`, `conversion_factor`, `unit_price`, `discount_amount`, `tax_amount`, `subtotal`, `total_amount`, `notes`, `created_at`, `updated_at`) VALUES
+(2, 2, 30, 19, 3, 8.000, 1.000000, 700.00, 0.00, 0.00, 5600.00, 5600.00, NULL, '2026-12-11 03:59:06', '2026-12-11 03:59:06');
+
 -- --------------------------------------------------------
 
 --
@@ -974,6 +1583,18 @@ CREATE TABLE `purchase_invoice_receipt_allocations` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `purchase_invoice_receipt_allocations`
+--
+
+TRUNCATE TABLE `purchase_invoice_receipt_allocations`;
+--
+-- Dumping data for table `purchase_invoice_receipt_allocations`
+--
+
+INSERT DELAYED IGNORE INTO `purchase_invoice_receipt_allocations` (`id`, `purchase_invoice_item_id`, `goods_receipt_item_id`, `quantity_base_allocated`, `created_by`, `organization_id`, `organization_unit_id`, `created_at`, `updated_at`) VALUES
+(2, 2, 30, 8.000, 1, 2, 3, '2026-12-11 03:59:06', '2026-12-11 03:59:06');
 
 -- --------------------------------------------------------
 
@@ -1005,6 +1626,18 @@ CREATE TABLE `purchase_orders` (
   `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `purchase_orders`
+--
+
+TRUNCATE TABLE `purchase_orders`;
+--
+-- Dumping data for table `purchase_orders`
+--
+
+INSERT DELAYED IGNORE INTO `purchase_orders` (`id`, `order_number`, `supplier_id`, `purchase_mode`, `order_date`, `expected_date`, `status`, `subtotal`, `discount_amount`, `tax_amount`, `total_amount`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `deleted_at`, `deleted_by`) VALUES
+(8, 'PO-CABMAJ-20261211-000001', 3, 'delivery', '2026-12-11', '2026-12-11', 'partial', 70000.00, 0.00, 0.00, 70000.00, NULL, 1, 1, '2026-12-11 03:38:42', '2026-12-11 04:04:44', 2, 3, NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -1027,6 +1660,18 @@ CREATE TABLE `purchase_order_items` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
+
+--
+-- Truncate table before insert `purchase_order_items`
+--
+
+TRUNCATE TABLE `purchase_order_items`;
+--
+-- Dumping data for table `purchase_order_items`
+--
+
+INSERT DELAYED IGNORE INTO `purchase_order_items` (`id`, `purchase_order_id`, `product_id`, `quantity`, `unit_id`, `conversion_factor`, `unit_cost`, `discount_amount`, `subtotal`, `notes`, `created_at`, `updated_at`) VALUES
+(30, 8, 19, 100.000, 3, 1.000000, 700.00, 0.00, 70000.00, NULL, '2026-12-11 03:38:42', '2026-12-11 03:38:42');
 
 -- --------------------------------------------------------
 
@@ -1054,6 +1699,11 @@ CREATE TABLE `purchase_returns` (
   `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `purchase_returns`
+--
+
+TRUNCATE TABLE `purchase_returns`;
 -- --------------------------------------------------------
 
 --
@@ -1064,6 +1714,8 @@ DROP TABLE IF EXISTS `purchase_return_items`;
 CREATE TABLE `purchase_return_items` (
   `id` bigint UNSIGNED NOT NULL,
   `purchase_return_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
   `goods_receipt_item_id` bigint UNSIGNED NOT NULL,
   `batch_id` bigint UNSIGNED NOT NULL,
   `quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -1074,6 +1726,11 @@ CREATE TABLE `purchase_return_items` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `purchase_return_items`
+--
+
+TRUNCATE TABLE `purchase_return_items`;
 -- --------------------------------------------------------
 
 --
@@ -1111,6 +1768,11 @@ CREATE TABLE `sales` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `sales`
+--
+
+TRUNCATE TABLE `sales`;
 -- --------------------------------------------------------
 
 --
@@ -1129,6 +1791,11 @@ CREATE TABLE `sales_audit_logs` (
   `created_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `sales_audit_logs`
+--
+
+TRUNCATE TABLE `sales_audit_logs`;
 -- --------------------------------------------------------
 
 --
@@ -1149,6 +1816,20 @@ CREATE TABLE `sales_number_reservations` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
 ) ;
+
+--
+-- Truncate table before insert `sales_number_reservations`
+--
+
+TRUNCATE TABLE `sales_number_reservations`;
+--
+-- Dumping data for table `sales_number_reservations`
+--
+
+INSERT DELAYED IGNORE INTO `sales_number_reservations` (`id`, `reservation_key`, `sale_number`, `location_code`, `organization_id`, `organization_unit_id`, `user_id`, `sale_id`, `status`, `created_at`, `updated_at`) VALUES
+(57, '2ef31f1a-7679-41d0-8b0b-c3a58b1aeb1f', 'POS-CAB-MAJ-20261208-000001', 'CAB-MAJ', 2, 3, 1, NULL, 'reserved', '2026-12-08 21:53:12', '2026-12-08 21:53:12'),
+(58, 't2.u3.d93971a98926b8095c7539ff54ffd4db9a099a64ad9c122176520e708d4635c3', 'POS-CABMAJ-20261211-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-11 17:56:26', '2026-12-11 17:56:26'),
+(59, 't2.u3.0dddb81c2925e2123744c0f38c4d04cec88cd56a960fd3c779da53ad76bda2b3', 'POS-CABMAJ-20261211-000002', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-11 19:47:52', '2026-12-11 19:47:52');
 
 -- --------------------------------------------------------
 
@@ -1177,6 +1858,11 @@ CREATE TABLE `sales_returns` (
   `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `sales_returns`
+--
+
+TRUNCATE TABLE `sales_returns`;
 -- --------------------------------------------------------
 
 --
@@ -1187,6 +1873,8 @@ DROP TABLE IF EXISTS `sales_return_items`;
 CREATE TABLE `sales_return_items` (
   `id` bigint UNSIGNED NOT NULL,
   `sales_return_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
   `sale_item_id` bigint UNSIGNED DEFAULT NULL,
   `delivery_item_id` bigint UNSIGNED DEFAULT NULL,
   `batch_id` bigint UNSIGNED NOT NULL,
@@ -1199,6 +1887,11 @@ CREATE TABLE `sales_return_items` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `sales_return_items`
+--
+
+TRUNCATE TABLE `sales_return_items`;
 -- --------------------------------------------------------
 
 --
@@ -1217,6 +1910,11 @@ CREATE TABLE `sale_additional_charges` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `sale_additional_charges`
+--
+
+TRUNCATE TABLE `sale_additional_charges`;
 -- --------------------------------------------------------
 
 --
@@ -1227,6 +1925,8 @@ DROP TABLE IF EXISTS `sale_items`;
 CREATE TABLE `sale_items` (
   `id` bigint UNSIGNED NOT NULL,
   `sale_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
   `batch_id` bigint UNSIGNED DEFAULT NULL,
   `quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -1242,6 +1942,11 @@ CREATE TABLE `sale_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `sale_items`
+--
+
+TRUNCATE TABLE `sale_items`;
 -- --------------------------------------------------------
 
 --
@@ -1262,6 +1967,11 @@ CREATE TABLE `sale_payments` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Truncate table before insert `sale_payments`
+--
+
+TRUNCATE TABLE `sale_payments`;
 -- --------------------------------------------------------
 
 --
@@ -1281,6 +1991,11 @@ CREATE TABLE `sale_sync_requests` (
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `sale_sync_requests`
+--
+
+TRUNCATE TABLE `sale_sync_requests`;
 -- --------------------------------------------------------
 
 --
@@ -1307,6 +2022,19 @@ CREATE TABLE `stock_movements` (
   `location_id` bigint UNSIGNED NOT NULL
 ) ;
 
+--
+-- Truncate table before insert `stock_movements`
+--
+
+TRUNCATE TABLE `stock_movements`;
+--
+-- Dumping data for table `stock_movements`
+--
+
+INSERT DELAYED IGNORE INTO `stock_movements` (`id`, `product_id`, `batch_id`, `movement_date`, `movement_type`, `reference_type`, `reference_id`, `quantity_in`, `quantity_out`, `unit_cost`, `notes`, `created_by`, `created_at`, `organization_id`, `organization_unit_id`, `location_id`) VALUES
+(1, 19, 48, '2026-12-11 00:00:00', 'in', 'goods_receipt', 12, 10.000, 0.000, 700.000000, 'Goods Receipt GR-CABMAJ-20261211-000001', 1, NULL, 2, 3, 1),
+(2, 19, 49, '2026-12-11 00:00:00', 'in', 'goods_receipt', 13, 7.000, 0.000, 700.000000, 'Goods Receipt GR-CABMAJ-20261211-000002', 1, NULL, 2, 3, 1);
+
 -- --------------------------------------------------------
 
 --
@@ -1329,6 +2057,11 @@ CREATE TABLE `stock_opnames` (
   `location_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `stock_opnames`
+--
+
+TRUNCATE TABLE `stock_opnames`;
 -- --------------------------------------------------------
 
 --
@@ -1339,6 +2072,8 @@ DROP TABLE IF EXISTS `stock_opname_items`;
 CREATE TABLE `stock_opname_items` (
   `id` bigint UNSIGNED NOT NULL,
   `stock_opname_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
   `batch_id` bigint UNSIGNED NOT NULL,
   `system_quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -1349,6 +2084,11 @@ CREATE TABLE `stock_opname_items` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `stock_opname_items`
+--
+
+TRUNCATE TABLE `stock_opname_items`;
 -- --------------------------------------------------------
 
 --
@@ -1370,6 +2110,20 @@ CREATE TABLE `suppliers` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `suppliers`
+--
+
+TRUNCATE TABLE `suppliers`;
+--
+-- Dumping data for table `suppliers`
+--
+
+INSERT DELAYED IGNORE INTO `suppliers` (`id`, `organization_id`, `code`, `name`, `phone`, `email`, `address`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
+(1, 1, 'SUP-00001', 'abcd', '0988', 'abcd@gmail.com', 'ksalks', 1, 1, NULL, '2026-11-06 18:52:05', '2026-11-06 18:52:05'),
+(2, 2, 'SUP-00002', 'JOKO', '08225476', 'joko@gail.com', 'hjhjhjh', 1, 1, NULL, '2026-12-06 22:12:12', '2026-12-06 22:12:12'),
+(3, 2, 'SUP-CNA-00002', 'KIMIA FARMA', '0812345678', 'farma@gmail.com', 'jkdjskdjsd', 1, 1, NULL, '2026-12-09 23:57:32', '2026-12-09 23:57:32');
 
 -- --------------------------------------------------------
 
@@ -1395,6 +2149,11 @@ CREATE TABLE `supplier_payments` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `supplier_payments`
+--
+
+TRUNCATE TABLE `supplier_payments`;
 -- --------------------------------------------------------
 
 --
@@ -1416,6 +2175,11 @@ CREATE TABLE `supplier_payment_allocations` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Truncate table before insert `supplier_payment_allocations`
+--
+
+TRUNCATE TABLE `supplier_payment_allocations`;
 -- --------------------------------------------------------
 
 --
@@ -1430,6 +2194,22 @@ CREATE TABLE `units` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Truncate table before insert `units`
+--
+
+TRUNCATE TABLE `units`;
+--
+-- Dumping data for table `units`
+--
+
+INSERT DELAYED IGNORE INTO `units` (`id`, `name`, `abbreviation`, `created_at`, `updated_at`) VALUES
+(1, 'Kilo Gram', 'kg', '2026-11-06 17:44:21', '2026-11-06 17:44:21'),
+(2, 'Botol', 'btl', '2026-11-06 17:44:35', '2026-12-04 11:14:44'),
+(3, 'Tablet', 'tab', '2026-11-20 19:09:45', '2026-11-20 19:09:45'),
+(4, 'Strip', 'strip', '2026-11-20 19:09:45', '2026-11-20 19:09:45'),
+(5, 'Box', 'box', '2026-11-20 19:09:45', '2026-11-20 19:09:45');
 
 --
 -- Indexes for dumped tables
@@ -1535,7 +2315,9 @@ ALTER TABLE `delivery_items`
   ADD PRIMARY KEY (`id`),
   ADD KEY `delivery_id` (`delivery_id`),
   ADD KEY `distribution_item_id` (`distribution_item_id`),
-  ADD KEY `batch_id` (`batch_id`);
+  ADD KEY `batch_id` (`batch_id`),
+  ADD KEY `idx_delivery_items_delivery_tenant` (`delivery_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_delivery_items_batch_tenant` (`batch_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `distribution_items`
@@ -1635,6 +2417,13 @@ ALTER TABLE `inventory_balances`
   ADD KEY `idx_inventory_balance_location` (`location_id`,`product_id`),
   ADD KEY `fk_inventory_balance_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
   ADD KEY `idx_inventory_balance_batch_identity` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
+
+--
+-- Indexes for table `inventory_layers`
+--
+ALTER TABLE `inventory_layers`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_search` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`);
 
 --
 -- Indexes for table `inventory_locations`
@@ -1865,6 +2654,7 @@ ALTER TABLE `purchase_order_items`
 ALTER TABLE `purchase_returns`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_pr_tenant_number` (`organization_id`,`return_number`),
+  ADD UNIQUE KEY `uq_purchase_returns_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `supplier_id` (`supplier_id`),
   ADD KEY `goods_receipt_id` (`goods_receipt_id`),
   ADD KEY `return_date` (`return_date`),
@@ -1880,7 +2670,9 @@ ALTER TABLE `purchase_return_items`
   ADD PRIMARY KEY (`id`),
   ADD KEY `purchase_return_id` (`purchase_return_id`),
   ADD KEY `goods_receipt_item_id` (`goods_receipt_item_id`),
-  ADD KEY `batch_id` (`batch_id`);
+  ADD KEY `batch_id` (`batch_id`),
+  ADD KEY `idx_purchase_return_items_return_tenant` (`purchase_return_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_purchase_return_items_batch_tenant` (`batch_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `sales`
@@ -1924,6 +2716,7 @@ ALTER TABLE `sales_number_reservations`
 ALTER TABLE `sales_returns`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_sr_tenant_number` (`organization_id`,`return_number`),
+  ADD UNIQUE KEY `uq_sales_returns_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `customer_id` (`customer_id`),
   ADD KEY `delivery_id` (`delivery_id`),
   ADD KEY `return_date` (`return_date`),
@@ -1941,7 +2734,9 @@ ALTER TABLE `sales_return_items`
   ADD KEY `sales_return_id` (`sales_return_id`),
   ADD KEY `delivery_item_id` (`delivery_item_id`),
   ADD KEY `batch_id` (`batch_id`),
-  ADD KEY `fk_sales_return_items_sale_item` (`sale_item_id`);
+  ADD KEY `fk_sales_return_items_sale_item` (`sale_item_id`),
+  ADD KEY `idx_sales_return_items_return_tenant` (`sales_return_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_sales_return_items_batch_tenant` (`batch_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `sale_additional_charges`
@@ -1957,7 +2752,9 @@ ALTER TABLE `sale_items`
   ADD PRIMARY KEY (`id`),
   ADD KEY `sale_id` (`sale_id`),
   ADD KEY `batch_id` (`batch_id`),
-  ADD KEY `idx_sale_items_product_unit` (`product_id`,`unit_id`);
+  ADD KEY `idx_sale_items_product_unit` (`product_id`,`unit_id`),
+  ADD KEY `idx_sale_items_sale_tenant` (`sale_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_sale_items_batch_tenant` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `sale_payments`
@@ -1999,6 +2796,7 @@ ALTER TABLE `stock_movements`
 ALTER TABLE `stock_opnames`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_so_tenant_number` (`organization_id`,`opname_number`),
+  ADD UNIQUE KEY `uq_stock_opnames_identity_tenant_unit` (`id`,`organization_id`,`organization_unit_id`),
   ADD KEY `opname_date` (`opname_date`),
   ADD KEY `status` (`status`),
   ADD KEY `idx_stock_opnames_tenant_unit` (`organization_id`,`organization_unit_id`),
@@ -2011,7 +2809,9 @@ ALTER TABLE `stock_opname_items`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `stock_opname_id_batch_id` (`stock_opname_id`,`batch_id`),
   ADD KEY `product_id` (`product_id`),
-  ADD KEY `batch_id` (`batch_id`);
+  ADD KEY `batch_id` (`batch_id`),
+  ADD KEY `idx_stock_opname_items_opname_tenant` (`stock_opname_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_stock_opname_items_batch_tenant` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `suppliers`
@@ -2059,7 +2859,7 @@ ALTER TABLE `units`
 -- AUTO_INCREMENT for table `active_ingredients`
 --
 ALTER TABLE `active_ingredients`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `cash_transactions`
@@ -2071,19 +2871,19 @@ ALTER TABLE `cash_transactions`
 -- AUTO_INCREMENT for table `categories`
 --
 ALTER TABLE `categories`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
 
 --
 -- AUTO_INCREMENT for table `category_types`
 --
 ALTER TABLE `category_types`
-  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=14;
 
 --
 -- AUTO_INCREMENT for table `customers`
 --
 ALTER TABLE `customers`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `customer_payments`
@@ -2101,31 +2901,31 @@ ALTER TABLE `customer_payment_allocations`
 -- AUTO_INCREMENT for table `customer_types`
 --
 ALTER TABLE `customer_types`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
 
 --
 -- AUTO_INCREMENT for table `deliveries`
 --
 ALTER TABLE `deliveries`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `delivery_items`
 --
 ALTER TABLE `delivery_items`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `distribution_items`
 --
 ALTER TABLE `distribution_items`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `distribution_orders`
 --
 ALTER TABLE `distribution_orders`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `doctors`
@@ -2149,7 +2949,7 @@ ALTER TABLE `expenses`
 -- AUTO_INCREMENT for table `goods_receipts`
 --
 ALTER TABLE `goods_receipts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=15;
 
 --
 -- AUTO_INCREMENT for table `goods_receipt_items`
@@ -2162,6 +2962,12 @@ ALTER TABLE `goods_receipt_items`
 --
 ALTER TABLE `inventory_balances`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `inventory_layers`
+--
+ALTER TABLE `inventory_layers`
+  MODIFY `id` int NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `inventory_locations`
@@ -2197,19 +3003,19 @@ ALTER TABLE `prescription_items`
 -- AUTO_INCREMENT for table `print_templates`
 --
 ALTER TABLE `print_templates`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `products`
 --
 ALTER TABLE `products`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=29;
 
 --
 -- AUTO_INCREMENT for table `product_attributes`
 --
 ALTER TABLE `product_attributes`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=37;
 
 --
 -- AUTO_INCREMENT for table `product_batches`
@@ -2221,13 +3027,13 @@ ALTER TABLE `product_batches`
 -- AUTO_INCREMENT for table `product_dosage_forms`
 --
 ALTER TABLE `product_dosage_forms`
-  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=14;
 
 --
 -- AUTO_INCREMENT for table `product_drug_classes`
 --
 ALTER TABLE `product_drug_classes`
-  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
 
 --
 -- AUTO_INCREMENT for table `product_prices`
@@ -2263,25 +3069,25 @@ ALTER TABLE `product_units`
 -- AUTO_INCREMENT for table `purchase_invoices`
 --
 ALTER TABLE `purchase_invoices`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `purchase_invoice_items`
 --
 ALTER TABLE `purchase_invoice_items`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `purchase_invoice_receipt_allocations`
 --
 ALTER TABLE `purchase_invoice_receipt_allocations`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `purchase_orders`
 --
 ALTER TABLE `purchase_orders`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=9;
 
 --
 -- AUTO_INCREMENT for table `purchase_order_items`
@@ -2323,13 +3129,13 @@ ALTER TABLE `sales_number_reservations`
 -- AUTO_INCREMENT for table `sales_returns`
 --
 ALTER TABLE `sales_returns`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `sales_return_items`
 --
 ALTER TABLE `sales_return_items`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `sale_additional_charges`
@@ -2353,7 +3159,7 @@ ALTER TABLE `sale_payments`
 -- AUTO_INCREMENT for table `sale_sync_requests`
 --
 ALTER TABLE `sale_sync_requests`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
 -- AUTO_INCREMENT for table `stock_movements`
@@ -2365,19 +3171,19 @@ ALTER TABLE `stock_movements`
 -- AUTO_INCREMENT for table `stock_opnames`
 --
 ALTER TABLE `stock_opnames`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `stock_opname_items`
 --
 ALTER TABLE `stock_opname_items`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `suppliers`
 --
 ALTER TABLE `suppliers`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `supplier_payments`
@@ -2395,7 +3201,7 @@ ALTER TABLE `supplier_payment_allocations`
 -- AUTO_INCREMENT for table `units`
 --
 ALTER TABLE `units`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- Constraints for dumped tables
@@ -2420,7 +3226,6 @@ ALTER TABLE `customer_payments`
 --
 ALTER TABLE `customer_payment_allocations`
   ADD CONSTRAINT `fk_cpa_do_tenant` FOREIGN KEY (`distribution_order_id`,`organization_id`,`organization_unit_id`) REFERENCES `distribution_orders` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  ADD CONSTRAINT `fk_cpa_payment` FOREIGN KEY (`customer_payment_id`) REFERENCES `customer_payments` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_cpa_payment_tenant` FOREIGN KEY (`customer_payment_id`,`organization_id`,`organization_unit_id`) REFERENCES `customer_payments` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_cpa_sale_tenant` FOREIGN KEY (`sale_id`,`organization_id`,`organization_unit_id`) REFERENCES `sales` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 
@@ -2436,9 +3241,9 @@ ALTER TABLE `deliveries`
 -- Constraints for table `delivery_items`
 --
 ALTER TABLE `delivery_items`
-  ADD CONSTRAINT `delivery_items_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `delivery_items_delivery_id_foreign` FOREIGN KEY (`delivery_id`) REFERENCES `deliveries` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
-  ADD CONSTRAINT `delivery_items_distribution_item_id_foreign` FOREIGN KEY (`distribution_item_id`) REFERENCES `distribution_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+  ADD CONSTRAINT `delivery_items_distribution_item_id_foreign` FOREIGN KEY (`distribution_item_id`) REFERENCES `distribution_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_delivery_items_batch_tenant` FOREIGN KEY (`batch_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_delivery_items_delivery_tenant` FOREIGN KEY (`delivery_id`,`organization_id`,`organization_unit_id`) REFERENCES `deliveries` (`id`, `organization_id`, `organization_unit_id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
 --
 -- Constraints for table `distribution_items`
@@ -2622,9 +3427,9 @@ ALTER TABLE `purchase_returns`
 -- Constraints for table `purchase_return_items`
 --
 ALTER TABLE `purchase_return_items`
-  ADD CONSTRAINT `purchase_return_items_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `purchase_return_items_goods_receipt_item_id_foreign` FOREIGN KEY (`goods_receipt_item_id`) REFERENCES `goods_receipt_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `purchase_return_items_purchase_return_id_foreign` FOREIGN KEY (`purchase_return_id`) REFERENCES `purchase_returns` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_purchase_return_items_batch_tenant` FOREIGN KEY (`batch_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_purchase_return_items_return_tenant` FOREIGN KEY (`purchase_return_id`,`organization_id`,`organization_unit_id`) REFERENCES `purchase_returns` (`id`, `organization_id`, `organization_unit_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `purchase_return_items_goods_receipt_item_id_foreign` FOREIGN KEY (`goods_receipt_item_id`) REFERENCES `goods_receipt_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `sales`
@@ -2660,10 +3465,10 @@ ALTER TABLE `sales_returns`
 -- Constraints for table `sales_return_items`
 --
 ALTER TABLE `sales_return_items`
+  ADD CONSTRAINT `fk_sales_return_items_batch_tenant` FOREIGN KEY (`batch_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_sales_return_items_return_tenant` FOREIGN KEY (`sales_return_id`,`organization_id`,`organization_unit_id`) REFERENCES `sales_returns` (`id`, `organization_id`, `organization_unit_id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_sales_return_items_sale_item` FOREIGN KEY (`sale_item_id`) REFERENCES `sale_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `sales_return_items_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `sales_return_items_delivery_item_id_foreign` FOREIGN KEY (`delivery_item_id`) REFERENCES `delivery_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `sales_return_items_sales_return_id_foreign` FOREIGN KEY (`sales_return_id`) REFERENCES `sales_returns` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `sales_return_items_delivery_item_id_foreign` FOREIGN KEY (`delivery_item_id`) REFERENCES `delivery_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `sale_additional_charges`
@@ -2675,10 +3480,10 @@ ALTER TABLE `sale_additional_charges`
 -- Constraints for table `sale_items`
 --
 ALTER TABLE `sale_items`
+  ADD CONSTRAINT `fk_sale_items_batch_tenant` FOREIGN KEY (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `product_id`, `organization_id`, `organization_unit_id`),
   ADD CONSTRAINT `fk_sale_items_product_unit` FOREIGN KEY (`product_id`,`unit_id`) REFERENCES `product_units` (`product_id`, `unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `sale_items_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `sale_items_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `sale_items_sale_id_foreign` FOREIGN KEY (`sale_id`) REFERENCES `sales` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_sale_items_sale_tenant` FOREIGN KEY (`sale_id`,`organization_id`,`organization_unit_id`) REFERENCES `sales` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `sale_items_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `sale_payments`
@@ -2711,9 +3516,9 @@ ALTER TABLE `stock_opnames`
 -- Constraints for table `stock_opname_items`
 --
 ALTER TABLE `stock_opname_items`
-  ADD CONSTRAINT `stock_opname_items_batch_id_foreign` FOREIGN KEY (`batch_id`) REFERENCES `product_batches` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `stock_opname_items_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  ADD CONSTRAINT `stock_opname_items_stock_opname_id_foreign` FOREIGN KEY (`stock_opname_id`) REFERENCES `stock_opnames` (`id`) ON DELETE CASCADE ON UPDATE CASCADE;
+  ADD CONSTRAINT `fk_stock_opname_items_batch_tenant` FOREIGN KEY (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`, `product_id`, `organization_id`, `organization_unit_id`),
+  ADD CONSTRAINT `fk_stock_opname_items_opname_tenant` FOREIGN KEY (`stock_opname_id`,`organization_id`,`organization_unit_id`) REFERENCES `stock_opnames` (`id`, `organization_id`, `organization_unit_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT `stock_opname_items_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `supplier_payments`
