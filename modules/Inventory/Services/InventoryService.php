@@ -133,8 +133,9 @@ class InventoryService
                 p.name AS product_name,
                 COALESCE(SUM(
                     CASE
-                        WHEN pb.status = 'available'
-                         AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+                        WHEN ib.batch_id = 0
+                          OR (pb.status = 'available'
+                              AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
                         THEN ib.quantity_available
                         ELSE 0
                     END
@@ -1003,30 +1004,24 @@ class InventoryService
                 );
             }
 
-            // Lock batch agar snapshot diambil secara konsisten.
+            // Snapshot saldo lokasi mencakup produk tanpa lot (batch_id = 0)
+            // maupun produk yang memakai lot. Lock dilakukan pada baris saldo.
             $batches = $this->db->query(
-                "SELECT
-                    pb.id,
-                    pb.product_id,
-                    ib.quantity_on_hand AS quantity_remaining
+                "SELECT ib.product_id, ib.batch_id,
+                        ib.quantity_on_hand AS quantity_remaining
                  FROM inventory_balances ib
-                 INNER JOIN product_batches pb
-                    ON pb.id = ib.batch_id
-                   AND pb.organization_id = ib.organization_id
-                   AND pb.organization_unit_id = ib.organization_unit_id
-                   AND pb.product_id = ib.product_id
                  WHERE ib.organization_id = ?
                    AND ib.organization_unit_id = ?
                    AND ib.location_id = ?
                    AND ib.quantity_on_hand > 0
-                 ORDER BY pb.product_id ASC, pb.id ASC
+                 ORDER BY ib.product_id ASC, ib.batch_id ASC
                  FOR UPDATE",
                 [$tenant['organization_id'], $tenant['organization_unit_id'], $locationId]
             )->getResultArray();
 
             if (empty($batches)) {
                 throw new RuntimeException(
-                    'Tidak ada batch tersedia untuk stock opname.'
+                    'Tidak ada saldo persediaan pada lokasi yang dipilih untuk stock opname.'
                 );
             }
 
@@ -1054,7 +1049,7 @@ class InventoryService
                 $items[] = [
                     'stock_opname_id'    => (int) $opnameId,
                     'product_id'         => (int) $batch['product_id'],
-                    'batch_id'           => (int) $batch['id'],
+                    'batch_id'           => (int) $batch['batch_id'],
                     'system_quantity'    => round(
                         (float) $batch['quantity_remaining'],
                         3
@@ -1322,36 +1317,29 @@ class InventoryService
                     );
                 }
 
-                $batchId = (int) $item['batch_id'];
-
-                if ($batchId <= 0) {
-                    throw new RuntimeException(
-                        'Batch pada item stock opname tidak valid.'
-                    );
+                $batchId = (int) ($item['batch_id'] ?? 0);
+                // 0 adalah identitas saldo produk yang tidak memakai lot.
+                if ($batchId > 0) {
+                    $batchIds[] = $batchId;
                 }
-
-                $batchIds[] = $batchId;
             }
 
             $batchIds = array_values(array_unique($batchIds));
             sort($batchIds);
 
-            // Lock seluruh batch sekaligus dengan urutan ID.
-            $placeholders = implode(
-                ',',
-                array_fill(0, count($batchIds), '?')
-            );
-
-            $batches = $this->db->query(
-                "SELECT *
-             FROM product_batches
-             WHERE id IN ({$placeholders})
-               AND organization_id = ?
-               AND organization_unit_id = ?
-             ORDER BY id ASC
-             FOR UPDATE",
-                array_merge($batchIds, [$tenant['organization_id'], $tenant['organization_unit_id']])
-            )->getResultArray();
+            // Hanya identitas lot (> 0) yang perlu dikunci pada product_batches.
+            $batches = [];
+            if ($batchIds !== []) {
+                $placeholders = implode(',', array_fill(0, count($batchIds), '?'));
+                $batches = $this->db->query(
+                    "SELECT * FROM product_batches
+                     WHERE id IN ({$placeholders})
+                       AND organization_id = ?
+                       AND organization_unit_id = ?
+                     ORDER BY id ASC FOR UPDATE",
+                    array_merge($batchIds, [$tenant['organization_id'], $tenant['organization_unit_id']])
+                )->getResultArray();
+            }
 
             $batchMap = [];
 
@@ -1367,21 +1355,14 @@ class InventoryService
 
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
-                $batchId = (int) $item['batch_id'];
+                $batchId = (int) ($item['batch_id'] ?? 0);
+                $batch = $batchId > 0 ? ($batchMap[$batchId] ?? null) : null;
 
-                $batch = $batchMap[$batchId] ?? null;
-
-                if (!$batch) {
-                    throw new RuntimeException(
-                        "Batch ID {$batchId} tidak ditemukan."
-                    );
+                if ($batchId > 0 && $batch === null) {
+                    throw new RuntimeException("Batch ID {$batchId} tidak ditemukan.");
                 }
 
-                // Pastikan item tidak menunjuk batch produk lain.
-                if (
-                    (int) $batch['product_id'] !==
-                    (int) $item['product_id']
-                ) {
+                if ($batch !== null && (int) $batch['product_id'] !== (int) $item['product_id']) {
                     throw new RuntimeException(
                         "Produk pada batch {$batch['batch_number']} tidak sesuai dengan item opname."
                     );
@@ -1410,9 +1391,8 @@ class InventoryService
                 )->getRowArray();
 
                 if ($balance === null) {
-                    throw new RuntimeException(
-                        "Saldo batch {$batch['lot_code']} tidak ditemukan pada lokasi opname."
-                    );
+                    $identityLabel = $batch !== null ? 'batch ' . $batch['lot_code'] : 'produk #' . (int) $item['product_id'];
+                    throw new RuntimeException("Saldo {$identityLabel} tidak ditemukan pada lokasi opname.");
                 }
 
                 $currentQuantity = round(
@@ -1427,9 +1407,8 @@ class InventoryService
 
                 // Optimistic concurrency check.
                 if (abs($currentQuantity - $systemQuantity) > 0.0005) {
-                    throw new RuntimeException(
-                        "Saldo batch {$batch['batch_number']} telah berubah sejak stock opname dibuat. Posting dibatalkan."
-                    );
+                    $identityLabel = $batch !== null ? 'batch ' . $batch['batch_number'] : 'produk #' . (int) $item['product_id'];
+                    throw new RuntimeException("Saldo {$identityLabel} telah berubah sejak stock opname dibuat. Posting dibatalkan.");
                 }
 
                 $difference = round(
@@ -1438,35 +1417,25 @@ class InventoryService
                 );
 
                 if ((float) $balance['quantity_reserved'] - $countedQuantity > 0.0005) {
-                    throw new RuntimeException(
-                        "Jumlah fisik batch {$batch['lot_code']} lebih kecil dari stok yang sedang direservasi."
-                    );
+                    $identityLabel = $batch !== null ? 'batch ' . $batch['lot_code'] : 'produk #' . (int) $item['product_id'];
+                    throw new RuntimeException("Jumlah fisik {$identityLabel} lebih kecil dari stok yang sedang direservasi.");
                 }
 
-                // Perbarui saldo lokasi hasil hitung fisik.
+                $unitCost = (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
                 $this->inventoryBalances->syncBatchBalance(
-                    $tenant['organization_id'],
-                    $tenant['organization_unit_id'],
-                    $locationId,
-                    (int) $item['product_id'],
-                    $batchId,
-                    $countedQuantity,
-                    (float) $batch['unit_cost']
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $locationId, (int) $item['product_id'], $batchId,
+                    $countedQuantity, $unitCost
                 );
 
-                // product_batches.quantity_remaining adalah agregat lintas lokasi.
-                $aggregateQuantity = round(
-                    (float) $batch['quantity_remaining'] + $difference,
-                    3
-                );
-
-                if ($aggregateQuantity < -0.0005 || !$this->productBatchModel->update(
-                    $batchId,
-                    ['quantity_remaining' => max(0, $aggregateQuantity)]
-                )) {
-                    throw new RuntimeException(
-                        "Gagal memperbarui agregat batch {$batch['lot_code']}."
-                    );
+                // product_batches.quantity_remaining hanya agregat untuk item lot.
+                if ($batch !== null) {
+                    $aggregateQuantity = round((float) $batch['quantity_remaining'] + $difference, 3);
+                    if ($aggregateQuantity < -0.0005 || !$this->productBatchModel->update(
+                        $batchId, ['quantity_remaining' => max(0, $aggregateQuantity)]
+                    )) {
+                        throw new RuntimeException("Gagal memperbarui agregat batch {$batch['lot_code']}.");
+                    }
                 }
 
                 // Simpan selisih untuk semua item, termasuk selisih nol.
@@ -1508,7 +1477,7 @@ class InventoryService
                     'reference_id'   => $opnameId,
                     'quantity_in'    => $quantityIn,
                     'quantity_out'   => $quantityOut,
-                    'unit_cost'      => (float) $batch['unit_cost'],
+                    'unit_cost'      => $unitCost,
                     'notes'          => 'Penyesuaian Stock Opname ' .
                         $opname['opname_number'],
                     'created_by'     => $userId,
