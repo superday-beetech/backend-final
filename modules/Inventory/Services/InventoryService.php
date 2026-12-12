@@ -918,13 +918,22 @@ class InventoryService
                 } elseif ($policy['tracking_method'] !== 'none') {
                     throw new RuntimeException('Baris transfer tanpa batch hanya berlaku untuk produk dengan tracking_method=none.');
                 }
-                $source = $this->db->table('inventory_balances')
-                    ->where('organization_id', $tenant['organization_id'])
-                    ->where('organization_unit_id', $tenant['organization_unit_id'])
-                    ->where('location_id', $fromId)
-                    ->where('product_id', $productId)
-                    ->where('batch_id', $batchId)
-                    ->get()->getRowArray();
+                $source = $this->db->query(
+                    'SELECT * FROM inventory_balances
+                     WHERE organization_id = ?
+                       AND organization_unit_id = ?
+                       AND location_id = ?
+                       AND product_id = ?
+                       AND batch_id = ?
+                     FOR UPDATE',
+                    [
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $fromId,
+                        $productId,
+                        $batchId,
+                    ]
+                )->getRowArray();
 
                 if ($source === null || (float) $source['quantity_available'] + 0.000001 < $quantity) {
                     throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk transfer batch ' . $batchId . '.');
