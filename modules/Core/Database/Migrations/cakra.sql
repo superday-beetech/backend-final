@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 10, 2026 at 03:44 AM
+-- Generation Time: Dec 12, 2026 at 10:22 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -155,6 +155,35 @@ CREATE TABLE `auth_identities` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+--
+-- Dumping data for table `auth_identities`
+--
+
+INSERT INTO `auth_identities` (`id`, `user_id`, `type`, `name`, `secret`, `secret2`, `expires`, `extra`, `force_reset`, `last_used_at`, `created_at`, `updated_at`) VALUES
+(1, 1, 'email_password', 'hactived@gmail.com', '', '$2y$12$E.g7hnyXDnbQF6BFX8AJBOkT867JAYpuLaTw1pE6fAI8GEIlk5kvy', NULL, NULL, 0, '2026-12-12 12:09:35', '2026-10-19 21:33:03', '2026-12-12 12:09:35'),
+(2, 2, 'email_password', NULL, 'coba@coba.com', '$2y$12$FZzmKjMl9O4E2ZfgPO87ZeJz6SZScqLfXyYyOJr6bX0SetxejAruG', NULL, NULL, 0, '2026-10-23 17:26:57', '2026-10-20 22:30:49', '2026-10-23 17:26:57'),
+(3, 3, 'email_password', NULL, 'abc@abc.com', '$2y$12$zN1Q3ubHDKppL1qhTC1G9.mURvJoVPp0avgUWbpBMqC.vsV1HZfKm', NULL, NULL, 0, NULL, '2026-10-21 00:47:57', '2026-10-21 00:47:57'),
+(4, 1, 'access_token', 'web_erp', '400c4f7fd67cd084d8655afba87ebea2abc765eef4f3325cc33ba2decebe18a4', NULL, '2026-10-30 02:04:04', 'a:1:{i:0;s:1:\"*\";}', 0, NULL, '2026-10-30 01:49:04', '2026-10-30 01:49:04'),
+(5, 1, 'access_token', 'web_erp', '85ffa589fcd146c8cdf2a6de536638d0ee8b14ec544a29f4ad3465557435e5c9', NULL, '2026-10-30 02:06:18', 'a:1:{i:0;s:1:\"*\";}', 0, NULL, '2026-10-30 01:51:18', '2026-10-30 01:51:18'),
+(6, 1, 'access_token', 'web_erp', '1fc7b9a2d3c9f8dba1b3a37c6e38532aef1614e6a0108cbf5e8059be50dfa3ab', NULL, '2026-10-30 02:06:44', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 01:55:26', '2026-10-30 01:51:44', '2026-10-30 01:55:26'),
+(7, 1, 'access_token', 'web_erp', 'ff7150ab0ce8d070ab25c80e4b4f18682fd8f343fdd34d91f5e5eb0c411acdd8', NULL, '2026-10-30 02:12:16', 'a:1:{i:0;s:1:\"*\";}', 0, NULL, '2026-10-30 01:57:16', '2026-10-30 01:57:16'),
+(8, 1, 'access_token', 'web_erp', '2f08d034f806be0833f388ab17f1281dcc89eb54825da7e0f0b8417add1e0303', NULL, '2026-10-30 02:17:37', 'a:1:{i:0;s:1:\"*\";}', 0, NULL, '2026-10-30 02:02:37', '2026-10-30 02:02:37'),
+(9, 1, 'access_token', 'web_erp', '448354221a90c71c64cd28cbb06f735694215a1f0cd031ce156d15a2d6b3a08e', NULL, '2026-10-30 02:20:15', 'a:1:{i:0;s:1:\"*\";}', 0, NULL, '2026-10-30 02:05:15', '2026-10-30 02:05:15'),
+(10, 1, 'access_token', 'web_erp', '41c8d9b9db6098c2fb8dfc0bfec482573d32291380eaa781aeb6d055c12da106', NULL, '2026-10-30 02:24:37', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 02:11:38', '2026-10-30 02:09:37', '2026-10-30 02:11:38'),
+(11, 1, 'access_token', 'web_erp', '8a26f93e804d6c712fd7e5df5521338c6159a2bdb5493d268a14388ff577ba2f', NULL, '2026-10-30 02:38:24', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 02:33:21', '2026-10-30 02:23:24', '2026-10-30 02:33:21'),
+(12, 1, 'access_token', 'web_erp', '04b34c0936832638cd09ebdc1e235e62f85f382193efb204c06c54d266337df2', NULL, '2026-10-30 03:01:24', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 02:58:47', '2026-10-30 02:46:24', '2026-10-30 02:58:47'),
+(13, 1, 'access_token', 'web_erp', '01a5ead928950c089021aca76c1cd355ab6e2c68bd96c7e7ab114e40dbcb4c94', NULL, '2026-10-30 03:17:00', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 03:16:55', '2026-10-30 03:02:00', '2026-10-30 03:16:55'),
+(14, 1, 'access_token', 'web_erp', '2fc9d1ea1b33fa17e2f263bbb26d807aa99cb9ca558ad49d4790a9c6ba242085', NULL, '2026-10-30 03:39:51', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 03:38:31', '2026-10-30 03:24:51', '2026-10-30 03:38:31'),
+(15, 1, 'access_token', 'web_erp', 'f971113c910057f41d16d937e118dd10583112b7a973cc06ac2869bc402bdc51', NULL, '2026-10-30 04:00:16', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 03:55:49', '2026-10-30 03:45:16', '2026-10-30 03:55:49'),
+(16, 1, 'access_token', 'web_erp', '05ea56e1849f4513cd078fe818d7530522bca00068b21a9e23e80024d217c017', NULL, '2026-10-30 04:11:19', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 03:57:34', '2026-10-30 03:56:19', '2026-10-30 03:57:34'),
+(17, 1, 'access_token', 'web_erp', '73ad167ad42aab9d0db906781602b828789822a374c9308bea36ae0c0eee0fbc', NULL, '2026-10-30 13:02:40', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 12:50:48', '2026-10-30 12:47:40', '2026-10-30 12:50:48'),
+(18, 1, 'access_token', 'web_erp', 'eeb73cb3f6dd3835edff893431283b1d5b2606e5ebcb8890302eba3189959d25', NULL, '2026-10-30 13:50:01', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 13:47:58', '2026-10-30 13:35:01', '2026-10-30 13:47:58'),
+(19, 1, 'access_token', 'web_erp', '62e1718ee75b857c84e7acd8f94ad0bb6d5f48b265e21c0abda7f549f32cdde8', NULL, '2026-10-30 14:06:18', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 14:04:43', '2026-10-30 13:51:18', '2026-10-30 14:04:43'),
+(20, 1, 'access_token', 'web_erp', '9be3bca1569db83b8105550e9a043e202df89ace20fba95f5ae7fb3b675d3cea', NULL, '2026-10-30 14:26:50', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 14:20:12', '2026-10-30 14:11:50', '2026-10-30 14:20:12'),
+(21, 1, 'access_token', 'web_erp', 'bc8088c0e30c50ff8c067519ff8767b034103ec2a9469285edb76d35b398ec59', NULL, '2026-10-30 14:45:10', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 14:41:51', '2026-10-30 14:30:10', '2026-10-30 14:41:51'),
+(22, 1, 'access_token', 'web_erp', 'ebc24e7df6149b9eeee15c631d102f4cd95e687ac27ed5cf886a3583cd7c521d', NULL, '2026-10-30 15:45:39', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 15:41:44', '2026-10-30 15:30:39', '2026-10-30 15:41:44'),
+(23, 1, 'access_token', 'web_erp', 'b0fc9cea2eac5e18421b6e4ca3173af43b725ac04cfb9cae19d77b6c88586714', NULL, '2026-10-30 16:15:05', 'a:1:{i:0;s:1:\"*\";}', 0, '2026-10-30 16:14:43', '2026-10-30 16:00:05', '2026-10-30 16:14:43');
+
 -- --------------------------------------------------------
 
 --
@@ -300,7 +329,15 @@ INSERT INTO `auth_logins` (`id`, `ip_address`, `user_agent`, `id_type`, `identif
 (180, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-09 14:12:53', 1),
 (181, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-09 14:19:43', 1),
 (182, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-09 20:42:33', 1),
-(183, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-10 09:47:23', 1);
+(183, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-10 09:47:23', 1),
+(184, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-10 13:30:00', 1),
+(185, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-10 15:55:57', 1),
+(186, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-10 23:18:59', 1),
+(187, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-11 02:29:24', 1),
+(188, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-11 17:55:39', 1),
+(189, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-11 23:09:33', 1),
+(190, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-11 23:17:00', 1),
+(191, '127.0.0.1', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36', 'username', 'hactived', 1, '2026-12-12 12:09:35', 1);
 
 -- --------------------------------------------------------
 
@@ -1321,7 +1358,7 @@ INSERT INTO `menus` (`id`, `title`, `slug`, `url`, `icon`, `parent_id`, `positio
 (95, 'Manajemen Sistem', NULL, '#', 'Boxes', 0, 'sidebar', 'frontend', 4, NULL, 0, 1, NULL, '2026-11-18 02:12:34'),
 (96, 'Pengaturan', NULL, 'backend/setting', 'Tags', 95, 'sidebar', 'frontend', 3, NULL, 0, 1, NULL, '2026-11-18 02:12:52'),
 (97, 'Stok Produk', NULL, 'divider', 'Warehouse', 0, 'sidebar', 'frontend', 3, NULL, 0, 1, NULL, '2026-11-11 12:14:14'),
-(98, 'Homes2s', NULL, 'divider', 'LineChart', 0, 'sidebar', 'frontend', 2, NULL, 0, 1, NULL, '2026-12-04 12:09:28'),
+(98, 'System', NULL, 'dashboard/system', 'LineChart', 0, 'sidebar', 'frontend', 2, NULL, 0, 1, NULL, '2026-12-11 18:01:48'),
 (99, 'Beranda Utama', NULL, 'home', 'Home', 0, 'topbar', 'frontend', 1, NULL, 0, 1, NULL, '2026-11-02 04:34:03'),
 (100, 'Panduan Sistem', NULL, 'guide', 'BookOpen', 0, 'topbar', 'frontend', 2, NULL, 0, 1, NULL, '2026-11-02 04:34:03'),
 (110, 'Notifikasi', NULL, 'notifications', 'Bell', 0, 'topbar', 'frontend', 2, NULL, 0, 1, NULL, '2026-11-02 04:34:03'),
@@ -1335,7 +1372,7 @@ INSERT INTO `menus` (`id`, `title`, `slug`, `url`, `icon`, `parent_id`, `positio
 (118, 'User Group', NULL, 'rbac/user-groups', 'ListChecks', 116, 'sidebar', 'frontend', 5, NULL, 0, 1, '2026-10-18 20:29:50', '2026-11-11 12:14:14'),
 (119, 'Superadmin', NULL, 'backend/dashboard', 'Crown', 0, 'sidebar', 'frontend', 6, NULL, 0, 1, '2026-10-18 20:33:47', '2026-11-11 12:14:14'),
 (200, 'Route', NULL, 'route-registry', 'Route', 119, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-10-18 20:33:47', '2026-11-11 12:14:14'),
-(201, 'Email Templates', NULL, 'backend/email-templates', 'Mail', 209, 'sidebar', 'frontend', 8, NULL, 0, 1, '2026-10-22 14:08:19', '2026-11-11 12:14:14'),
+(201, 'Email Templates', NULL, 'backend/email-templates', 'Mail', 209, 'sidebar', 'frontend', 7, NULL, 0, 1, '2026-10-22 14:08:19', '2026-11-11 12:14:14'),
 (202, 'Label', 'settings', 'templates/label-designer', 'Settings', 0, 'sidebar', 'frontend', 10, NULL, 0, 1, '2026-10-23 05:27:40', '2026-11-19 04:07:21'),
 (203, 'Templates', 'backend', 'templates', 'Link', 0, 'sidebar', 'frontend', 11, NULL, 0, 1, '2026-10-23 05:39:26', '2026-11-19 03:58:30'),
 (204, 'Memberships', 'organization-memberships', 'core/organization/organization-membership', 'UserPlus', 119, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-10-27 01:12:43', '2026-11-28 06:32:17'),
@@ -1344,35 +1381,35 @@ INSERT INTO `menus` (`id`, `title`, `slug`, `url`, `icon`, `parent_id`, `positio
 (207, 'Dashboard', NULL, 'dashboard', 'LayoutDashboard', 0, 'topbar', 'frontend', 1, NULL, 0, 1, '2026-11-02 03:54:02', '2026-11-02 04:34:03'),
 (208, 'Login', NULL, 'login', 'LogIn', 0, 'quick_links', 'frontend', 1, NULL, 0, 1, '2026-11-02 03:55:28', '2026-11-02 03:55:28'),
 (209, 'Pharmacy', NULL, 'pharmacy/dashboard', 'Pill', 0, 'sidebar', 'frontend', 8, NULL, 0, 1, '2026-11-06 17:17:36', '2026-11-11 12:14:14'),
-(210, 'Master Data', NULL, '/pharmacy', 'Database', 209, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 18:58:19', '2026-11-11 12:14:14'),
+(210, 'Dashboard', NULL, 'sales/main', 'Database', 307, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 18:58:19', '2026-12-11 19:51:57'),
 (211, 'Category', NULL, 'master/category', 'Tags', 321, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 18:59:12', '2026-11-23 04:37:01'),
 (212, 'Unit', NULL, 'master/unit', 'Ruler', 321, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 19:04:27', '2026-11-23 04:37:10'),
-(213, 'Pengadaan', NULL, 'pharmacy/procurement-api', 'ShoppingCart', 209, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 19:05:06', '2026-11-18 02:06:22'),
+(213, 'Pengadaan', NULL, 'pharmacy/procurement-api', 'ShoppingCart', 209, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 19:05:06', '2026-11-18 02:06:22'),
 (214, 'Customer', NULL, 'master/customer', 'UserRound', 223, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 19:06:07', '2026-11-23 04:37:19'),
 (215, 'Product', NULL, 'master/product', 'Package', 223, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-06 19:06:33', '2026-11-23 04:37:29'),
 (216, 'Pesanan Pembelian', NULL, 'pharmacy/procurement/purchaseOrder', 'ClipboardList', 213, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 19:09:07', '2026-11-11 12:14:14'),
 (217, 'Penerimaan Barang', NULL, 'pharmacy/procurement/goodsReceipt', 'PackageCheck', 213, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 19:41:48', '2026-11-11 12:14:14'),
-(218, 'Persediaan', NULL, 'pharmacy/stock-overview', 'Warehouse', 209, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-11-06 20:52:53', '2026-11-18 02:11:58'),
-(219, 'Ringkasan Stok', NULL, 'pharmacy/inventory/stock-overview', 'BarChart3', 218, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 20:53:33', '2026-11-11 12:14:14'),
-(220, 'Batch Produk', NULL, 'pharmacy/inventory/product-batch', 'Layers', 218, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 20:54:37', '2026-11-11 12:14:14'),
-(221, 'Mutasi Stok', NULL, 'pharmacy/inventory/stock-movements', 'ArrowLeftRight', 218, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-06 20:55:04', '2026-11-11 12:14:14'),
-(222, 'Stock Opname', NULL, 'pharmacy/inventory/stock-opname', 'ClipboardCheck', 218, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-11-06 21:49:41', '2026-11-11 12:14:14'),
+(218, 'Persediaan', NULL, 'pharmacy/stock-overview', 'Warehouse', 209, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-06 20:52:53', '2026-11-18 02:11:58'),
+(219, 'Ringkasan Stok', NULL, 'inventory/stock-overview', 'BarChart3', 218, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 20:53:33', '2026-12-11 20:47:49'),
+(220, 'Batch Produk', NULL, 'inventory/product-batch', 'Layers', 218, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 20:54:37', '2026-12-11 20:47:58'),
+(221, 'Mutasi Stok', NULL, 'inventory/stock-movements', 'ArrowLeftRight', 218, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-06 20:55:04', '2026-12-11 20:48:18'),
+(222, 'Stock Opname', NULL, 'inventory/stock-opname', 'ClipboardCheck', 218, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-11-06 21:49:41', '2026-12-11 20:48:29'),
 (223, 'Master Data', NULL, 'pharmacy/master/master', 'Database', 0, 'sidebar', 'frontend', 7, NULL, 0, 1, '2026-11-06 22:11:40', '2026-11-14 21:53:21'),
 (224, 'Supplier', NULL, 'master/supplier', 'Truck', 223, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-11-06 23:33:30', '2026-11-23 04:37:50'),
-(225, 'Distribusi', NULL, 'pharmacy/distribution/distribution-order', 'Truck', 209, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-06 23:36:08', '2026-11-18 02:11:23'),
+(225, 'Distribusi', NULL, 'pharmacy/distribution/distribution-order', 'Truck', 209, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 23:36:08', '2026-11-18 02:11:23'),
 (226, 'Dokumen Pengiriman', NULL, 'pharmacy/distribution/delivery', 'FileText', 225, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-06 23:36:53', '2026-11-11 12:14:14'),
 (227, 'Pesanan Distribusi', NULL, 'pharmacy/distribution/distribution-order', 'ClipboardList', 225, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-06 23:37:44', '2026-11-11 12:14:14'),
-(228, 'Keuangan', NULL, '#', 'Wallet', 209, 'sidebar', 'frontend', 5, NULL, 0, 1, '2026-11-07 01:36:21', '2026-11-11 12:14:14'),
+(228, 'Keuangan', NULL, '#', 'Wallet', 209, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-11-07 01:36:21', '2026-11-11 12:14:14'),
 (229, 'Supplier Payment', NULL, 'pharmacy/finance/supplier-payment', 'CreditCard', 228, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-07 02:32:04', '2026-11-11 12:14:14'),
 (300, 'Pelanggan', NULL, 'pharmacy/finance/customer-payment', 'UserRound', 228, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-07 02:32:53', '2026-11-11 12:14:14'),
 (301, 'Pengeluaran', NULL, 'pharmacy/finance/expense', 'Receipt', 228, 'sidebar', 'frontend', 4, NULL, 0, 1, '2026-11-07 02:35:54', '2026-11-11 12:14:14'),
 (302, 'Transaksi Cash', NULL, 'pharmacy/finance/cash-transaction', 'Banknote', 228, 'sidebar', 'frontend', 5, NULL, 0, 1, '2026-11-07 02:36:53', '2026-11-11 12:14:14'),
 (303, 'Dashboard', NULL, 'pharmacy/finance/finance-dashboard', 'PieChart', 228, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-07 02:39:45', '2026-11-11 12:14:14'),
 (304, 'Laporan Stok', NULL, 'pharmacy/report/stock-summary', 'FileBarChart', 305, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-07 02:58:33', '2026-11-11 12:14:14'),
-(305, 'Laporan', NULL, '#', 'FileText', 209, 'sidebar', 'frontend', 6, NULL, 0, 1, '2026-11-07 02:58:58', '2026-11-11 12:14:14'),
+(305, 'Laporan', NULL, '#', 'FileText', 209, 'sidebar', 'frontend', 5, NULL, 0, 1, '2026-11-07 02:58:58', '2026-11-11 12:14:14'),
 (306, 'Kartu Stok', NULL, 'pharmacy/report/stock-card', 'CreditCard', 305, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-11-07 03:59:10', '2026-11-11 12:14:14'),
 (307, 'Sales', NULL, '#', 'ShoppingBag', 0, 'sidebar', 'frontend', 9, NULL, 0, 1, '2026-11-08 19:03:13', '2026-11-11 12:14:14'),
-(308, 'Cashier', NULL, 'sales/pos', 'Calculator', 307, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-11-08 19:03:55', '2026-11-11 12:14:14'),
+(308, 'Cashier', NULL, 'sales/pos', 'Calculator', 307, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-08 19:03:55', '2026-11-11 12:14:14'),
 (309, 'POS Kasir', NULL, '/pharmacy/pos', 'ShoppingCart', 0, 'apps', 'frontend', 1, 'Transaksi penjualan cepat', 0, 1, '2026-11-18 02:21:17', '2026-11-18 02:26:50'),
 (310, 'Produk & Stoks', NULL, '/master/products', 'Package', 0, 'apps', 'frontend', 2, 'Master barang & batch', 0, 1, '2026-11-18 02:27:43', '2026-11-18 02:27:43'),
 (311, 'Pelanggan & Mitra', NULL, '/master/customers', 'Users', 0, 'apps', 'frontend', 3, 'Data member & supplier', 0, 1, '2026-11-18 02:31:45', '2026-11-18 02:31:45'),
@@ -1383,9 +1420,11 @@ INSERT INTO `menus` (`id`, `title`, `slug`, `url`, `icon`, `parent_id`, `positio
 (316, 'Bentuk Sediaan', NULL, 'master/dosage-form', 'House', 321, 'sidebar', 'frontend', 3, NULL, 0, 1, '2026-11-22 21:26:15', '2026-11-23 04:38:02'),
 (317, 'Dokter', NULL, 'master/doctor', 'Doctor', 223, 'sidebar', 'frontend', 5, NULL, 0, 1, '2026-11-23 05:09:08', '2026-11-23 05:09:08'),
 (318, 'Setting', NULL, 'core/settings', 'Server', 95, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-12-04 10:17:50', '2026-12-09 20:07:54'),
-(319, 'Purchase Invoice', NULL, 'pharmacy/purchase-invoice', 'X', 209, 'sidebar', 'frontend', 7, NULL, 0, 1, '2026-12-07 15:48:08', '2026-12-07 15:48:08'),
+(319, 'Purchase Invoice', NULL, 'pharmacy/purchase-invoice', 'X', 209, 'sidebar', 'frontend', 6, NULL, 0, 1, '2026-12-07 15:48:08', '2026-12-07 15:48:08'),
 (320, 'Organization Unit Type', NULL, 'core/organization/OrganizationUnitType', 'X', 119, 'sidebar', 'frontend', 5, NULL, 0, 1, '2026-12-09 10:22:05', '2026-12-09 10:29:29'),
-(321, 'Master', NULL, 'core/organization/organization-unit-type', 'FolderArchive', 223, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-12-09 10:22:47', '2026-12-09 20:04:42');
+(321, 'Master', NULL, 'core/organization/organization-unit-type', 'FolderArchive', 223, 'sidebar', 'frontend', 1, NULL, 0, 1, '2026-12-09 10:22:47', '2026-12-09 20:04:42'),
+(322, 'History', NULL, 'sales/history', 'ClipboardList', 307, 'sidebar', 'frontend', 2, NULL, 0, 1, '2026-12-11 19:53:43', '2026-12-11 19:53:43'),
+(323, 'Transfer', NULL, 'inventory/transfer', 'Database', 218, 'sidebar', 'frontend', 12, NULL, 0, 1, '2026-12-11 20:26:50', '2026-12-11 20:29:05');
 
 -- --------------------------------------------------------
 
@@ -1766,6 +1805,7 @@ INSERT INTO `menu_groups` (`menu_id`, `group_name`) VALUES
 (96, 'superadmin'),
 (97, 'admin'),
 (98, 'admin'),
+(98, 'superadmin'),
 (99, 'developer'),
 (99, 'superadmin'),
 (99, 'user'),
@@ -1953,7 +1993,11 @@ INSERT INTO `menu_groups` (`menu_id`, `group_name`) VALUES
 (320, 'admin'),
 (320, 'superadmin'),
 (321, 'admin'),
-(321, 'superadmin');
+(321, 'superadmin'),
+(322, 'admin'),
+(322, 'superadmin'),
+(323, 'admin'),
+(323, 'superadmin');
 
 -- --------------------------------------------------------
 
@@ -2708,20 +2752,13 @@ CREATE TABLE `sessions` (
 --
 
 INSERT INTO `sessions` (`id`, `ip_address`, `timestamp`, `data`) VALUES
-('ci_session:0c693a941d6e1e63bafbbc1968cbf81a', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739363837323039363b637372665f746f6b656e5f6e616d657c733a33323a223030623032343663636431666338313733613939646536343131656130363330223b5f63695f70726576696f75735f75726c7c733a32383a2268747470733a2f2f63616b72612e746573742f61636e2f6c6f67696e223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d),
-('ci_session:21283c6301ebd86611e51701b3ae9e7a', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363832343035373b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a34313a2268747470733a2f2f63616b72612e746573742f61636e2f6261636b656e642f6e617669676174696f6e223b),
-('ci_session:2494697c1f4a5ccff063fee4bb39e370', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739363837303832323b637372665f746f6b656e5f6e616d657c733a33323a223464626136313531636336376639336536376337316539653064313861623832223b5f63695f70726576696f75735f75726c7c733a31393a2268747470733a2f2f63616b72612e746573742f223b),
-('ci_session:30f21c1283d332d53f33a05e046bc405', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833363436383b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a33383a2268747470733a2f2f63616b72612e746573742f61636e2f6d61737465722f637573746f6d6572223b),
-('ci_session:3e1577df6089486fe3d89cdd1c862d98', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833373237343b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a34313a2268747470733a2f2f63616b72612e746573742f61636e2f6261636b656e642f6e617669676174696f6e223b),
-('ci_session:48a176ddaff6d8488550728ff63b8bcd', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833373237343b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a33373a2268747470733a2f2f63616b72612e746573742f61636e2f6d61737465722f70726f64756374223b),
-('ci_session:5031e75d353fc45040d2697f8a15ff2e', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363832363333393b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a35373a2268747470733a2f2f63616b72612e746573742f61636e2f706861726d6163792f70726f637572656d656e742f70757263686173654f72646572223b),
-('ci_session:506a4e192a370056cd6332017f196273', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833313831303b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a35373a2268747470733a2f2f63616b72612e746573742f61636e2f706861726d6163792f70726f637572656d656e742f70757263686173654f72646572223b),
-('ci_session:96792ff71812c3f6237aa47bf95c8030', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363832353831393b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a34313a2268747470733a2f2f63616b72612e746573742f61636e2f6261636b656e642f6e617669676174696f6e223b),
-('ci_session:96f3d963d7058fdb32e16105d17ac33d', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833363838373b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a33383a2268747470733a2f2f63616b72612e746573742f61636e2f6d61737465722f637573746f6d6572223b),
-('ci_session:ae75f44f1a7fec2d862ad8a19dd39efe', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739363837323930393b637372665f746f6b656e5f6e616d657c733a33323a223030623032343663636431666338313733613939646536343131656130363330223b5f63695f70726576696f75735f75726c7c733a33373a2268747470733a2f2f63616b72612e746573742f61636e2f6d61737465722f70726f64756374223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d),
-('ci_session:f5d653cdba68681510570fbd89e50a4e', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833363034383b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a35373a2268747470733a2f2f63616b72612e746573742f61636e2f706861726d6163792f70726f637572656d656e742f70757263686173654f72646572223b),
-('ci_session:fac97f733d9f0cc19de035d045f23ebc', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a226130646435306361303633356465343834386364306137333335613565326539223b5f5f63695f6c6173745f726567656e65726174657c693a313739363833333835323b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a33383a2268747470733a2f2f63616b72612e746573742f61636e2f6261636b656e642f73657474696e67223b),
-('ci_session:fe49710a21d94f42c3a89573545d5262', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739363837323930393b637372665f746f6b656e5f6e616d657c733a33323a223030623032343663636431666338313733613939646536343131656130363330223b5f63695f70726576696f75735f75726c7c733a33373a2268747470733a2f2f63616b72612e746573742f61636e2f6d61737465722f70726f64756374223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d);
+('ci_session:0a8f0539858a436d364a0f6c783c6ebf', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739373035363331373b637372665f746f6b656e5f6e616d657c733a33323a223032343230313961393131653461346637376461323431376231386631643263223b5f63695f70726576696f75735f75726c7c733a34313a2268747470733a2f2f63616b72612e746573742f61636e2f696e76656e746f72792f7472616e73666572223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d),
+('ci_session:0c272d685d4a5ccf379e7f1cc9189312', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739373030363935313b637372665f746f6b656e5f6e616d657c733a33323a223239386463376639313563336430313061356261306238326161663839346466223b5f63695f70726576696f75735f75726c7c733a32383a2268747470733a2f2f63616b72612e746573742f61636e2f6c6f67696e223b),
+('ci_session:2ac31b8209457984d941afc401a42d49', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739373030363935313b637372665f746f6b656e5f6e616d657c733a33323a223239386463376639313563336430313061356261306238326161663839346466223b5f63695f70726576696f75735f75726c7c733a32383a2268747470733a2f2f63616b72612e746573742f61636e2f6c6f67696e223b),
+('ci_session:808cab2c075d49bca864441d45b1b90f', '127.0.0.1', 4294967295, 0x637372665f746f6b656e5f6e616d657c733a33323a223539303938653562653035343934613336336237346230653635396631396434223b5f5f63695f6c6173745f726567656e65726174657c693a313739373030353832303b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d5f63695f70726576696f75735f75726c7c733a34353a2268747470733a2f2f63616b72612e746573742f61636e2f696e76656e746f72792f73746f636b2d6f706e616d65223b),
+('ci_session:a9a06a12dde9793371e8506874b71de3', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739373036323535313b637372665f746f6b656e5f6e616d657c733a33323a223032343230313961393131653461346637376461323431376231386631643263223b5f63695f70726576696f75735f75726c7c733a34313a2268747470733a2f2f63616b72612e746573742f61636e2f696e76656e746f72792f7472616e73666572223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d),
+('ci_session:b98815cb81601997976c08979b8f0c94', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739373036323535313b637372665f746f6b656e5f6e616d657c733a33323a223032343230313961393131653461346637376461323431376231386631643263223b5f63695f70726576696f75735f75726c7c733a34383a2268747470733a2f2f63616b72612e746573742f61636e2f696e76656e746f72792f73746f636b2d6d6f76656d656e7473223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d),
+('ci_session:e53974c55c86c12b363580f9cb0de9a7', '127.0.0.1', 4294967295, 0x5f5f63695f6c6173745f726567656e65726174657c693a313739373035393430363b637372665f746f6b656e5f6e616d657c733a33323a223032343230313961393131653461346637376461323431376231386631643263223b5f63695f70726576696f75735f75726c7c733a34373a2268747470733a2f2f63616b72612e746573742f61636e2f696e76656e746f72792f73746f636b2d6f76657276696577223b757365727c613a313a7b733a323a226964223b693a313b7d6f7267616e697a6174696f6e5f636f6e746578747c613a343a7b733a373a22757365725f6964223b693a313b733a31353a226f7267616e697a6174696f6e5f6964223b693a323b733a31333a226d656d626572736869705f6964223b693a323b733a373a22756e69745f6964223b693a333b7d);
 
 -- --------------------------------------------------------
 
@@ -3073,7 +3110,13 @@ INSERT INTO `tbl_settings` (`id`, `name`, `organization_id`, `unit_id`, `input_t
 (121, 'logoFooter', 2, NULL, 'file', '', 'string', '0', 'Logo Bawah', '2', 'Config\\App', NULL, '', 9, NULL, '2026-12-05 11:05:54', 1, 'organization', 0),
 (122, 'site_marquee', 2, NULL, 'textarea', NULL, 'string', '0', 'Teks Berjalan', '<p>Selamat Datang di Website Resmi Dinas Kesehatan Kabupaten Majalengka; Jl. Gerakan Koperasi No.44, Majalengka Wetan, Kec. Majalengka, Kabupaten Majalengka, Jawa Barat 45411;</p>', 'Config\\App', NULL, 'trim', 10, '2026-12-05 12:01:28', '2026-12-05 12:01:28', 1, 'general', 0),
 (123, 'mail_protocol', 2, NULL, 'radio', 'smtp::smtp\nmail::mail\nsendmail::sendmail', NULL, '0', 'Protocol', 'sendmail', '', NULL, 'required', 3, '2026-12-05 18:15:21', '2026-12-05 18:15:21', 1, 'email', 0),
-(124, 'max_size_upload', 2, NULL, 'input', '', 'string', '0', 'Max Size Upload', '3072', 'Config\\App', NULL, '', 10, '2026-12-05 18:19:49', '2026-12-05 18:19:49', 1, 'system', 0);
+(124, 'max_size_upload', 2, NULL, 'input', '', 'string', '0', 'Max Size Upload', '3072', 'Config\\App', NULL, '', 10, '2026-12-05 18:19:49', '2026-12-05 18:19:49', 1, 'system', 0),
+(125, 'inventory.tracking_method', NULL, NULL, 'dropdown', 'none|Tanpa lot\nlot|Lot\nserial|Serial', NULL, '0', 'Tracking Persediaan', 'lot', '', NULL, '', 1, '2026-12-12 17:19:56', NULL, NULL, 'inventory', 0),
+(126, 'inventory.issue_strategy', NULL, NULL, 'dropdown', 'fifo|FIFO\nfefo|FEFO\nmanual|Manual', NULL, '0', 'Strategi Pengeluaran', 'fifo', '', NULL, '', 1, '2026-12-12 17:19:56', NULL, NULL, 'inventory', 0),
+(127, 'inventory.costing_method', NULL, NULL, 'dropdown', 'fifo|FIFO\nweighted_average|Weighted Average', NULL, '0', 'Metode Costing', 'fifo', '', NULL, '', 1, '2026-12-12 17:19:56', NULL, NULL, 'inventory', 0),
+(128, 'inventory.requires_expiry', NULL, NULL, 'dropdown', '0|Tidak\n1|Ya', NULL, '0', 'Wajib Expiry', '0', '', NULL, '', 1, '2026-12-12 17:19:56', NULL, NULL, 'inventory', 0),
+(129, 'inventory.allow_negative_stock', NULL, NULL, 'dropdown', '0|Tidak\n1|Ya', NULL, '0', 'Izinkan Stok Negatif', '0', '', NULL, '', 1, '2026-12-12 17:19:56', NULL, NULL, 'inventory', 0),
+(130, 'inventory.stock_managed', NULL, NULL, 'dropdown', '0|Tidak\n1|Ya', NULL, '0', 'Kelola Persediaan', '1', '', NULL, '', 1, '2026-12-12 17:19:56', NULL, NULL, 'inventory', 0);
 
 -- --------------------------------------------------------
 
@@ -3535,7 +3578,7 @@ ALTER TABLE `auth_identities`
 -- AUTO_INCREMENT for table `auth_logins`
 --
 ALTER TABLE `auth_logins`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=184;
+  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=192;
 
 --
 -- AUTO_INCREMENT for table `auth_permissions`
@@ -3619,7 +3662,7 @@ ALTER TABLE `developer_recovery_totp`
 -- AUTO_INCREMENT for table `menus`
 --
 ALTER TABLE `menus`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=322;
+  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=324;
 
 --
 -- AUTO_INCREMENT for table `migrations`
@@ -3679,7 +3722,7 @@ ALTER TABLE `tbl_email_templates`
 -- AUTO_INCREMENT for table `tbl_settings`
 --
 ALTER TABLE `tbl_settings`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=125;
+  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=132;
 
 --
 -- AUTO_INCREMENT for table `users`
