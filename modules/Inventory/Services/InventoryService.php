@@ -894,6 +894,16 @@ class InventoryService
                 $batchId = (int) $item['batch_id'];
                 $productId = (int) $item['product_id'];
                 $quantity = round((float) $item['quantity'], 3);
+                $policy = $this->inventoryPolicies->resolve(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $productId
+                );
+
+                if (!$policy['stock_managed']) {
+                    throw new RuntimeException('Produk non-persediaan tidak dapat ditransfer.');
+                }
+
                 if ($batchId > 0) {
                     $batch = $this->db->query(
                         'SELECT id FROM product_batches
@@ -902,18 +912,11 @@ class InventoryService
                          FOR UPDATE',
                         [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
                     )->getRowArray();
-                    if ($batch === null) {
-                        throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                    if ($batch === null || $policy['tracking_method'] === 'none') {
+                        throw new RuntimeException('Batch transfer tidak lagi valid untuk kebijakan produk pada organisasi/unit aktif.');
                     }
-                } else {
-                    $policy = $this->inventoryPolicies->resolve(
-                        $tenant['organization_id'],
-                        $tenant['organization_unit_id'],
-                        $productId
-                    );
-                    if (!$policy['stock_managed'] || $policy['tracking_method'] !== 'none') {
-                        throw new RuntimeException('Baris transfer tanpa batch tidak sesuai kebijakan tracking produk.');
-                    }
+                } elseif ($policy['tracking_method'] !== 'none') {
+                    throw new RuntimeException('Baris transfer tanpa batch hanya berlaku untuk produk dengan tracking_method=none.');
                 }
                 $source = $this->db->table('inventory_balances')
                     ->where('organization_id', $tenant['organization_id'])
@@ -958,10 +961,9 @@ class InventoryService
                 );
 
                 $totalTransferCost = 0.0;
-                foreach ($consumedLayers as $layer) {
-                    $layerQuantity = (float) $layer['quantity'];
-                    $layerCost = (float) $layer['unit_cost'];
-                    $totalTransferCost += (float) $layer['total_cost'];
+                if ($policy['costing_method'] === 'weighted_average') {
+                    $transferUnitCost = (float) $source['unit_cost'];
+                    $totalTransferCost = $quantity * $transferUnitCost;
 
                     $this->inventoryBalances->receiveInventory(
                         $tenant['organization_id'],
@@ -969,16 +971,33 @@ class InventoryService
                         $toId,
                         $productId,
                         $batchId,
-                        $layerQuantity,
-                        $layerCost,
-                        (string) $layer['received_at'],
-                        $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null
+                        $quantity,
+                        $transferUnitCost,
+                        date('Y-m-d H:i:s'),
+                        null
                     );
-                }
+                } else {
+                    foreach ($consumedLayers as $layer) {
+                        $layerQuantity = (float) $layer['quantity'];
+                        $layerCost = (float) $layer['unit_cost'];
+                        $totalTransferCost += (float) $layer['total_cost'];
 
-                $transferUnitCost = $quantity > 0
-                    ? round($totalTransferCost / $quantity, 6)
-                    : (float) $item['unit_cost'];
+                        $this->inventoryBalances->receiveInventory(
+                            $tenant['organization_id'],
+                            $tenant['organization_unit_id'],
+                            $toId,
+                            $productId,
+                            $batchId,
+                            $layerQuantity,
+                            $layerCost,
+                            (string) $layer['received_at'],
+                            $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null
+                        );
+                    }
+                    $transferUnitCost = $quantity > 0
+                        ? round($totalTransferCost / $quantity, 6)
+                        : (float) $item['unit_cost'];
+                }
 
                 foreach ([
                     ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
