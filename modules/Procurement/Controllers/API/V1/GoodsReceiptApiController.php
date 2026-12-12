@@ -521,10 +521,16 @@ class GoodsReceiptApiController extends ApiController
                 return $this->respondError('Format rincian batch tidak valid.', 422);
             }
 
+            $serialBreakdown = $data['serial_breakdown'] ?? [];
+            if (!is_array($serialBreakdown)) {
+                return $this->respondError('Format rincian serial tidak valid.', 422);
+            }
+
             $result = $this->inventoryService->postGoodsReceipt(
                 $id,
                 $batchBreakdown,
-                $this->requireUserId()
+                $this->requireUserId(),
+                $serialBreakdown
             );
 
             return $this->apiOk(
