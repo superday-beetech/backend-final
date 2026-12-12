@@ -103,6 +103,15 @@ $inventory->syncBatchBalance(
     $locationId,
     $productId,
     null,
+    4,
+    30
+);
+$inventory->syncBatchBalance(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
     1,
     30
 );
