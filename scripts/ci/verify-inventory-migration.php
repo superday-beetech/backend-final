@@ -11,7 +11,7 @@ $pathsConfig = new Config\Paths();
 require $pathsConfig->systemDirectory . '/Boot.php';
 
 if (!defined('ENVIRONMENT')) {
-    define('ENVIRONMENT', 'testing');
+    define('ENVIRONMENT', 'development');
 }
 
 CodeIgniter\Boot::bootConsole($pathsConfig);
