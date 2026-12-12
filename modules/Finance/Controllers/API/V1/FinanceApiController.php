@@ -109,9 +109,21 @@ class FinanceApiController extends ApiController
                 return $userId;
             }
 
-            $paymentId = (new FinanceService())
-                ->createSupplierPayment($data, $userId);
+            $financeService = new FinanceService();
+            if (!empty($data['purchase_invoice_id'])) {
+                $result = $financeService->createSupplierPaymentForInvoice(
+                    $data,
+                    (int) $data['purchase_invoice_id'],
+                    $userId
+                );
 
+                return $this->apiOk(
+                    $result,
+                    'Pembayaran supplier berhasil dicatat dan dialokasikan ke invoice.'
+                );
+            }
+
+            $paymentId = $financeService->createSupplierPayment($data, $userId);
             return $this->apiOk(
                 ['id' => $paymentId],
                 'Pembayaran supplier berhasil dicatat.'
