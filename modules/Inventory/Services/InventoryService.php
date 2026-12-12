@@ -1810,9 +1810,9 @@ class InventoryService
                 );
                 $batchRows = $batchBreakdown[$itemId] ?? [];
 
-                if (!is_array($batchRows) || empty($batchRows)) {
+                if (!is_array($batchRows)) {
                     throw new RuntimeException(
-                        "Rincian batch untuk receipt item {$itemId} belum tersedia."
+                        "Format rincian batch untuk receipt item {$itemId} tidak valid."
                     );
                 }
 
@@ -1908,6 +1908,10 @@ class InventoryService
 
                 if ($policy['tracking_method'] === 'serial') {
                     throw new RuntimeException('Tracking serial belum dapat diposting karena modul serial ledger belum tersedia.');
+                }
+
+                if ($batchRows === []) {
+                    throw new RuntimeException("Rincian lot untuk receipt item {$itemId} belum tersedia.");
                 }
 
                 if ($policy['requires_expiry']) {
