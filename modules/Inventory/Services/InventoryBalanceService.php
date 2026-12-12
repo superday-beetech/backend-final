@@ -88,6 +88,19 @@ final class InventoryBalanceService
         $this->db->transBegin();
 
         try {
+            // Serialize receipts with issues and stock-opname adjustments.
+            $this->db->query(
+                'SELECT id
+                 FROM inventory_balances
+                 WHERE organization_id = ?
+                   AND organization_unit_id = ?
+                   AND location_id = ?
+                   AND product_id = ?
+                   AND batch_id <=> ?
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $batchId]
+            );
+
             // A. Insert valuation layer.
             $layerSql = 'INSERT INTO inventory_layers
                          (organization_id, organization_unit_id, location_id, product_id,
@@ -403,14 +416,18 @@ final class InventoryBalanceService
                     $newLayerQuantity = round($currentLayerQuantity - $take, 3);
 
                     if ($newLayerQuantity <= 0.0005) {
-                        $this->db->table('inventory_layers')->delete(['id' => $layerId]);
+                        $layerResult = $this->db->table('inventory_layers')->delete(['id' => $layerId]);
                     } else {
-                        $this->db->table('inventory_layers')
+                        $layerResult = $this->db->table('inventory_layers')
                             ->where('id', $layerId)
                             ->update([
                                 'quantity_on_hand' => $newLayerQuantity,
                                 'updated_at' => $now,
                             ]);
+                    }
+
+                    if ($layerResult === false) {
+                        throw new RuntimeException('Gagal memperbarui cost layer saat penyesuaian stok.');
                     }
 
                     $remaining = round($remaining - $take, 3);
