@@ -137,7 +137,8 @@ final class InventoryBalanceService
         ?int $batchId,
         float $quantityToConsume,
         string $valuationMethod = self::METHOD_FIFO,
-        ?string $asOfDate = null
+        ?string $asOfDate = null,
+        bool $requireExpiry = false
     ): array {
         $batchId = $this->normalizeBatchId($batchId);
 
@@ -171,10 +172,11 @@ final class InventoryBalanceService
                AND product_id = ?
                AND batch_id <=> ?
                AND quantity_on_hand > 0
+               AND (? = 0 OR expired_at IS NOT NULL)
                AND (? IS NULL OR expired_at IS NULL OR expired_at >= ?)
              ORDER BY {$orderBy}
              FOR UPDATE",
-            [$organizationId, $unitId, $locationId, $productId, $batchId, $asOfDate, $asOfDate]
+            [$organizationId, $unitId, $locationId, $productId, $batchId, (int) $requireExpiry, $asOfDate, $asOfDate]
         )->getResultArray();
 
         if (empty($layers)) {
