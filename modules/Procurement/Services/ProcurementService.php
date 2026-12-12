@@ -153,7 +153,7 @@ class ProcurementService
                 $locationCode = strtoupper(trim(
                     (string) ($context['unit']['code'] ?? '')
                 ));
-                $locationCode = preg_replace('/[^A-Z0-9_-]/', '', $locationCode) ?? '';
+                $locationCode = preg_replace('/[^A-Z0-9]/', '', $locationCode) ?? '';
 
                 if ($locationCode === '') {
                     throw DomainException::forbidden('Kode unit aktif belum tersedia.');
