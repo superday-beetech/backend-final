@@ -1827,15 +1827,16 @@ class InventoryService
                     throw new RuntimeException("Harga satuan receipt item {$itemId} tidak valid.");
                 }
 
-                $settings = $this->db->table('product_inventory_settings')
-                    ->where('product_id', $productId)
-                    ->get()
-                    ->getRowArray() ?? [];
+                $settings = $this->inventoryBalances->resolvePolicy(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $productId
+                );
 
-                $trackingMethod = (string) ($settings['tracking_method'] ?? 'lot');
-                $requiresExpiry = (int) ($settings['requires_expiry'] ?? 0) === 1;
-                $stockManaged = (int) ($settings['stock_managed'] ?? 1) === 1;
-                $costingMethod = (string) ($settings['costing_method'] ?? 'fifo');
+                $trackingMethod = (string) $settings['tracking_method'];
+                $requiresExpiry = (bool) $settings['requires_expiry'];
+                $stockManaged = (bool) $settings['stock_managed'];
+                $costingMethod = (string) $settings['costing_method'];
 
                 if (!in_array($trackingMethod, ['none', 'lot', 'serial'], true)) {
                     throw new RuntimeException("Metode pelacakan inventory produk {$productId} tidak valid.");
@@ -2074,6 +2075,14 @@ class InventoryService
             $tenant['organization_unit_id'],
             $locationId
         );
+        
+        $policy = $this->inventoryBalances->resolvePolicy(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id'],
+            $productId
+        );
+        $trackingMethod = $policy['tracking_method'];
+
 
         $batches = $this->db->query(
             "SELECT
@@ -2084,24 +2093,22 @@ class InventoryService
                 ib.quantity_available AS quantity_remaining,
                 COALESCE(pb.unit_cost, ib.unit_cost) AS unit_cost,
                 ib.location_id,
-                COALESCE(pis.tracking_method, 'lot') AS tracking_method
+                ? AS tracking_method
              FROM inventory_balances ib
              LEFT JOIN product_batches pb
                 ON pb.id = ib.batch_id
                AND pb.organization_id = ib.organization_id
                AND pb.organization_unit_id = ib.organization_unit_id
                AND pb.product_id = ib.product_id
-             LEFT JOIN product_inventory_settings pis
-                ON pis.product_id = ib.product_id
              WHERE ib.product_id = ?
                AND ib.organization_id = ?
                AND ib.organization_unit_id = ?
                AND ib.location_id = ?
                AND ib.quantity_available > 0
                AND (
-                    (COALESCE(pis.tracking_method, 'lot') = 'none' AND ib.batch_id IS NULL)
+                    (? = 'none' AND ib.batch_id IS NULL)
                     OR (
-                        COALESCE(pis.tracking_method, 'lot') IN ('lot', 'serial')
+                        ? IN ('lot', 'serial')
                         AND pb.id IS NOT NULL
                         AND pb.status = 'available'
                         AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
@@ -2111,7 +2118,7 @@ class InventoryService
                 pb.expired_at IS NULL ASC,
                 pb.expired_at ASC,
                 ib.batch_id ASC",
-            [$productId, $tenant['organization_id'], $tenant['organization_unit_id'], $resolvedLocationId]
+            [$trackingMethod, $productId, $tenant['organization_id'], $tenant['organization_unit_id'], $resolvedLocationId, $trackingMethod, $trackingMethod]
         )->getResultArray();
 
         $remaining = $quantity;
