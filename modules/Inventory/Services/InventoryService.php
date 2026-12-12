@@ -1484,9 +1484,10 @@ class InventoryService
                 ]);
 
                 if (!$movementId) {
-                    throw new RuntimeException(
-                        "Gagal mencatat mutasi batch {$batch['batch_number']}."
-                    );
+                    $identityLabel = $batch !== null
+                        ? 'batch ' . $batch['batch_number']
+                        : 'produk #' . (int) $item['product_id'];
+                    throw new RuntimeException("Gagal mencatat mutasi {$identityLabel}.");
                 }
             }
 
