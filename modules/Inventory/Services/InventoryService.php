@@ -945,8 +945,9 @@ class InventoryService
                     throw new RuntimeException('Strategi manual membutuhkan identitas lot yang dipilih.');
                 }
 
+                // Manual means the operator selected the lot in the draft; valuation within that lot remains FIFO.
                 $valuationMethod = $issueStrategy === 'fefo'
-                    ? $valuationMethod
+                    ? InventoryBalanceService::METHOD_FEFO
                     : InventoryBalanceService::METHOD_FIFO;
 
                 if ($batchId !== null) {
@@ -981,7 +982,7 @@ class InventoryService
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FEFO
+                    $valuationMethod
                 );
 
                 // Preserve every consumed valuation layer at the destination.
