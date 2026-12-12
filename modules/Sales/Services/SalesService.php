@@ -2456,7 +2456,8 @@ class SalesService
                 null,
                 $originalQuantityBase,
                 $valuationMethod,
-                $today
+                $today,
+                (int) $inventoryPolicy['requires_expiry'] === 1
             );
 
             $totalCost = 0.0;
