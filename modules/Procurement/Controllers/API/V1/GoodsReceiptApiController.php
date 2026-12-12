@@ -449,25 +449,13 @@ class GoodsReceiptApiController extends ApiController
 
             $tenant = $this->procurementService->currentTenant();
 
-            $receipt = $this->db->table('goods_receipts')
-                ->where('id', $receiptId)
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->where('deleted_at', null)
-                ->get()
-                ->getRowArray();
+            $receipt = $this->loadReceiptDetail($receiptId, $tenant);
 
             if (!$receipt) {
                 throw new RuntimeException(
                     'Goods Receipt berhasil disimpan tetapi gagal dimuat kembali.'
                 );
             }
-
-            $receipt['items'] = $this->db->table('goods_receipt_items')
-                ->where('goods_receipt_id', $receiptId)
-                ->orderBy('id', 'ASC')
-                ->get()
-                ->getResultArray();
 
             return $this->apiOk(
                 $receipt,
