@@ -2243,7 +2243,7 @@ $allocatedQuantity = 0.0;
                 ->where('location_id', $this->inventoryBalances->resolveLocationId(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
-                    $locationId
+                    (int) ($locationId ?? 0)
                 ))
                 ->where('batch_id', 0)
                 ->where('quantity_available >', 0)
@@ -2271,7 +2271,7 @@ $allocatedQuantity = 0.0;
         $resolvedLocationId = $this->inventoryBalances->resolveLocationId(
             $tenant['organization_id'],
             $tenant['organization_unit_id'],
-            $locationId
+            (int) ($locationId ?? 0)
         );
 
         $orderBy = $policy['issue_strategy'] === 'fefo'
