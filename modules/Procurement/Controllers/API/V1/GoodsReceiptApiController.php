@@ -240,7 +240,9 @@ class GoodsReceiptApiController extends ApiController
             ->select([
                 'pb.id',
                 'pb.goods_receipt_item_id',
+                'pb.lot_code',
                 'pb.batch_number',
+                'pb.serial_number',
                 'pb.expired_at',
                 'pb.received_quantity',
                 'pb.quantity_remaining',
