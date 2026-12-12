@@ -105,15 +105,15 @@ final class InventoryBalanceService
                        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
                        ON DUPLICATE KEY UPDATE
                            unit_cost = CASE
-                               WHEN quantity_on_hand + new_data.quantity_on_hand > 0
+                               WHEN inventory_balances.quantity_on_hand + new_data.quantity_on_hand > 0
                                THEN (
-                                   (quantity_on_hand * unit_cost)
+                                   (inventory_balances.quantity_on_hand * inventory_balances.unit_cost)
                                    + (new_data.quantity_on_hand * new_data.unit_cost)
-                               ) / (quantity_on_hand + new_data.quantity_on_hand)
+                               ) / (inventory_balances.quantity_on_hand + new_data.quantity_on_hand)
                                ELSE new_data.unit_cost
                            END,
-                           quantity_on_hand = quantity_on_hand + new_data.quantity_on_hand,
-                           quantity_available = quantity_available + new_data.quantity_available,
+                           quantity_on_hand = inventory_balances.quantity_on_hand + new_data.quantity_on_hand,
+                           quantity_available = inventory_balances.quantity_available + new_data.quantity_available,
                            updated_at = new_data.updated_at';
 
         // Catatan: unit_cost di balance TIDAK di-update saat receive untuk menjaga integritas
@@ -391,7 +391,7 @@ final class InventoryBalanceService
                      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
                      ON DUPLICATE KEY UPDATE
                          quantity_on_hand = new_data.quantity_on_hand,
-                         quantity_available = new_data.quantity_on_hand - quantity_reserved,
+                         quantity_available = new_data.quantity_on_hand - inventory_balances.quantity_reserved,
                          unit_cost = new_data.unit_cost,
                          updated_at = new_data.updated_at';
 
