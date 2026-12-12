@@ -1,0 +1,37 @@
+name: Inventory Backend CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'modules/Inventory/**'
+      - 'modules/Core/Database/Migrations/**'
+      - 'composer.json'
+      - 'composer.lock'
+      - '.github/workflows/inventory-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: intl, mbstring, mysqli, pdo_mysql, gd, zip, xml, dom, sqlite3, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+      - run: composer validate --no-check-publish
+      - run: composer install --no-interaction --prefer-dist --no-progress --optimize-autoloader
+      - run: find app modules -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: PHPUnit
+        if: ${{ hashFiles('tests/**/*.php') != '' }}
+        run: vendor/bin/phpunit --no-coverage tests
