@@ -1897,6 +1897,10 @@ class SalesService
                 'Produk'
             );
 
+            $requestedBatchId = isset($item['batch_id']) && $item['batch_id'] !== ''
+                ? $this->positiveInteger($item['batch_id'], 'Batch')
+                : null;
+
             $unitId = $this->positiveInteger(
                 $item['unit_id'] ?? null,
                 'Satuan'
@@ -2022,7 +2026,7 @@ class SalesService
                 'discount_amount'   => $discount,
                 'subtotal'          => $lineSubtotal,
                 'unit_cost'         => 0,
-                'batch_id'          => null,
+                'batch_id'          => $requestedBatchId,
                 'notes'             => $this->nullableString(
                     $item['notes'] ?? null
                 ),
@@ -2357,57 +2361,81 @@ class SalesService
                 $saleUnitId
             );
 
-        // Location-level balances are the source of sellable stock.
-        // Batches without a balance at this location are not allocatable.
+        $inventoryPolicy = $this->inventoryBalances->resolvePolicy(
+            $saleOrgId,
+            $saleUnitId,
+            $productId
+        );
+        $trackingMethod = $inventoryPolicy['tracking_method'];
+        $issueStrategy = strtoupper((string) $inventoryPolicy['issue_strategy']);
+        if ($issueStrategy === 'MANUAL' && empty($item['batch_id'])) {
+            throw new RuntimeException('Strategi manual mengharuskan batch/serial dipilih pada item penjualan.');
+        }
+
+        $cursorKey = $issueStrategy === 'FEFO' ? '1000-01-01' : '1000-01-01 00:00:00';
 
         while ($remainingQuantity > self::EPSILON) {
             // Kunci satu potongan batch berikutnya sesuai urutan FEFO.
+            $issueKeyExpression = $issueStrategy === 'FEFO'
+                ? "COALESCE(pb.expired_at, '9999-12-31')"
+                : "COALESCE(pb.created_at, '9999-12-31 23:59:59')";
+
             $batches = $this->db->query(
                 "SELECT
                     pb.*,
-                    COALESCE(pb.expired_at, '9999-12-31') AS fefo_key,
+                    {$issueKeyExpression} AS issue_key,
                     COALESCE(pb.id, 0) AS allocation_id,
                     ib.batch_id AS balance_batch_id,
                     ib.unit_cost AS balance_unit_cost,
                     ib.quantity_available AS location_quantity_available,
-                    COALESCE(pis.tracking_method, 'lot') AS tracking_method
+                    ? AS tracking_method
                 FROM inventory_balances ib
                 LEFT JOIN product_batches pb
                     ON pb.id = ib.batch_id
                    AND pb.organization_id = ib.organization_id
                    AND pb.organization_unit_id = ib.organization_unit_id
                    AND pb.product_id = ib.product_id
-                LEFT JOIN product_inventory_settings pis
-                    ON pis.product_id = ib.product_id
                 WHERE ib.product_id = ?
                   AND ib.organization_id = ?
                   AND ib.organization_unit_id = ?
                   AND ib.location_id = ?
                   AND ib.quantity_available > 0
                   AND (
-                    (
-                      COALESCE(pis.tracking_method, 'lot') = 'none'
-                      AND ib.batch_id IS NULL
-                    )
+                    (? = 'none' AND ib.batch_id IS NULL)
                     OR (
-                      COALESCE(pis.tracking_method, 'lot') IN ('lot', 'serial')
+                      ? IN ('lot', 'serial')
                       AND pb.id IS NOT NULL
                       AND pb.status = 'available'
                       AND pb.quantity_remaining > 0
                       AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
                     )
                   )
+                  AND (? <> 'manual' OR ib.batch_id = ?)
                   AND (
-                        COALESCE(pb.expired_at, '9999-12-31') > ?
+                        {$issueKeyExpression} > ?
                         OR (
-                            COALESCE(pb.expired_at, '9999-12-31') = ?
+                            {$issueKeyExpression} = ?
                             AND COALESCE(pb.id, 0) > ?
                         )
                   )
-                ORDER BY fefo_key ASC, allocation_id ASC
+                ORDER BY issue_key ASC, allocation_id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
-                [$productId, $saleOrgId, $saleUnitId, $locationId, $today, $cursorKey, $cursorKey, $cursorId]
+                [
+                    $trackingMethod,
+                    $productId,
+                    $saleOrgId,
+                    $saleUnitId,
+                    $locationId,
+                    $trackingMethod,
+                    $trackingMethod,
+                    $today,
+                    strtolower($issueStrategy),
+                    $item['batch_id'],
+                    $cursorKey,
+                    $cursorKey,
+                    $cursorId,
+                ]
             )->getResultArray();
 
             if ($batches === []) {
@@ -2417,7 +2445,7 @@ class SalesService
             foreach ($batches as $batch) {
                 // Kursor selalu maju, termasuk untuk batch yang dilewati,
                 // sehingga potongan berikutnya tidak membaca ulang batch ini.
-                $cursorKey = (string) $batch['fefo_key'];
+                $cursorKey = (string) $batch['issue_key'];
                 $cursorId = (int) $batch['allocation_id'];
 
                 if ($remainingQuantity <= self::EPSILON) {
@@ -2550,7 +2578,7 @@ class SalesService
                     $productId,
                     $batchId,
                     $allocatedBase,
-                    InventoryBalanceService::METHOD_FEFO
+                    $issueStrategy
                 );
 
                 $consumedCost = array_sum(array_column($consumedLayers, 'total_cost'));
