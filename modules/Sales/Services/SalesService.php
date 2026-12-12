@@ -2443,9 +2443,7 @@ class SalesService
         $issueKeySql = $inventoryPolicy['issue_strategy'] === 'fifo'
             ? "COALESCE(pb.created_at, '1000-01-01 00:00:00')"
             : "COALESCE(pb.expired_at, '9999-12-31')";
-        $cursorKey = $inventoryPolicy['issue_strategy'] === 'fifo'
-            ? '0000-00-00 00:00:00'
-            : '1000-01-01';
+        $cursorKey = null;
 
         // Location-level balances are the source of sellable stock.
         // Batches without a balance at this location are not allocatable.
@@ -2471,9 +2469,9 @@ class SalesService
                   AND pb.status = 'available'
                   AND pb.quantity_remaining > 0
                   AND ib.quantity_available > 0
-                  AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
-                  AND (
-                        {$issueKeySql} > ?
+                    AND (
+                        ? IS NULL
+                        OR {$issueKeySql} > ?
                         OR (
                             {$issueKeySql} = ?
                             AND pb.id > ?
@@ -2482,7 +2480,7 @@ class SalesService
                 ORDER BY issue_key ASC, pb.id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
-                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
+                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorKey, $cursorId]
             )->getResultArray();
 
             if ($batches === []) {
