@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Inventory\\Services;
+namespace Modules\Inventory\Services;
 
-use CodeIgniter\\Database\\BaseConnection;
+use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
-use Modules\\Core\\Models\\OrganizationSettingModel;
+use Modules\Core\Models\OrganizationSettingModel;
 
 /**
  * Resolves inventory behavior from global -> organization -> unit -> product.
