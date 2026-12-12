@@ -144,12 +144,39 @@ class ProcurementService
         $tenant = $this->currentTenant();
 
         return $this->transactional(function () use ($data, $tenant, $userId): int {
-            $this->assertOrderNumberAvailable($data['order_number'], $tenant);
+            $orderNumber = $data['order_number'];
+
+            if ($data['number_mode'] === 'auto') {
+                $context = (new OrganizationContextService())
+                    ->getCurrentContext($userId);
+
+                $locationCode = strtoupper(trim(
+                    (string) ($context['unit']['code'] ?? '')
+                ));
+                $locationCode = preg_replace('/[^A-Z0-9_-]/', '', $locationCode) ?? '';
+
+                if ($locationCode === '') {
+                    throw DomainException::forbidden('Kode unit aktif belum tersedia.');
+                }
+
+                // Counter lama mungkin belum dibuat atau tertinggal dari nomor PO historis.
+                // Sinkronisasi dilakukan di transaksi yang sama sebelum counter dikunci oleh next().
+                $this->synchronizePurchaseOrderCounter($tenant, $locationCode);
+
+                $orderNumber = service('DocumentNumberService')->next(
+                    'purchase_order',
+                    $locationCode,
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id']
+                );
+            }
+
+            $this->assertOrderNumberAvailable($orderNumber, $tenant);
             $this->assertSupplierExists($data['supplier_id'], $tenant);
             $calc = $this->buildLines($data, $tenant);
 
             $orderId = $this->purchaseOrderModel->insert([
-                'order_number'         => $data['order_number'],
+                'order_number'         => $orderNumber,
                 'organization_id'      => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'supplier_id'          => $data['supplier_id'],
@@ -177,12 +204,102 @@ class ProcurementService
     }
 
     /**
+     * Menyamakan counter PO dengan nomor yang sudah pernah dipakai pada tanggal aktif.
+     * Baris soft-deleted tetap dihitung agar nomor tidak pernah dipakai ulang.
+     * Upsert pada unique scope counter menjadi titik serialisasi antar-request.
+     */
+    private function synchronizePurchaseOrderCounter(array $tenant, string $locationCode): void
+    {
+        $now = new DateTimeImmutable('now');
+        $dateKey = $now->format('Ymd');
+        $timestamp = $now->format('Y-m-d H:i:s');
+
+        $type = $this->db->table('document_number_types')
+            ->select('prefix')
+            ->where('document_type', 'purchase_order')
+            ->where('is_active', 1)
+            ->get()
+            ->getRowArray();
+
+        $prefix = strtoupper(trim((string) ($type['prefix'] ?? '')));
+
+        if ($prefix === '') {
+            throw new RuntimeException(
+                "Jenis dokumen 'purchase_order' tidak terdaftar atau tidak aktif."
+            );
+        }
+
+        $numberPrefix = sprintf('%s-%s-%s-', $prefix, $locationCode, $dateKey);
+
+        $rows = $this->db->table('purchase_orders')
+            ->select('order_number')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->like('order_number', $numberPrefix, 'after')
+            ->get()
+            ->getResultArray();
+
+        $maxSequence = 0;
+        $pattern = '/^' . preg_quote($numberPrefix, '/') . '([0-9]{6})$/';
+
+        foreach ($rows as $row) {
+            $number = (string) ($row['order_number'] ?? '');
+
+            if (preg_match($pattern, $number, $matches) === 1) {
+                $maxSequence = max($maxSequence, (int) $matches[1]);
+            }
+        }
+
+        if ($maxSequence >= 999999) {
+            throw DomainException::conflict('Batas nomor Purchase Order harian telah tercapai.');
+        }
+
+        $nextNumber = $maxSequence + 1;
+
+        $result = $this->db->query(
+            'INSERT INTO document_number_counters
+                (
+                    document_type,
+                    date_key,
+                    organization_id,
+                    organization_unit_id,
+                    location_code,
+                    next_number,
+                    created_at,
+                    updated_at
+                )
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                next_number = GREATEST(next_number, VALUES(next_number)),
+                updated_at = VALUES(updated_at)',
+            [
+                'purchase_order',
+                $dateKey,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                '',
+                $nextNumber,
+                $timestamp,
+                $timestamp,
+            ]
+        );
+
+        if ($result === false) {
+            throw new RuntimeException('Gagal menyelaraskan counter Purchase Order.');
+        }
+    }
+
+    /**
      * Hanya PO draft tanpa Goods Receipt yang dapat diubah.
      */
     public function updatePurchaseOrder(int $orderId, array $data, int $userId): bool
     {
         $data = $this->validatePurchaseOrder($data);
         $tenant = $this->currentTenant();
+
+        if ($data['number_mode'] !== 'manual') {
+            throw DomainException::validation('Nomor Purchase Order saat edit harus menggunakan mode manual.');
+        }
 
         return $this->transactional(function () use ($orderId, $data, $tenant, $userId): bool {
             // Urutan lock global: header PO -> item PO.
@@ -1348,7 +1465,20 @@ class ProcurementService
      */
     private function validatePurchaseOrder(array $data): array
     {
-        $orderNumber = $this->requiredString($data, 'order_number', 50); // sesuaikan panjang kolom
+        $numberMode = $data['number_mode'] ?? (
+            isset($data['order_number']) && trim((string) $data['order_number']) !== ''
+                ? 'manual'
+                : 'auto'
+        );
+
+        if (!in_array($numberMode, ['auto', 'manual'], true)) {
+            throw DomainException::validation('Mode nomor Purchase Order tidak valid.');
+        }
+
+        $orderNumber = $numberMode === 'manual'
+            ? $this->requiredString($data, 'order_number', 50)
+            : null;
+
         $orderDate = $this->requiredString($data, 'order_date', 10);
 
         if (!$this->isValidDate($orderDate)) {
@@ -1428,6 +1558,7 @@ class ProcurementService
         }
 
         return [
+            'number_mode'     => $numberMode,
             'order_number'    => $orderNumber,
             'order_date'      => $orderDate,
             'expected_date'   => $expectedDate,
