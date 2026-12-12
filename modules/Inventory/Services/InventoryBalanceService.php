@@ -185,7 +185,7 @@ final class InventoryBalanceService
             // Lock layers while the balance row is locked to prevent concurrent
             // issues from consuming the same cost layer.
             $layers = $this->db->query(
-                "SELECT id, quantity_on_hand, unit_cost
+                "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
                  FROM inventory_layers
                  WHERE organization_id = ? AND organization_unit_id = ?
                    AND location_id = ? AND product_id = ? AND batch_id = ?
@@ -228,6 +228,8 @@ final class InventoryBalanceService
                     'quantity' => $take,
                     'unit_cost' => $unitCost,
                     'total_cost' => round($take * $unitCost, 6),
+                    'received_at' => $layer['received_at'],
+                    'expired_at' => $layer['expired_at'],
                 ];
                 $remaining = round($remaining - $take, 3);
             }
