@@ -1433,11 +1433,23 @@ class SalesService
     private function assertPostingIntegrity(int $saleId, array $sale): void
     {
         $items = $this->db->query(
-            'SELECT COALESCE(SUM(subtotal), 0)         AS subtotal_sum,
-                    COALESCE(SUM(quantity_base), 0)    AS base_sum,
-                    COALESCE(SUM(batch_id IS NULL), 0) AS unallocated
-             FROM sale_items
-             WHERE sale_id = ?',
+            "SELECT COALESCE(SUM(si.subtotal), 0) AS subtotal_sum,
+                    COALESCE(SUM(
+                        CASE WHEN COALESCE(pis.stock_managed, 1) = 1
+                             THEN si.quantity_base ELSE 0 END
+                    ), 0) AS base_sum,
+                    COALESCE(SUM(
+                        CASE
+                            WHEN COALESCE(pis.stock_managed, 1) = 1
+                             AND COALESCE(pis.tracking_method, 'lot') IN ('lot', 'serial')
+                             AND si.batch_id IS NULL
+                            THEN 1 ELSE 0
+                        END
+                    ), 0) AS unallocated
+             FROM sale_items si
+             INNER JOIN products p ON p.id = si.product_id
+             LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
+             WHERE si.sale_id = ?",
             [$saleId]
         )->getRowArray();
 
@@ -1455,7 +1467,7 @@ class SalesService
         $problems = [];
 
         if ((int) ($items['unallocated'] ?? 0) > 0) {
-            $problems[] = 'ada item tanpa batch';
+            $problems[] = 'ada item lot/serial tanpa identitas tracking';
         }
 
         if (
