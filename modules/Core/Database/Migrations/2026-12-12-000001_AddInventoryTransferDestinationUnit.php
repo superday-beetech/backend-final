@@ -25,6 +25,14 @@ final class AddInventoryTransferDestinationUnit extends Migration
             throw new RuntimeException('Inventory transfer migration requires inventory_locations.');
         }
 
+        if (!$this->indexExists($apps, 'inventory_locations', 'uq_inventory_location_tenant_identity')) {
+            $apps->query(
+                'ALTER TABLE inventory_locations
+                 ADD UNIQUE INDEX uq_inventory_location_tenant_identity
+                 (id, organization_id, organization_unit_id)'
+            );
+        }
+
         $this->addColumnIfMissing($apps, 'to_organization_unit_id', 'BIGINT UNSIGNED NULL AFTER to_location_id');
         $this->addColumnIfMissing($apps, 'received_by', 'BIGINT UNSIGNED NULL');
         $this->addColumnIfMissing($apps, 'received_at', 'DATETIME NULL');
