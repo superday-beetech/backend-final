@@ -1,0 +1,161 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\\Core\\Database\\Migrations;
+
+use CodeIgniter\\Database\\BaseConnection;
+use CodeIgniter\\Database\\Migration;
+use Config\\Database;
+use RuntimeException;
+
+/**
+ * Completes the generic inventory ledger foundation.
+ *
+ * NULL batch_id is the canonical identity for non-lot inventory. A generated
+ * batch_key keeps the location/product balance unique because MySQL unique
+ * indexes otherwise permit multiple NULL values.
+ */
+final class GeneralizeInventoryLedger extends Migration
+{
+    private const BATCH_FOREIGN_KEYS = [
+        'inventory_balances' => 'fk_inventory_balance_batch_tenant',
+        'stock_movements' => 'fk_stock_movements_batch_tenant',
+        'inventory_transfer_items' => 'fk_inventory_transfer_item_batch_tenant',
+        'stock_opname_items' => 'fk_stock_opname_items_batch_tenant',
+        'delivery_items' => 'fk_delivery_items_batch_tenant',
+        'purchase_return_items' => 'fk_purchase_return_items_batch_tenant',
+        'sales_return_items' => 'fk_sales_return_items_batch_tenant',
+    ];
+
+    public function up(): void
+    {
+        $apps = Database::connect('apps');
+
+        $apps->query("
+            CREATE TABLE IF NOT EXISTS inventory_layers (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL,
+                location_id BIGINT UNSIGNED NOT NULL,
+                product_id BIGINT UNSIGNED NOT NULL,
+                batch_id BIGINT UNSIGNED NULL,
+                quantity_on_hand DECIMAL(18,3) NOT NULL DEFAULT 0.000,
+                unit_cost DECIMAL(18,6) NOT NULL DEFAULT 0.000000,
+                received_at DATETIME NOT NULL,
+                expired_at DATE NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                KEY idx_inventory_layers_issue (
+                    organization_id, organization_unit_id, location_id,
+                    product_id, batch_id, received_at, id
+                ),
+                KEY idx_inventory_layers_expiry (
+                    organization_id, organization_unit_id, location_id,
+                    product_id, expired_at, received_at, id
+                )
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        // Normalize the old 0 sentinel before enabling nullable composite FKs.
+        foreach (self::BATCH_FOREIGN_KEYS as $table => $foreignKey) {
+            if (!$apps->tableExists($table) || !$apps->fieldExists('batch_id', $table)) {
+                continue;
+            }
+
+            if ($this->foreignKeyExists($apps, $table, $foreignKey)) {
+                $apps->query("ALTER TABLE `{$table}` DROP FOREIGN KEY `{$foreignKey}`");
+            }
+
+            $apps->query("UPDATE `{$table}` SET batch_id = NULL WHERE batch_id = 0");
+            $apps->query("ALTER TABLE `{$table}` MODIFY batch_id BIGINT UNSIGNED NULL DEFAULT NULL");
+        }
+
+        if ($apps->tableExists('inventory_layers')) {
+            $apps->query('UPDATE inventory_layers SET batch_id = NULL WHERE batch_id = 0');
+            $apps->query('ALTER TABLE inventory_layers MODIFY batch_id BIGINT UNSIGNED NULL DEFAULT NULL');
+        }
+
+        if ($apps->tableExists('inventory_balances')) {
+            if ($this->indexExists($apps, 'inventory_balances', 'uq_inventory_balance')) {
+                $apps->query('ALTER TABLE inventory_balances DROP INDEX uq_inventory_balance');
+            }
+
+            if (!$apps->fieldExists('batch_key', 'inventory_balances')) {
+                $apps->query("
+                    ALTER TABLE inventory_balances
+                    ADD COLUMN batch_key BIGINT UNSIGNED
+                    GENERATED ALWAYS AS (COALESCE(batch_id, 0)) STORED
+                    AFTER batch_id
+                ");
+            }
+
+            if (!$this->indexExists($apps, 'inventory_balances', 'uq_inventory_balance_identity')) {
+                $apps->query("
+                    ALTER TABLE inventory_balances
+                    ADD UNIQUE KEY uq_inventory_balance_identity
+                    (organization_id, organization_unit_id, location_id, product_id, batch_key)
+                ");
+            }
+
+            // Restore the optional tenant-safe batch reference after nullable conversion.
+            if (!$this->foreignKeyExists($apps, 'inventory_balances', 'fk_inventory_balance_batch_tenant')) {
+                $apps->query("
+                    ALTER TABLE inventory_balances
+                    ADD CONSTRAINT fk_inventory_balance_batch_tenant
+                    FOREIGN KEY (batch_id, product_id, organization_id, organization_unit_id)
+                    REFERENCES product_batches (id, product_id, organization_id, organization_unit_id)
+                    ON UPDATE RESTRICT ON DELETE RESTRICT
+                ");
+            }
+        }
+
+        foreach (self::BATCH_FOREIGN_KEYS as $table => $foreignKey) {
+            if ($table === 'inventory_balances' || !$apps->tableExists($table)) {
+                continue;
+            }
+
+            if ($this->foreignKeyExists($apps, $table, $foreignKey)) {
+                $apps->query("
+                    ALTER TABLE `{$table}`
+                    ADD CONSTRAINT `{$foreignKey}`
+                    FOREIGN KEY (batch_id, product_id, organization_id, organization_unit_id)
+                    REFERENCES product_batches (id, product_id, organization_id, organization_unit_id)
+                    ON UPDATE RESTRICT ON DELETE RESTRICT
+                ");
+            }
+        }
+    }
+
+    public function down(): void
+    {
+        // Non-destructive by design: NULL lot identity and layer history may
+        // already be referenced by operational movements and valuation records.
+    }
+
+    private function indexExists(BaseConnection $db, string $table, string $index): bool
+    {
+        $row = $db->query(
+            'SELECT COUNT(*) AS total FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
+            [$table, $index]
+        )->getRowArray();
+
+        return (int) ($row['total'] ?? 0) > 0;
+    }
+
+    private function foreignKeyExists(BaseConnection $db, string $table, string $foreignKey): bool
+    {
+        $row = $db->query(
+            'SELECT COUNT(*) AS total FROM information_schema.TABLE_CONSTRAINTS
+             WHERE CONSTRAINT_SCHEMA = DATABASE()
+               AND TABLE_NAME = ?
+               AND CONSTRAINT_NAME = ?
+               AND CONSTRAINT_TYPE = "FOREIGN KEY"',
+            [$table, $foreignKey]
+        )->getRowArray();
+
+        return (int) ($row['total'] ?? 0) > 0;
+    }
+}
