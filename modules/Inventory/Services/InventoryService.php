@@ -920,7 +920,7 @@ class InventoryService
                         $productId,
                         $batchId,
                         (float) $layer['quantity'],
-                        (float) $layer['unit_cost'],
+                        (float) ($layer['layer_unit_cost'] ?? $layer['unit_cost']),
                         (string) $layer['received_at'],
                         $layer['expired_at']
                     );
