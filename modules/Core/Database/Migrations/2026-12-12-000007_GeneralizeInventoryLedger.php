@@ -74,7 +74,23 @@ final class GeneralizeInventoryLedger extends Migration
 
         if ($apps->tableExists('inventory_layers')) {
             $apps->query('UPDATE inventory_layers SET batch_id = NULL WHERE batch_id = 0');
-            $apps->query('ALTER TABLE inventory_layers MODIFY batch_id BIGINT UNSIGNED NULL DEFAULT NULL');
+            $apps->query("
+                ALTER TABLE inventory_layers
+                MODIFY id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                MODIFY organization_id BIGINT UNSIGNED NOT NULL,
+                MODIFY organization_unit_id BIGINT UNSIGNED NOT NULL,
+                MODIFY location_id BIGINT UNSIGNED NOT NULL,
+                MODIFY product_id BIGINT UNSIGNED NOT NULL,
+                MODIFY batch_id BIGINT UNSIGNED NULL DEFAULT NULL,
+                MODIFY quantity_on_hand DECIMAL(18,3) NOT NULL DEFAULT 0.000,
+                MODIFY unit_cost DECIMAL(18,6) NOT NULL
+            ");
+            if (!$this->indexExists($apps, 'inventory_layers', 'idx_inventory_layers_issue')) {
+                $apps->query('ALTER TABLE inventory_layers ADD KEY idx_inventory_layers_issue (organization_id, organization_unit_id, location_id, product_id, batch_id, received_at, id)');
+            }
+            if (!$this->indexExists($apps, 'inventory_layers', 'idx_inventory_layers_expiry')) {
+                $apps->query('ALTER TABLE inventory_layers ADD KEY idx_inventory_layers_expiry (organization_id, organization_unit_id, location_id, product_id, expired_at, received_at, id)');
+            }
         }
 
         if ($apps->tableExists('inventory_balances')) {
