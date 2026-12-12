@@ -1794,182 +1794,178 @@ class InventoryService
                 }
             }
 
-            // 7. Buat batch dan stock movement dalam satuan dasar.
+            // 7. Receive inventory through the shared ledger.
             $createdBatches = [];
 
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
-
-                $batchRows = $batchBreakdown[$itemId] ?? [];
-
-                if (!is_array($batchRows) || empty($batchRows)) {
-                    throw new RuntimeException(
-                        "Rincian batch untuk receipt item {$itemId} belum tersedia."
-                    );
-                }
-
-
+                $productId = (int) $item['product_id'];
                 $receivedQuantity = (float) $item['quantity_received'];
                 $conversionFactor = (float) $item['conversion_factor'];
                 $unitCost = (float) $item['unit_cost'];
 
-                if (
-                    !is_finite($receivedQuantity) ||
-                    $receivedQuantity <= 0
-                ) {
-                    throw new RuntimeException(
-                        "Jumlah penerimaan receipt item {$itemId} tidak valid."
-                    );
+                if (!is_finite($receivedQuantity) || $receivedQuantity <= 0) {
+                    throw new RuntimeException("Jumlah penerimaan receipt item {$itemId} tidak valid.");
                 }
-
-                if (
-                    !is_finite($conversionFactor) ||
-                    $conversionFactor <= 0
-                ) {
-                    throw new RuntimeException(
-                        "Faktor konversi receipt item {$itemId} tidak valid."
-                    );
+                if (!is_finite($conversionFactor) || $conversionFactor <= 0) {
+                    throw new RuntimeException("Faktor konversi receipt item {$itemId} tidak valid.");
                 }
-
                 if (!is_finite($unitCost) || $unitCost < 0) {
-                    throw new RuntimeException(
-                        "Harga satuan receipt item {$itemId} tidak valid."
-                    );
+                    throw new RuntimeException("Harga satuan receipt item {$itemId} tidak valid.");
                 }
 
-                // Harga pokok per satuan dasar.
-                $baseUnitCost = round(
-                    $unitCost / $conversionFactor,
-                    6
-                );
+                $settings = $this->db->table('product_inventory_settings')
+                    ->where('product_id', $productId)
+                    ->get()
+                    ->getRowArray() ?? [];
 
+                $trackingMethod = (string) ($settings['tracking_method'] ?? 'lot');
+                $requiresExpiry = (int) ($settings['requires_expiry'] ?? 0) === 1;
+                $stockManaged = (int) ($settings['stock_managed'] ?? 1) === 1;
+                $costingMethod = (string) ($settings['costing_method'] ?? 'fifo');
+
+                if (!in_array($trackingMethod, ['none', 'lot', 'serial'], true)) {
+                    throw new RuntimeException("Metode pelacakan inventory produk {$productId} tidak valid.");
+                }
+                if ($requiresExpiry && $trackingMethod === 'none') {
+                    throw new RuntimeException("Produk {$productId} mewajibkan expiry sehingga tidak boleh memakai tracking none.");
+                }
+
+                if (!$stockManaged) {
+                    continue;
+                }
+
+                if ($trackingMethod === 'none') {
+                    $batchRows = [[
+                        'quantity' => $receivedQuantity,
+                        'batch_number' => null,
+                        'expired_at' => null,
+                    ]];
+                } else {
+                    $batchRows = $batchBreakdown[$itemId] ?? [];
+                    if (!is_array($batchRows) || $batchRows === []) {
+                        throw new RuntimeException("Rincian lot/serial untuk receipt item {$itemId} belum tersedia.");
+                    }
+                }
+
+                $baseUnitCost = round($unitCost / $conversionFactor, 6);
                 $allocatedQuantity = 0.0;
 
-                foreach ($batchRows as $batch) {
-                    if (!is_array($batch)) {
-                        throw new RuntimeException(
-                            'Format rincian batch tidak valid.'
-                        );
+                foreach ($batchRows as $batchRow) {
+                    if (!is_array($batchRow)) {
+                        throw new RuntimeException('Format rincian lot/serial tidak valid.');
                     }
 
-                    $batchNumber = trim(
-                        (string) ($batch['batch_number'] ?? '')
-                    );
-                    $batchNumber = $batchNumber !== '' ? $batchNumber : null;
-
-                    // External lot/batch number is optional descriptive data.
-                    // The internal lot identity is generated for every stock layer.
-                    $quantity = $batch['quantity'] ?? 0;
-                    $expiredAt = $batch['expired_at'] ?? null;
-
-                    if (
-                        !is_numeric($quantity) ||
-                        !is_finite((float) $quantity) ||
-                        (float) $quantity <= 0
-                    ) {
-                        throw new RuntimeException(
-                            'Jumlah batch harus lebih besar dari nol.'
-                        );
+                    $quantity = $batchRow['quantity'] ?? 0;
+                    if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
+                        throw new RuntimeException('Jumlah lot/serial harus lebih besar dari nol.');
                     }
-
                     $quantity = (float) $quantity;
 
-                    if (
-                        $expiredAt !== null &&
-                        (
-                            !is_string($expiredAt) ||
-                            !$this->isValidDate($expiredAt)
-                        )
-                    ) {
-                        throw new RuntimeException(
-                            'Format tanggal kedaluwarsa tidak valid.'
-                        );
+                    $batchNumber = trim((string) (
+                        $batchRow['serial_number'] ?? $batchRow['batch_number'] ?? ''
+                    ));
+                    $batchNumber = $batchNumber !== '' ? $batchNumber : null;
+                    $expiredAt = $batchRow['expired_at'] ?? null;
+
+                    if ($requiresExpiry && ($expiredAt === null || $expiredAt === '')) {
+                        throw new RuntimeException("Tanggal kedaluwarsa wajib diisi untuk produk {$productId}.");
                     }
+                    if ($expiredAt !== null && $expiredAt !== '' && (
+                        !is_string($expiredAt) || !$this->isValidDate($expiredAt)
+                    )) {
+                        throw new RuntimeException('Format tanggal kedaluwarsa tidak valid.');
+                    }
+                    $expiredAt = $expiredAt !== '' ? $expiredAt : null;
 
-                    // Konversi ke satuan dasar produk.
-                    $quantityBase = round(
-                        $quantity * $conversionFactor,
-                        3
-                    );
-
+                    $quantityBase = round($quantity * $conversionFactor, 3);
                     if ($quantityBase <= 0) {
-                        throw new RuntimeException(
-                            'Jumlah batch dalam satuan dasar tidak valid.'
-                        );
+                        throw new RuntimeException('Jumlah penerimaan dalam satuan dasar tidak valid.');
                     }
 
-                    // Akumulasi menggunakan satuan Goods Receipt.
+                    if ($trackingMethod === 'serial') {
+                        if ($conversionFactor !== 1.0 || abs($quantity - 1.0) > 0.0001 || $batchNumber === null) {
+                            throw new RuntimeException('Setiap unit serial harus diterima satu per satu dengan nomor serial dan konversi satuan dasar 1.');
+                        }
+                        $duplicateSerial = $this->db->table('product_batches')
+                            ->select('id')
+                            ->where('organization_id', $tenant['organization_id'])
+                            ->where('organization_unit_id', $tenant['organization_unit_id'])
+                            ->where('product_id', $productId)
+                            ->where('batch_number', $batchNumber)
+                            ->get()->getRowArray();
+                        if ($duplicateSerial !== null) {
+                            throw new RuntimeException("Nomor serial {$batchNumber} sudah terdaftar.");
+                        }
+                    }
+
                     $allocatedQuantity += $quantity;
+                    $batchId = null;
 
-                    // Buat Product Batch.
-                    $batchId = $this->productBatchModel->insert([
-                        'lot_code'              => $this->generateLotCode(),
-                        'product_id'            => (int) $item['product_id'],
-                        'organization_id'       => $tenant['organization_id'],
-                        'organization_unit_id'  => $tenant['organization_unit_id'],
-                        'goods_receipt_item_id' => $itemId,
-                        'source_type'           => 'goods_receipt',
-                        'source_id'             => $receiptId,
-                        'source_line_id'        => $itemId,
-                        'batch_number'          => $batchNumber,
-                        'expired_at'            => $expiredAt,
-                        'received_quantity'     => $quantityBase,
-                        'quantity_remaining'    => $quantityBase,
-                        'unit_cost'             => $baseUnitCost,
-                        'status'                => 'available',
-                    ]);
+                    if ($trackingMethod !== 'none') {
+                        $batchId = $this->productBatchModel->insert([
+                            'lot_code' => $this->generateLotCode(),
+                            'product_id' => $productId,
+                            'organization_id' => $tenant['organization_id'],
+                            'organization_unit_id' => $tenant['organization_unit_id'],
+                            'goods_receipt_item_id' => $itemId,
+                            'source_type' => 'goods_receipt',
+                            'source_id' => $receiptId,
+                            'source_line_id' => $itemId,
+                            'batch_number' => $batchNumber,
+                            'expired_at' => $expiredAt,
+                            'received_quantity' => $quantityBase,
+                            'quantity_remaining' => $quantityBase,
+                            'unit_cost' => $baseUnitCost,
+                            'status' => 'available',
+                        ]);
 
-                    if (!$batchId) {
-                        throw new RuntimeException(
-                            'Gagal membuat product batch.'
-                        );
+                        if (!$batchId) {
+                            throw new RuntimeException('Gagal membuat identitas lot/serial.');
+                        }
+                        $batchId = (int) $batchId;
+                        $createdBatches[] = $batchId;
                     }
 
-                    // Catat Stock Movement dalam satuan dasar.
-                    $movementId = $this->stockMovementModel->insert([
-                        'product_id'     => (int) $item['product_id'],
-                        'organization_id' => $tenant['organization_id'],
-                        'organization_unit_id' => $tenant['organization_unit_id'],
-                        'location_id'    => $locationId,
-                        'batch_id'       => (int) $batchId,
-                        'movement_date'  => $receipt['received_date'],
-                        'movement_type'  => 'in',
-                        'reference_type' => 'goods_receipt',
-                        'reference_id'   => $receiptId,
-                        'quantity_in'    => $quantityBase,
-                        'quantity_out'   => 0,
-                        'unit_cost'      => $baseUnitCost,
-                        'notes'          => 'Goods Receipt ' . $receipt['receipt_number'],
-                        'created_by'     => $userId,
-                        'created_at'     => date('Y-m-d H:i:s'),
-                    ]);
-
-                    if (!$movementId) {
-                        throw new RuntimeException(
-                            'Gagal mencatat stock movement.'
-                        );
-                    }
-
-                    $this->inventoryBalances->syncBatchBalance(
+                    $this->inventoryBalances->receiveInventory(
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $locationId,
-                        (int) $item['product_id'],
-                        (int) $batchId,
+                        $productId,
+                        $batchId,
                         $quantityBase,
-                        $baseUnitCost
+                        $baseUnitCost,
+                        $receipt['received_date'],
+                        $expiredAt,
+                        $costingMethod
                     );
 
-                    $createdBatches[] = (int) $batchId;
+                    $movementId = $this->stockMovementModel->insert([
+                        'product_id' => $productId,
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'location_id' => $locationId,
+                        'batch_id' => $batchId,
+                        'movement_date' => $receipt['received_date'],
+                        'movement_type' => 'in',
+                        'reference_type' => 'goods_receipt',
+                        'reference_id' => $receiptId,
+                        'quantity_in' => $quantityBase,
+                        'quantity_out' => 0,
+                        'unit_cost' => $baseUnitCost,
+                        'notes' => 'Goods Receipt ' . $receipt['receipt_number'],
+                        'created_by' => $userId,
+                        'created_at' => date('Y-m-d H:i:s'),
+                    ]);
+
+                    if (!$movementId) {
+                        throw new RuntimeException('Gagal mencatat stock movement.');
+                    }
                 }
 
-
-                // Total alokasi batch harus sama dengan jumlah receipt item.
-                if (
-                    abs($allocatedQuantity - $receivedQuantity) > 0.0001
-                ) {
+                if (abs($allocatedQuantity - $receivedQuantity) > 0.0001) {
                     throw new RuntimeException(
-                        "Total batch tidak sama dengan jumlah penerimaan pada item {$itemId}."
+                        "Total alokasi lot/serial tidak sama dengan jumlah penerimaan pada item {$itemId}."
                     );
                 }
             }
