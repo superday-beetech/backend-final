@@ -500,9 +500,11 @@ class GoodsReceiptApiController extends ApiController
                 return $this->respondError('Payload JSON tidak valid.', 400);
             }
 
-            $batchBreakdown = $data['batch_breakdown'] ?? null;
-            if (!is_array($batchBreakdown) || $batchBreakdown === []) {
-                return $this->respondError('Rincian batch wajib diisi.', 422);
+            // Batch breakdown hanya diperlukan untuk produk yang memakai tracking lot.
+            // Produk non-stock dan tracking_method=none tetap dapat diposting tanpa rincian lot.
+            $batchBreakdown = $data['batch_breakdown'] ?? [];
+            if (!is_array($batchBreakdown)) {
+                return $this->respondError('Format rincian batch tidak valid.', 422);
             }
 
             $result = $this->inventoryService->postGoodsReceipt(
