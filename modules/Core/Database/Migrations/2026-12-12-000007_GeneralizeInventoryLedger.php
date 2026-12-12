@@ -91,6 +91,18 @@ final class GeneralizeInventoryLedger extends Migration
             if (!$this->indexExists($apps, 'inventory_layers', 'idx_inventory_layers_expiry')) {
                 $apps->query('ALTER TABLE inventory_layers ADD KEY idx_inventory_layers_expiry (organization_id, organization_unit_id, location_id, product_id, expired_at, received_at, id)');
             }
+            if (!$this->indexExists($apps, 'inventory_layers', 'fk_inventory_layers_location_tenant')) {
+                $apps->query('ALTER TABLE inventory_layers ADD KEY fk_inventory_layers_location_tenant (location_id, organization_id, organization_unit_id)');
+            }
+            if (!$this->indexExists($apps, 'inventory_layers', 'fk_inventory_layers_batch_tenant')) {
+                $apps->query('ALTER TABLE inventory_layers ADD KEY fk_inventory_layers_batch_tenant (batch_id, product_id, organization_id, organization_unit_id)');
+            }
+            if (!$this->foreignKeyExists($apps, 'inventory_layers', 'fk_inventory_layers_location_tenant')) {
+                $apps->query('ALTER TABLE inventory_layers ADD CONSTRAINT fk_inventory_layers_location_tenant FOREIGN KEY (location_id, organization_id, organization_unit_id) REFERENCES inventory_locations (id, organization_id, organization_unit_id) ON UPDATE RESTRICT ON DELETE RESTRICT');
+            }
+            if (!$this->foreignKeyExists($apps, 'inventory_layers', 'fk_inventory_layers_batch_tenant')) {
+                $apps->query('ALTER TABLE inventory_layers ADD CONSTRAINT fk_inventory_layers_batch_tenant FOREIGN KEY (batch_id, product_id, organization_id, organization_unit_id) REFERENCES product_batches (id, product_id, organization_id, organization_unit_id) ON UPDATE RESTRICT ON DELETE RESTRICT');
+            }
         }
 
         if ($apps->tableExists('inventory_balances')) {
