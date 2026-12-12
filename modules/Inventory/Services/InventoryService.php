@@ -711,20 +711,32 @@ class InventoryService
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
-            $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
+
+            $batchId = isset($item['batch_id']) && $item['batch_id'] !== ''
+                ? $this->positiveInteger($item['batch_id'], 'Batch')
+                : null;
+            $productId = isset($item['product_id']) && $item['product_id'] !== ''
+                ? $this->positiveInteger($item['product_id'], 'Produk')
+                : 0;
             $quantity = $item['quantity'] ?? null;
+
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
-            if (isset($normalized[$batchId])) {
-                throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
+
+            $identity = ($productId > 0 ? $productId : 'batch') . ':' . ($batchId ?? 'none');
+            if (isset($normalized[$identity])) {
+                throw new InvalidArgumentException('Identitas produk/lot yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
             }
+
             $itemNotes = $item['notes'] ?? null;
             if ($itemNotes !== null && !is_string($itemNotes)) {
                 throw new InvalidArgumentException('Catatan item transfer harus berupa teks.');
             }
-            $normalized[$batchId] = [
+
+            $normalized[$identity] = [
                 'batch_id' => $batchId,
+                'product_id' => $productId,
                 'quantity' => round((float) $quantity, 3),
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
@@ -752,23 +764,50 @@ class InventoryService
             $transferId = (int) $this->db->insertID();
 
             foreach ($normalized as $line) {
-                // Product identity is derived from the tenant-scoped batch.
-                // The client only needs to submit batch_id and quantity.
-                $batch = $this->db->query(
-                    'SELECT id, product_id, unit_cost FROM product_batches
-                     WHERE id = ?
-                       AND organization_id = ? AND organization_unit_id = ?',
-                    [$line['batch_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                $batch = null;
+                $productId = (int) $line['product_id'];
+
+                if ($line['batch_id'] !== null) {
+                    $batch = $this->db->query(
+                        'SELECT id, product_id, unit_cost FROM product_batches
+                         WHERE id = ? AND organization_id = ? AND organization_unit_id = ?',
+                        [$line['batch_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+                    )->getRowArray();
+
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                    }
+                    if ($productId > 0 && $productId !== (int) $batch['product_id']) {
+                        throw new RuntimeException('Produk tidak sesuai dengan batch transfer.');
+                    }
+                    $productId = (int) $batch['product_id'];
+                    $unitCost = (float) $batch['unit_cost'];
+                } else {
+                    if ($productId < 1) {
+                        throw new InvalidArgumentException('Produk wajib dipilih untuk transfer tanpa lot.');
+                    }
+                    $balance = $this->db->table('inventory_balances')
+                        ->where('organization_id', $tenant['organization_id'])
+                        ->where('organization_unit_id', $tenant['organization_unit_id'])
+                        ->where('location_id', $fromId)
+                        ->where('product_id', $productId)
+                        ->where('batch_id', null)
+                        ->get()->getRowArray();
+
+                    if ($balance === null) {
+                        throw new RuntimeException("Saldo non-lot produk {$productId} tidak ditemukan pada lokasi asal.");
+                    }
+                    $unitCost = (float) $balance['unit_cost'];
                 }
+
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
-                    'product_id' => (int) $batch['product_id'],
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'product_id' => $productId,
                     'batch_id' => $line['batch_id'],
                     'quantity' => $line['quantity'],
-                    'unit_cost' => (float) $batch['unit_cost'],
+                    'unit_cost' => $unitCost,
                     'notes' => $line['notes'],
                     'created_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
