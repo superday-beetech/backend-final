@@ -948,20 +948,7 @@ class InventoryService
                     throw new RuntimeException('Stok produk #' . $productId . ' tidak mencukupi pada lokasi asal.');
                 }
 
-                $sourceLayer = $this->db->query(
-                    'SELECT received_at, expired_at FROM inventory_layers
-                     WHERE organization_id = ? AND organization_unit_id = ?
-                       AND location_id = ? AND product_id = ? AND batch_id <=> ?
-                       AND quantity_on_hand > 0
-                     ORDER BY received_at ASC, id ASC LIMIT 1 FOR UPDATE',
-                    [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
-                )->getRowArray();
-
-                $receivedAt = $sourceLayer['received_at'] ?? date('Y-m-d H:i:s');
-                $expiredAt = $sourceLayer['expired_at'] ?? null;
-                $unitCost = (float) ($item['unit_cost'] ?? $source['unit_cost'] ?? 0);
-
-                $this->inventoryBalances->consumeInventory(
+                $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
                     $fromId,
@@ -971,17 +958,22 @@ class InventoryService
                     InventoryBalanceService::METHOD_FIFO
                 );
 
-                $this->inventoryBalances->receiveInventory(
-                    $tenant['organization_id'],
-                    $tenant['organization_unit_id'],
-                    $toId,
-                    $productId,
-                    $batchId,
-                    $quantity,
-                    $unitCost,
-                    $receivedAt,
-                    $expiredAt
-                );
+                $totalCost = 0.0;
+                foreach ($consumedLayers as $layer) {
+                    $totalCost += (float) $layer['total_cost'];
+                    $this->inventoryBalances->receiveInventory(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $toId,
+                        $productId,
+                        $batchId,
+                        (float) $layer['quantity'],
+                        (float) $layer['unit_cost'],
+                        (string) $layer['received_at'],
+                        $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null
+                    );
+                }
+                $unitCost = $quantity > 0 ? round($totalCost / $quantity, 6) : 0.0;
 
                 foreach ([
                     ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
