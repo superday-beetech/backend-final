@@ -1689,7 +1689,7 @@ class InventoryService
                     'organization_id' => $tenant['organization_id'],
                     'organization_unit_id' => $tenant['organization_unit_id'],
                     'location_id'    => $locationId,
-                    'batch_id'       => $batchId,
+                    'batch_id'       => $batchId > 0 ? $batchId : null,
                     'movement_date'  => $opname['opname_date'] . ' 00:00:00',
                     'movement_type'  => $movementType,
                     'reference_type' => 'stock_opname',
