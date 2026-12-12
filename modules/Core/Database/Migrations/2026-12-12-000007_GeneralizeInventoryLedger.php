@@ -32,6 +32,18 @@ final class GeneralizeInventoryLedger extends Migration
     {
         $apps = Database::connect('apps');
 
+        // Older operational child tables do not carry tenant columns. Copy the
+        // immutable tenant identity from their owning document before adding
+        // tenant-safe composite batch foreign keys.
+        foreach ([
+            ['delivery_items', 'delivery_id', 'deliveries'],
+            ['purchase_return_items', 'purchase_return_id', 'purchase_returns'],
+            ['sales_return_items', 'sales_return_id', 'sales_returns'],
+            ['stock_opname_items', 'stock_opname_id', 'stock_opnames'],
+        ] as [$childTable, $parentColumn, $parentTable]) {
+            $this->ensureChildTenantIdentity($apps, $childTable, $parentColumn, $parentTable);
+        }
+
         if ($apps->tableExists('product_inventory_settings')
             && !$apps->fieldExists('issue_strategy', 'product_inventory_settings')) {
             $apps->query("
@@ -273,6 +285,73 @@ final class GeneralizeInventoryLedger extends Migration
 
     }
 
+
+    private function ensureChildTenantIdentity(
+        BaseConnection $apps,
+        string $childTable,
+        string $parentColumn,
+        string $parentTable
+    ): void {
+        if (!$apps->tableExists($childTable)) {
+            return;
+        }
+
+        if (!$apps->tableExists($parentTable)) {
+            throw new RuntimeException(
+                'Inventory migration: required parent table is missing: ' . $parentTable
+            );
+        }
+
+        // Do not silently assign tenant ownership to orphaned or inconsistent
+        // child rows. Stop before changing this table if the source is unclear.
+        $invalid = $apps->query(
+            "SELECT COUNT(*) AS total
+             FROM `{$childTable}` child
+             LEFT JOIN `{$parentTable}` parent
+               ON parent.id = child.`{$parentColumn}`
+             WHERE parent.id IS NULL
+                OR (child.organization_id IS NOT NULL
+                    AND child.organization_id <> parent.organization_id)
+                OR (child.organization_unit_id IS NOT NULL
+                    AND child.organization_unit_id <> parent.organization_unit_id)"
+        )->getRowArray();
+
+        if ((int) ($invalid['total'] ?? 0) > 0) {
+            throw new RuntimeException(
+                'Inventory migration: orphaned or cross-tenant rows found in ' . $childTable
+            );
+        }
+
+        if (!$apps->fieldExists('organization_id', $childTable)) {
+            $apps->query(
+                "ALTER TABLE `{$childTable}`
+                 ADD COLUMN organization_id BIGINT UNSIGNED NULL AFTER `{$parentColumn}`"
+            );
+        }
+
+        if (!$apps->fieldExists('organization_unit_id', $childTable)) {
+            $apps->query(
+                "ALTER TABLE `{$childTable}`
+                 ADD COLUMN organization_unit_id BIGINT UNSIGNED NULL AFTER organization_id"
+            );
+        }
+
+        $apps->query(
+            "UPDATE `{$childTable}` child
+             INNER JOIN `{$parentTable}` parent
+               ON parent.id = child.`{$parentColumn}`
+             SET child.organization_id = parent.organization_id,
+                 child.organization_unit_id = parent.organization_unit_id
+             WHERE child.organization_id IS NULL
+                OR child.organization_unit_id IS NULL"
+        );
+
+        $apps->query(
+            "ALTER TABLE `{$childTable}`
+             MODIFY organization_id BIGINT UNSIGNED NOT NULL,
+             MODIFY organization_unit_id BIGINT UNSIGNED NOT NULL"
+        );
+    }
 
     private function ensureNullableItemIdentity(
         BaseConnection $apps,
