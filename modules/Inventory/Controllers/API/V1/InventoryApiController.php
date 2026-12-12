@@ -129,11 +129,12 @@ class InventoryApiController extends ApiController
             return $data;
         }
 
-        $batchBreakdown = $data['batch_breakdown'] ?? null;
-
-        if (!is_array($batchBreakdown) || $batchBreakdown === []) {
+        // Lot-tracked products require a breakdown; non-lot products do not.
+        // InventoryService validates the requirement against each product policy.
+        $batchBreakdown = $data['batch_breakdown'] ?? [];
+        if (!is_array($batchBreakdown)) {
             return $this->apiFail(
-                'Batch breakdown wajib diisi.',
+                'Format batch breakdown tidak valid.',
                 422
             );
         }

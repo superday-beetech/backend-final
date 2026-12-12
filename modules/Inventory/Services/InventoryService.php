@@ -105,7 +105,11 @@ class InventoryService
                     . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
                 'left',
                 false
-            );
+            )
+            ->groupStart()
+                ->where('p.organization_id', null)
+                ->orWhere('p.organization_id', $tenant['organization_id'])
+            ->groupEnd();
 
         if ($locationId !== null) {
             $countBuilder->where('ib.location_id', $locationId);
@@ -131,17 +135,41 @@ class InventoryService
                 p.sku,
                 p.barcode,
                 p.name AS product_name,
+                COALESCE(pis.tracking_method, 'lot') AS tracking_method,
+                COALESCE(pis.stock_managed, 1) AS stock_managed,
                 COALESCE(SUM(
                     CASE
-                        WHEN ib.batch_id = 0
-                          OR (pb.status = 'available'
-                              AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
+                        WHEN ib.batch_id IS NULL THEN GREATEST(
+                            COALESCE((
+                                SELECT SUM(il.quantity_on_hand)
+                                FROM inventory_layers il
+                                WHERE il.organization_id = ib.organization_id
+                                  AND il.organization_unit_id = ib.organization_unit_id
+                                  AND il.location_id = ib.location_id
+                                  AND il.product_id = ib.product_id
+                                  AND il.batch_id IS NULL
+                                  AND (il.expired_at >= CURDATE() OR (il.expired_at IS NULL AND COALESCE(pis.requires_expiry, 0) = 0))
+                            ), 0) - ib.quantity_reserved,
+                            0
+                        )
+                        WHEN pb.status = 'available'
+                          AND (pb.expired_at >= CURDATE() OR (pb.expired_at IS NULL AND COALESCE(pis.requires_expiry, 0) = 0))
                         THEN ib.quantity_available
                         ELSE 0
                     END
                 ), 0) AS available_stock,
                 COALESCE(SUM(
                     CASE
+                        WHEN ib.batch_id IS NULL THEN COALESCE((
+                            SELECT SUM(il.quantity_on_hand)
+                            FROM inventory_layers il
+                            WHERE il.organization_id = ib.organization_id
+                              AND il.organization_unit_id = ib.organization_unit_id
+                              AND il.location_id = ib.location_id
+                              AND il.product_id = ib.product_id
+                              AND il.batch_id IS NULL
+                              AND il.expired_at < CURDATE()
+                        ), 0)
                         WHEN ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
                         THEN ib.quantity_on_hand
                         ELSE 0
@@ -158,13 +186,23 @@ class InventoryService
                 false
             )
             ->join(
+                'product_inventory_settings pis',
+                'pis.product_id = p.id',
+                'left',
+                false
+            )
+            ->join(
                 'product_batches pb',
                 'pb.id = ib.batch_id'
                     . ' AND pb.organization_id = ib.organization_id'
                     . ' AND pb.organization_unit_id = ib.organization_unit_id',
                 'left',
                 false
-            );
+            )
+            ->groupStart()
+                ->where('p.organization_id', null)
+                ->orWhere('p.organization_id', $tenant['organization_id'])
+            ->groupEnd();
 
         if ($locationId !== null) {
             $builder->where('ib.location_id', $locationId);
@@ -685,8 +723,8 @@ class InventoryService
             throw new InvalidArgumentException('Lokasi asal dan tujuan harus berbeda.');
         }
 
-        $rawTransferNotes = $data['notes'] ?? null;
-        if ($rawTransferNotes !== null && !is_string($rawTransferNotes)) {
+        $rawNotes = $data['notes'] ?? null;
+        if ($rawNotes !== null && !is_string($rawNotes)) {
             throw new InvalidArgumentException('Catatan transfer harus berupa teks.');
         }
 
@@ -711,27 +749,87 @@ class InventoryService
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
-            $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
+
+            $productId = $this->positiveInteger($item['product_id'] ?? null, 'Produk');
+            $policy = $this->getProductInventoryPolicy($productId, $tenant);
+            if ((int) $policy['stock_managed'] !== 1) {
+                throw new InvalidArgumentException('Produk tidak menggunakan pengelolaan stok.');
+            }
+
+            $rawBatchId = $item['batch_id'] ?? null;
+            $batchId = $rawBatchId !== null && $rawBatchId !== '' && (int) $rawBatchId > 0
+                ? $this->positiveInteger($rawBatchId, 'Batch')
+                : null;
+            $trackingMethod = (string) $policy['tracking_method'];
+
+            if (isset($item['tracking_method']) && $item['tracking_method'] !== $trackingMethod) {
+                throw new InvalidArgumentException('Metode tracking transfer tidak sesuai dengan pengaturan produk.');
+            }
+            if ($trackingMethod === 'lot' && $batchId === null) {
+                throw new InvalidArgumentException('Batch wajib dipilih untuk produk dengan tracking lot.');
+            }
+            if ($trackingMethod === 'none' && $batchId !== null) {
+                throw new InvalidArgumentException('Produk tanpa tracking tidak boleh mengirim batch.');
+            }
+            if ($trackingMethod === 'serial') {
+                throw new InvalidArgumentException('Transfer serial belum tersedia: skema identitas serial belum diterapkan.');
+            }
+            if (!in_array($trackingMethod, ['none', 'lot'], true)) {
+                throw new InvalidArgumentException('Metode tracking produk tidak dikenal.');
+            }
+
             $quantity = $item['quantity'] ?? null;
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
-            if (isset($normalized[$batchId])) {
-                throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
+            $quantity = round((float) $quantity, 3);
+
+            $identityKey = $trackingMethod === 'lot'
+                ? 'lot:' . $batchId
+                : 'none:' . $productId;
+            if (isset($normalized[$identityKey])) {
+                throw new InvalidArgumentException('Identitas produk/batch yang sama tidak boleh dikirim lebih dari sekali.');
             }
+
+            $batch = null;
+            if ($batchId !== null) {
+                $batch = $this->db->query(
+                    'SELECT id, product_id, unit_cost FROM product_batches
+                     WHERE id = ? AND product_id = ?
+                       AND organization_id = ? AND organization_unit_id = ?',
+                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batch === null) {
+                    throw new RuntimeException('Batch tidak ditemukan pada organisasi/unit aktif atau bukan milik produk.');
+                }
+            }
+
+            $sourceBalance = $this->db->query(
+                'SELECT unit_cost FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                 LIMIT 1',
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
+            )->getRowArray();
+
             $itemNotes = $item['notes'] ?? null;
             if ($itemNotes !== null && !is_string($itemNotes)) {
                 throw new InvalidArgumentException('Catatan item transfer harus berupa teks.');
             }
-            $normalized[$batchId] = [
+
+            $normalized[$identityKey] = [
+                'product_id' => $productId,
                 'batch_id' => $batchId,
-                'quantity' => round((float) $quantity, 3),
+                'tracking_method' => $trackingMethod,
+                'quantity' => $quantity,
+                'unit_cost' => (float) ($batch['unit_cost'] ?? $sourceBalance['unit_cost'] ?? 0),
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
         }
 
         $this->db->transBegin();
         try {
+            $now = date('Y-m-d H:i:s');
             $number = 'TRF-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
             $inserted = $this->db->table('inventory_transfers')->insert([
                 'transfer_number' => $number,
@@ -739,39 +837,30 @@ class InventoryService
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'from_location_id' => $fromId,
                 'to_location_id' => $toId,
-                'transfer_date' => date('Y-m-d H:i:s'),
+                'transfer_date' => $now,
                 'status' => 'draft',
-                'notes' => $rawTransferNotes !== null ? trim($rawTransferNotes) : null,
+                'notes' => $rawNotes !== null ? trim($rawNotes) : null,
                 'created_by' => $userId,
-                'created_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s'),
+                'created_at' => $now,
+                'updated_at' => $now,
             ]);
             if (!$inserted) {
                 throw new RuntimeException('Gagal membuat dokumen transfer inventory.');
             }
-            $transferId = (int) $this->db->insertID();
 
+            $transferId = (int) $this->db->insertID();
             foreach ($normalized as $line) {
-                // Product identity is derived from the tenant-scoped batch.
-                // The client only needs to submit batch_id and quantity.
-                $batch = $this->db->query(
-                    'SELECT id, product_id, unit_cost FROM product_batches
-                     WHERE id = ?
-                       AND organization_id = ? AND organization_unit_id = ?',
-                    [$line['batch_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
-                }
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
-                    'product_id' => (int) $batch['product_id'],
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'product_id' => $line['product_id'],
                     'batch_id' => $line['batch_id'],
                     'quantity' => $line['quantity'],
-                    'unit_cost' => (float) $batch['unit_cost'],
+                    'unit_cost' => $line['unit_cost'],
                     'notes' => $line['notes'],
-                    'created_at' => date('Y-m-d H:i:s'),
-                    'updated_at' => date('Y-m-d H:i:s'),
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ]);
                 if (!$lineInserted) {
                     throw new RuntimeException('Gagal menyimpan detail transfer inventory.');
@@ -825,99 +914,98 @@ class InventoryService
 
             $items = $this->db->query(
                 'SELECT * FROM inventory_transfer_items
-                 WHERE transfer_id = ? ORDER BY batch_id ASC, id ASC FOR UPDATE',
-                [$transferId]
+                 WHERE transfer_id = ? AND organization_id = ? AND organization_unit_id = ?
+                 ORDER BY product_id ASC, batch_id ASC, id ASC FOR UPDATE',
+                [$transferId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getResultArray();
             if ($items === []) {
                 throw new RuntimeException('Transfer tidak memiliki item.');
             }
 
             foreach ($items as $item) {
-                $batchId = (int) $item['batch_id'];
                 $productId = (int) $item['product_id'];
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 $quantity = round((float) $item['quantity'], 3);
-                $batch = $this->db->query(
-                    'SELECT id FROM product_batches
-                     WHERE id = ? AND product_id = ?
-                       AND organization_id = ? AND organization_unit_id = ?
-                     FOR UPDATE',
-                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
-                }
-                $source = $this->db->table('inventory_balances')
-                    ->where('organization_id', $tenant['organization_id'])
-                    ->where('organization_unit_id', $tenant['organization_unit_id'])
-                    ->where('location_id', $fromId)
-                    ->where('product_id', $productId)
-                    ->where('batch_id', $batchId)
-                    ->get()->getRowArray();
+                $policy = $this->getProductInventoryPolicy($productId, $tenant);
+                $trackingMethod = (string) $policy['tracking_method'];
 
-                if ($source === null || (float) $source['quantity_available'] + 0.000001 < $quantity) {
-                    throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk transfer batch ' . $batchId . '.');
+                if ((int) $policy['stock_managed'] !== 1) {
+                    throw new RuntimeException('Produk tidak lagi menggunakan pengelolaan stok.');
+                }
+                if ($trackingMethod === 'none' && $batchId !== null) {
+                    throw new RuntimeException('Identitas transfer tidak sesuai: produk tanpa tracking harus menggunakan batch_id NULL.');
+                }
+                if ($trackingMethod === 'lot' && ($batchId === null || $batchId < 1)) {
+                    throw new RuntimeException('Identitas transfer tidak sesuai: batch produk wajib tersedia.');
+                }
+                if ($trackingMethod === 'serial') {
+                    throw new RuntimeException('Transfer serial belum tersedia: skema identitas serial belum diterapkan.');
+                }
+                if (!in_array($trackingMethod, ['none', 'lot'], true)) {
+                    throw new RuntimeException('Metode tracking produk tidak dikenal.');
                 }
 
-                /*  $this->inventoryBalances->decreaseBatchBalance(
-                     $tenant['organization_id'],
-                     $tenant['organization_unit_id'],
-                     $fromId,
-                     $productId,
-                     $batchId,
-                     $quantity
-                 );
-                 $this->inventoryBalances->increaseBatchBalance(
-                     $tenant['organization_id'],
-                     $tenant['organization_unit_id'],
-                     $toId,
-                     $productId,
-                     $batchId,
-                     $quantity,
-                     (float) $item['unit_cost']
-                 ); */
+                if ($batchId !== null) {
+                    $batch = $this->db->query(
+                        'SELECT id FROM product_batches
+                         WHERE id = ? AND product_id = ?
+                           AND organization_id = ? AND organization_unit_id = ?
+                         FOR UPDATE',
+                        [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                    )->getRowArray();
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                    }
+                }
 
-                // 1. Ambil tanggal asli dari layer sumber agar riwayat FEFO/FIFO tidak hilang di lokasi tujuan
-                $sourceLayer = $this->db->query(
-                    'SELECT received_at, expired_at FROM inventory_layers
+                $source = $this->db->query(
+                    'SELECT * FROM inventory_balances
                      WHERE organization_id = ? AND organization_unit_id = ?
-                       AND location_id = ? AND product_id = ? AND batch_id = ?
-                       AND quantity_on_hand > 0
-                     ORDER BY received_at ASC LIMIT 1',
+                       AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                     FOR UPDATE',
                     [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
                 )->getRowArray();
 
-                $originalReceivedAt = $sourceLayer['received_at'] ?? date('Y-m-d H:i:s');
-                $originalExpiredAt = $sourceLayer['expired_at'] ?? null;
+                if ($source === null || (float) $source['quantity_available'] + 0.000001 < $quantity) {
+                    throw new RuntimeException('Stok produk #' . $productId . ' tidak mencukupi pada lokasi asal.');
+                }
 
-                // 2. Kurangi stok dari lokasi asal (mengelola layer secara otomatis)
-                $this->inventoryBalances->consumeInventory(
+                $valuationMethod = strtolower((string) $policy['issue_strategy']) === 'fifo'
+                    ? InventoryBalanceService::METHOD_FIFO
+                    : InventoryBalanceService::METHOD_FEFO;
+
+                $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
                     $fromId,
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FEFO
+                    $valuationMethod
                 );
 
-                // 3. Tambah stok ke lokasi tujuan sebagai layer baru dengan riwayat tanggal yang sama persis
-                $this->inventoryBalances->receiveInventory(
-                    $tenant['organization_id'],
-                    $tenant['organization_unit_id'],
-                    $toId,
-                    $productId,
-                    $batchId,
-                    $quantity,
-                    (float) $item['unit_cost'],
-                    $originalReceivedAt,
-                    $originalExpiredAt
-                );
+                $totalCost = 0.0;
+                foreach ($consumedLayers as $layer) {
+                    $totalCost += (float) $layer['total_cost'];
+                    $this->inventoryBalances->receiveInventory(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $toId,
+                        $productId,
+                        $batchId,
+                        (float) $layer['quantity'],
+                        (float) $layer['unit_cost'],
+                        (string) $layer['received_at'],
+                        $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null
+                    );
+                }
+                $unitCost = $quantity > 0 ? round($totalCost / $quantity, 6) : 0.0;
 
                 foreach ([
                     ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
                     ['location_id' => $toId, 'movement_type' => 'in', 'quantity_in' => $quantity, 'quantity_out' => 0],
                 ] as $movement) {
-                    $ok = $this->stockMovementModel->insert([
+                    $movementId = $this->stockMovementModel->insert([
                         'product_id' => $productId,
                         'organization_id' => $tenant['organization_id'],
                         'organization_unit_id' => $tenant['organization_unit_id'],
@@ -929,11 +1017,11 @@ class InventoryService
                         'reference_id' => $transferId,
                         'quantity_in' => $movement['quantity_in'],
                         'quantity_out' => $movement['quantity_out'],
-                        'unit_cost' => (float) $item['unit_cost'],
+                        'unit_cost' => $unitCost,
                         'notes' => 'Transfer ' . $transfer['transfer_number'],
                         'created_by' => $userId,
                     ]);
-                    if (!$ok) {
+                    if (!$movementId) {
                         throw new RuntimeException('Gagal mencatat mutasi transfer inventory.');
                     }
                 }
@@ -969,6 +1057,34 @@ class InventoryService
             $this->db->transRollback();
             throw $e;
         }
+    }
+
+    /**
+     * Resolve product inventory rules from the canonical per-product settings.
+     * Products shared across organizations remain readable; organization-owned
+     * products are restricted to the active organization.
+     */
+    private function getProductInventoryPolicy(int $productId, array $tenant): array
+    {
+        $policy = $this->db->query(
+            "SELECT p.id AS product_id,
+                    COALESCE(pis.tracking_method, 'lot') AS tracking_method,
+                    COALESCE(pis.stock_managed, 1) AS stock_managed,
+                    COALESCE(pis.requires_expiry, 0) AS requires_expiry,
+                    COALESCE(pis.issue_strategy, 'fefo') AS issue_strategy
+             FROM products p
+             LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
+             WHERE p.id = ?
+               AND (p.organization_id IS NULL OR p.organization_id = ?)
+             LIMIT 1",
+            [$productId, $tenant['organization_id']]
+        )->getRowArray();
+
+        if ($policy === null) {
+            throw new RuntimeException('Produk tidak ditemukan atau bukan milik organisasi aktif.');
+        }
+
+        return $policy;
     }
 
     private function positiveInteger(mixed $value, string $label): int
@@ -1061,7 +1177,7 @@ class InventoryService
                 );
             }
 
-            // Snapshot saldo lokasi mencakup produk tanpa lot (batch_id = 0)
+            // Snapshot saldo lokasi mencakup produk tanpa lot (batch_id IS NULL)
             // maupun produk yang memakai lot. Lock dilakukan pada baris saldo.
             $batches = $this->db->query(
                 "SELECT ib.product_id, ib.batch_id,
@@ -1105,8 +1221,10 @@ class InventoryService
             foreach ($batches as $batch) {
                 $items[] = [
                     'stock_opname_id'    => (int) $opnameId,
+                    'organization_id'    => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
                     'product_id'         => (int) $batch['product_id'],
-                    'batch_id'           => (int) $batch['batch_id'],
+                    'batch_id'           => $batch['batch_id'] !== null ? (int) $batch['batch_id'] : null,
                     'system_quantity'    => round(
                         (float) $batch['quantity_remaining'],
                         3
@@ -1374,7 +1492,7 @@ class InventoryService
                     );
                 }
 
-                $batchId = (int) ($item['batch_id'] ?? 0);
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 // 0 adalah identitas saldo produk yang tidak memakai lot.
                 if ($batchId > 0) {
                     $batchIds[] = $batchId;
@@ -1412,10 +1530,10 @@ class InventoryService
 
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
-                $batchId = (int) ($item['batch_id'] ?? 0);
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 $batch = $batchId > 0 ? ($batchMap[$batchId] ?? null) : null;
 
-                if ($batchId > 0 && $batch === null) {
+                if ($batchId !== null && $batch === null) {
                     throw new RuntimeException("Batch ID {$batchId} tidak ditemukan.");
                 }
 
@@ -1436,7 +1554,7 @@ class InventoryService
                        AND organization_unit_id = ?
                        AND location_id = ?
                        AND product_id = ?
-                       AND batch_id = ?
+                       AND batch_id <=> ?
                      FOR UPDATE',
                     [
                         $tenant['organization_id'],
@@ -1479,6 +1597,15 @@ class InventoryService
                 }
 
                 $unitCost = (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
+                $policy = $this->getProductInventoryPolicy((int) $item['product_id'], $tenant);
+                if (
+                    $difference > 0
+                    && (int) $policy['requires_expiry'] === 1
+                    && ($batch === null || empty($batch['expired_at']))
+                ) {
+                    throw new RuntimeException('Penambahan stok hasil opname memerlukan tanggal kedaluwarsa sesuai kebijakan produk.');
+                }
+
                 $this->inventoryBalances->syncBatchBalance(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -1800,169 +1927,143 @@ class InventoryService
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
 
-                $batchRows = $batchBreakdown[$itemId] ?? [];
-
-                if (!is_array($batchRows) || empty($batchRows)) {
-                    throw new RuntimeException(
-                        "Rincian batch untuk receipt item {$itemId} belum tersedia."
-                    );
+                $policy = $this->getProductInventoryPolicy((int) $item['product_id'], $tenant);
+                $trackingMethod = (string) $policy['tracking_method'];
+                if ((int) $policy['stock_managed'] !== 1) {
+                    // Non-stock products are received commercially but do not
+                    // create inventory balances, batches, or stock movements.
+                    continue;
                 }
-
+                if ($trackingMethod === 'serial') {
+                    throw new RuntimeException('Penerimaan produk serial belum tersedia: skema identitas serial belum diterapkan.');
+                }
+                if (!in_array($trackingMethod, ['none', 'lot'], true)) {
+                    throw new RuntimeException('Metode tracking produk tidak dikenal.');
+                }
 
                 $receivedQuantity = (float) $item['quantity_received'];
                 $conversionFactor = (float) $item['conversion_factor'];
                 $unitCost = (float) $item['unit_cost'];
 
-                if (
-                    !is_finite($receivedQuantity) ||
-                    $receivedQuantity <= 0
-                ) {
-                    throw new RuntimeException(
-                        "Jumlah penerimaan receipt item {$itemId} tidak valid."
-                    );
+                if (!is_finite($receivedQuantity) || $receivedQuantity <= 0) {
+                    throw new RuntimeException("Jumlah penerimaan receipt item {$itemId} tidak valid.");
                 }
-
-                if (
-                    !is_finite($conversionFactor) ||
-                    $conversionFactor <= 0
-                ) {
-                    throw new RuntimeException(
-                        "Faktor konversi receipt item {$itemId} tidak valid."
-                    );
+                if (!is_finite($conversionFactor) || $conversionFactor <= 0) {
+                    throw new RuntimeException("Faktor konversi receipt item {$itemId} tidak valid.");
                 }
-
                 if (!is_finite($unitCost) || $unitCost < 0) {
-                    throw new RuntimeException(
-                        "Harga satuan receipt item {$itemId} tidak valid."
-                    );
+                    throw new RuntimeException("Harga satuan receipt item {$itemId} tidak valid.");
                 }
 
-                // Harga pokok per satuan dasar.
-                $baseUnitCost = round(
-                    $unitCost / $conversionFactor,
-                    6
-                );
-
+                $baseUnitCost = round($unitCost / $conversionFactor, 6);
                 $allocatedQuantity = 0.0;
+                $batchRows = $batchBreakdown[$itemId] ?? [];
 
-                foreach ($batchRows as $batch) {
-                    if (!is_array($batch)) {
-                        throw new RuntimeException(
-                            'Format rincian batch tidak valid.'
-                        );
+                if ($trackingMethod === 'none' && $batchRows === []) {
+                    $batchRows = [[
+                        'quantity' => $receivedQuantity,
+                        'batch_number' => null,
+                        'expired_at' => null,
+                    ]];
+                }
+
+                if (!is_array($batchRows) || $batchRows === []) {
+                    throw new RuntimeException("Rincian lot untuk receipt item {$itemId} belum tersedia.");
+                }
+
+                foreach ($batchRows as $batchRow) {
+                    if (!is_array($batchRow)) {
+                        throw new RuntimeException('Format rincian penerimaan tidak valid.');
                     }
 
-                    $batchNumber = trim(
-                        (string) ($batch['batch_number'] ?? '')
-                    );
+                    $batchNumber = trim((string) ($batchRow['batch_number'] ?? ''));
                     $batchNumber = $batchNumber !== '' ? $batchNumber : null;
+                    $quantity = $batchRow['quantity'] ?? 0;
+                    $expiredAt = $batchRow['expired_at'] ?? null;
 
-                    // External lot/batch number is optional descriptive data.
-                    // The internal lot identity is generated for every stock layer.
-                    $quantity = $batch['quantity'] ?? 0;
-                    $expiredAt = $batch['expired_at'] ?? null;
-
-                    if (
-                        !is_numeric($quantity) ||
-                        !is_finite((float) $quantity) ||
-                        (float) $quantity <= 0
-                    ) {
-                        throw new RuntimeException(
-                            'Jumlah batch harus lebih besar dari nol.'
-                        );
+                    if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
+                        throw new RuntimeException('Jumlah rincian penerimaan harus lebih besar dari nol.');
                     }
-
                     $quantity = (float) $quantity;
 
-                    if (
-                        $expiredAt !== null &&
-                        (
-                            !is_string($expiredAt) ||
-                            !$this->isValidDate($expiredAt)
-                        )
-                    ) {
-                        throw new RuntimeException(
-                            'Format tanggal kedaluwarsa tidak valid.'
-                        );
+                    if ($expiredAt !== null && (!is_string($expiredAt) || !$this->isValidDate($expiredAt))) {
+                        throw new RuntimeException('Format tanggal kedaluwarsa tidak valid.');
+                    }
+                    if ((int) $policy['requires_expiry'] === 1 && !$expiredAt) {
+                        throw new RuntimeException('Tanggal kedaluwarsa wajib diisi sesuai pengaturan produk.');
+                    }
+                    if ($trackingMethod === 'none' && $batchNumber !== null) {
+                        throw new RuntimeException('Produk tanpa tracking tidak boleh menyimpan nomor lot sebagai identitas batch.');
                     }
 
-                    // Konversi ke satuan dasar produk.
-                    $quantityBase = round(
-                        $quantity * $conversionFactor,
-                        3
-                    );
-
+                    $quantityBase = round($quantity * $conversionFactor, 3);
                     if ($quantityBase <= 0) {
-                        throw new RuntimeException(
-                            'Jumlah batch dalam satuan dasar tidak valid.'
-                        );
+                        throw new RuntimeException('Jumlah penerimaan dalam satuan dasar tidak valid.');
                     }
-
-                    // Akumulasi menggunakan satuan Goods Receipt.
                     $allocatedQuantity += $quantity;
 
-                    // Buat Product Batch.
-                    $batchId = $this->productBatchModel->insert([
-                        'lot_code'              => $this->generateLotCode(),
-                        'product_id'            => (int) $item['product_id'],
-                        'organization_id'       => $tenant['organization_id'],
-                        'organization_unit_id'  => $tenant['organization_unit_id'],
-                        'goods_receipt_item_id' => $itemId,
-                        'source_type'           => 'goods_receipt',
-                        'source_id'             => $receiptId,
-                        'source_line_id'        => $itemId,
-                        'batch_number'          => $batchNumber,
-                        'expired_at'            => $expiredAt,
-                        'received_quantity'     => $quantityBase,
-                        'quantity_remaining'    => $quantityBase,
-                        'unit_cost'             => $baseUnitCost,
-                        'status'                => 'available',
-                    ]);
+                    $batchId = null;
+                    if ($trackingMethod === 'lot') {
+                        $batchId = $this->productBatchModel->insert([
+                            'lot_code' => $this->generateLotCode(),
+                            'product_id' => (int) $item['product_id'],
+                            'organization_id' => $tenant['organization_id'],
+                            'organization_unit_id' => $tenant['organization_unit_id'],
+                            'goods_receipt_item_id' => $itemId,
+                            'source_type' => 'goods_receipt',
+                            'source_id' => $receiptId,
+                            'source_line_id' => $itemId,
+                            'batch_number' => $batchNumber,
+                            'expired_at' => $expiredAt,
+                            'received_quantity' => $quantityBase,
+                            'quantity_remaining' => $quantityBase,
+                            'unit_cost' => $baseUnitCost,
+                            'status' => 'available',
+                        ]);
 
-                    if (!$batchId) {
-                        throw new RuntimeException(
-                            'Gagal membuat product batch.'
-                        );
+                        if (!$batchId) {
+                            throw new RuntimeException('Gagal membuat product lot.');
+                        }
                     }
 
-                    // Catat Stock Movement dalam satuan dasar.
                     $movementId = $this->stockMovementModel->insert([
-                        'product_id'     => (int) $item['product_id'],
+                        'product_id' => (int) $item['product_id'],
                         'organization_id' => $tenant['organization_id'],
                         'organization_unit_id' => $tenant['organization_unit_id'],
-                        'location_id'    => $locationId,
-                        'batch_id'       => (int) $batchId,
-                        'movement_date'  => $receipt['received_date'],
-                        'movement_type'  => 'in',
+                        'location_id' => $locationId,
+                        'batch_id' => $batchId,
+                        'movement_date' => $receipt['received_date'],
+                        'movement_type' => 'in',
                         'reference_type' => 'goods_receipt',
-                        'reference_id'   => $receiptId,
-                        'quantity_in'    => $quantityBase,
-                        'quantity_out'   => 0,
-                        'unit_cost'      => $baseUnitCost,
-                        'notes'          => 'Goods Receipt ' . $receipt['receipt_number'],
-                        'created_by'     => $userId,
-                        'created_at'     => date('Y-m-d H:i:s'),
+                        'reference_id' => $receiptId,
+                        'quantity_in' => $quantityBase,
+                        'quantity_out' => 0,
+                        'unit_cost' => $baseUnitCost,
+                        'notes' => 'Goods Receipt ' . $receipt['receipt_number'],
+                        'created_by' => $userId,
+                        'created_at' => date('Y-m-d H:i:s'),
                     ]);
 
                     if (!$movementId) {
-                        throw new RuntimeException(
-                            'Gagal mencatat stock movement.'
-                        );
+                        throw new RuntimeException('Gagal mencatat stock movement.');
                     }
 
-                    $this->inventoryBalances->syncBatchBalance(
+                    $this->inventoryBalances->receiveInventory(
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
                         $locationId,
                         (int) $item['product_id'],
-                        (int) $batchId,
+                        $batchId,
                         $quantityBase,
-                        $baseUnitCost
+                        $baseUnitCost,
+                        $receipt['received_date'],
+                        $expiredAt
                     );
 
-                    $createdBatches[] = (int) $batchId;
+                    if ($batchId !== null) {
+                        $createdBatches[] = (int) $batchId;
+                    }
                 }
-
 
                 // Total alokasi batch harus sama dengan jumlah receipt item.
                 if (
