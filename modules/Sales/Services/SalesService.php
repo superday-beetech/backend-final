@@ -2348,8 +2348,17 @@ class SalesService
         // memakai kunci '9999-12-31' sehingga berada paling akhir.
         // Jika expired_at bertipe DATETIME, ganti literal menjadi
         // '1000-01-01 00:00:00' dan '9999-12-31 23:59:59'.
-        $cursorKey = '1000-01-01';
+        $issueStrategy = strtolower((string) $inventoryPolicy['issue_strategy']);
+        $issueKeyExpression = $issueStrategy === 'fifo'
+            ? "COALESCE(pb.created_at, '9999-12-31 23:59:59')"
+            : "COALESCE(pb.expired_at, '9999-12-31')";
+        $cursorKey = $issueStrategy === 'fifo'
+            ? '1000-01-01 00:00:00'
+            : '1000-01-01';
         $cursorId = 0;
+        $valuationMethod = $issueStrategy === 'fifo'
+            ? InventoryBalanceService::METHOD_FIFO
+            : InventoryBalanceService::METHOD_FEFO;
         $saleUnitId = (int) ($sale['organization_unit_id'] ?? 0);
         $saleOrgId = (int) ($sale['organization_id'] ?? 0);
 
@@ -2510,7 +2519,7 @@ class SalesService
             $batches = $this->db->query(
                 "SELECT
                     pb.*,
-                    COALESCE(pb.expired_at, '9999-12-31') AS fefo_key,
+                    $issueKeyExpression AS issue_key,
                     ib.quantity_available AS location_quantity_available
                 FROM product_batches pb
                 INNER JOIN inventory_balances ib
@@ -2527,13 +2536,13 @@ class SalesService
                   AND ib.quantity_available > 0
                   AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
                   AND (
-                        COALESCE(pb.expired_at, '9999-12-31') > ?
+                        $issueKeyExpression > ?
                         OR (
-                            COALESCE(pb.expired_at, '9999-12-31') = ?
+                            $issueKeyExpression = ?
                             AND pb.id > ?
                         )
                   )
-                ORDER BY fefo_key ASC, pb.id ASC
+                ORDER BY issue_key ASC, pb.id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
                 [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
@@ -2546,7 +2555,7 @@ class SalesService
             foreach ($batches as $batch) {
                 // Kursor selalu maju, termasuk untuk batch yang dilewati,
                 // sehingga potongan berikutnya tidak membaca ulang batch ini.
-                $cursorKey = (string) $batch['fefo_key'];
+                $cursorKey = (string) $batch['issue_key'];
                 $cursorId = (int) $batch['id'];
 
                 if ($remainingQuantity <= self::EPSILON) {
