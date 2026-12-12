@@ -232,6 +232,26 @@ final class InventoryBalanceService
                 );
             }
 
+            $costing = $this->db->table('product_inventory_settings')
+                ->select('costing_method')
+                ->where('product_id', $productId)
+                ->get()->getRowArray();
+            $weightedAverageCost = null;
+
+            if (($costing['costing_method'] ?? 'fifo') === 'weighted_average') {
+                $average = $this->db->query(
+                    'SELECT
+                        CASE WHEN SUM(quantity_on_hand) > 0
+                            THEN SUM(quantity_on_hand * unit_cost) / SUM(quantity_on_hand)
+                            ELSE 0 END AS average_unit_cost
+                     FROM inventory_balances
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ?',
+                    [$organizationId, $unitId, $locationId, $productId]
+                )->getRowArray();
+                $weightedAverageCost = (float) ($average['average_unit_cost'] ?? 0);
+            }
+
             $layerSql = 'SELECT id, batch_id, quantity_on_hand, unit_cost, received_at, expired_at
                 FROM inventory_layers
                 WHERE organization_id = ? AND organization_unit_id = ?
@@ -305,7 +325,9 @@ final class InventoryBalanceService
                     throw new RuntimeException('Saldo inventory berubah saat proses pengeluaran. Silakan ulangi.');
                 }
 
-                $unitCost = (float) $layer['unit_cost'];
+                $unitCost = $weightedAverageCost !== null
+                    ? $weightedAverageCost
+                    : (float) $layer['unit_cost'];
                 $consumed[] = [
                     'layer_id' => (int) $layer['id'],
                     'batch_id' => $layerBatchId,
