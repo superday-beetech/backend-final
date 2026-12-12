@@ -910,6 +910,7 @@ class InventoryService
 
                 $policy = $this->db->query(
                     'SELECT COALESCE(pis.tracking_method, "lot") AS tracking_method,
+                            COALESCE(pis.issue_strategy, "fifo") AS issue_strategy,
                             COALESCE(pis.stock_managed, 1) AS stock_managed
                      FROM products p
                      LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
@@ -922,12 +923,23 @@ class InventoryService
                 }
 
                 $trackingMethod = (string) $policy['tracking_method'];
+                $issueStrategy = (string) ($policy['issue_strategy'] ?? 'fifo');
                 if ($trackingMethod === 'serial') {
                     throw new RuntimeException('Transfer produk serial belum didukung karena registri serial belum tersedia.');
                 }
                 if (($trackingMethod === 'lot') !== ($batchId !== null)) {
                     throw new RuntimeException('Identitas lot transfer tidak sesuai dengan kebijakan produk.');
                 }
+                if (!in_array($issueStrategy, ['fifo', 'fefo', 'manual'], true)) {
+                    throw new RuntimeException('Strategi pengeluaran stok produk tidak valid.');
+                }
+                if ($issueStrategy === 'manual' && $batchId === null) {
+                    throw new RuntimeException('Strategi manual membutuhkan identitas lot yang dipilih.');
+                }
+
+                $valuationMethod = $issueStrategy === 'fefo'
+                    ? $valuationMethod
+                    : InventoryBalanceService::METHOD_FIFO;
 
                 if ($batchId !== null) {
                     $batch = $this->db->query(
