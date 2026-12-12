@@ -901,19 +901,6 @@ class InventoryService
                     throw new RuntimeException('Stok pada lokasi asal tidak mencukupi untuk produk ' . $productId . '.');
                 }
 
-                $sourceLayer = $this->db->query(
-                    'SELECT received_at, expired_at FROM inventory_layers
-                     WHERE organization_id = ? AND organization_unit_id = ?
-                       AND location_id = ? AND product_id = ? AND batch_id <=> ?
-                       AND quantity_on_hand > 0
-                     ORDER BY received_at ASC, id ASC LIMIT 1 FOR UPDATE',
-                    [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
-                )->getRowArray();
-
-                if ($sourceLayer === null) {
-                    throw new RuntimeException('Layer sumber tidak ditemukan untuk transfer inventory.');
-                }
-
                 $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -924,7 +911,7 @@ class InventoryService
                     InventoryBalanceService::METHOD_FIFO
                 );
 
-                // Preserve the source receipt dates/cost layers at the destination.
+                // Preserve each consumed receipt layer independently at the destination.
                 foreach ($consumedLayers as $layer) {
                     $this->inventoryBalances->receiveInventory(
                         $tenant['organization_id'],
@@ -934,8 +921,8 @@ class InventoryService
                         $batchId,
                         (float) $layer['quantity'],
                         (float) $layer['unit_cost'],
-                        (string) $sourceLayer['received_at'],
-                        $sourceLayer['expired_at'] !== null ? (string) $sourceLayer['expired_at'] : null
+                        (string) $layer['received_at'],
+                        $layer['expired_at']
                     );
                 }
 
