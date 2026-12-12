@@ -294,10 +294,6 @@ final class GeneralizeInventoryLedger extends Migration
             );
         }
 
-        if ($this->indexExists($apps, $table, $legacyIndex)) {
-            $apps->query("ALTER TABLE `{$table}` DROP INDEX `{$legacyIndex}`");
-        }
-
         $duplicates = $apps->query(
             "SELECT COUNT(*) AS total
              FROM (
@@ -313,6 +309,10 @@ final class GeneralizeInventoryLedger extends Migration
                 'Inventory migration: duplicate product/lot identity exists in ' . $table
                 . '; resolve duplicate document lines before applying the unique index.'
             );
+        }
+
+        if ($this->indexExists($apps, $table, $legacyIndex)) {
+            $apps->query("ALTER TABLE `{$table}` DROP INDEX `{$legacyIndex}`");
         }
 
         if (!$this->indexExists($apps, $table, $uniqueIndex)) {
