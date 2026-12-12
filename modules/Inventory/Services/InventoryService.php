@@ -713,20 +713,25 @@ class InventoryService
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
-            $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
+            $batchId = $this->nonNegativeInteger($item['batch_id'] ?? null, 'Batch');
+            $productId = $batchId > 0
+                ? null
+                : $this->positiveInteger($item['product_id'] ?? null, 'Produk');
             $quantity = $item['quantity'] ?? null;
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
-            if (isset($normalized[$batchId])) {
-                throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
+            $lineKey = ($productId ?? 0) . ':' . $batchId;
+            if (isset($normalized[$lineKey])) {
+                throw new InvalidArgumentException('Produk/batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
             }
             $itemNotes = $item['notes'] ?? null;
             if ($itemNotes !== null && !is_string($itemNotes)) {
                 throw new InvalidArgumentException('Catatan item transfer harus berupa teks.');
             }
-            $normalized[$batchId] = [
+            $normalized[$lineKey] = [
                 'batch_id' => $batchId,
+                'product_id' => $productId,
                 'quantity' => round((float) $quantity, 3),
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
@@ -741,6 +746,7 @@ class InventoryService
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'from_location_id' => $fromId,
                 'to_location_id' => $toId,
+                'to_organization_unit_id' => $tenant['organization_unit_id'],
                 'transfer_date' => date('Y-m-d H:i:s'),
                 'status' => 'draft',
                 'notes' => $rawTransferNotes !== null ? trim($rawTransferNotes) : null,
@@ -754,23 +760,45 @@ class InventoryService
             $transferId = (int) $this->db->insertID();
 
             foreach ($normalized as $line) {
-                // Product identity is derived from the tenant-scoped batch.
-                // The client only needs to submit batch_id and quantity.
-                $batch = $this->db->query(
-                    'SELECT id, product_id, unit_cost FROM product_batches
-                     WHERE id = ?
-                       AND organization_id = ? AND organization_unit_id = ?',
-                    [$line['batch_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                $batchId = (int) $line['batch_id'];
+                if ($batchId > 0) {
+                    $batch = $this->db->query(
+                        'SELECT id, product_id, unit_cost FROM product_batches
+                         WHERE id = ?
+                           AND organization_id = ? AND organization_unit_id = ?',
+                        [$batchId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                    )->getRowArray();
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                    }
+                    $productId = (int) $batch['product_id'];
+                    $unitCost = (float) $batch['unit_cost'];
+                } else {
+                    $productId = (int) ($line['product_id'] ?? 0);
+                    $policy = $this->inventoryPolicies->resolve(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $productId
+                    );
+                    if (!$policy['stock_managed'] || $policy['tracking_method'] !== 'none') {
+                        throw new RuntimeException('Transfer tanpa batch hanya diperbolehkan untuk produk stock-managed dengan tracking_method=none.');
+                    }
+                    $balance = $this->db->table('inventory_balances')
+                        ->where('organization_id', $tenant['organization_id'])
+                        ->where('organization_unit_id', $tenant['organization_unit_id'])
+                        ->where('location_id', $fromId)
+                        ->where('product_id', $productId)
+                        ->where('batch_id', 0)
+                        ->get()->getRowArray();
+                    $unitCost = (float) ($balance['unit_cost'] ?? 0);
                 }
+
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
-                    'product_id' => (int) $batch['product_id'],
-                    'batch_id' => $line['batch_id'],
+                    'product_id' => $productId,
+                    'batch_id' => $batchId,
                     'quantity' => $line['quantity'],
-                    'unit_cost' => (float) $batch['unit_cost'],
+                    'unit_cost' => $unitCost,
                     'notes' => $line['notes'],
                     'created_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
@@ -838,15 +866,26 @@ class InventoryService
                 $batchId = (int) $item['batch_id'];
                 $productId = (int) $item['product_id'];
                 $quantity = round((float) $item['quantity'], 3);
-                $batch = $this->db->query(
-                    'SELECT id FROM product_batches
-                     WHERE id = ? AND product_id = ?
-                       AND organization_id = ? AND organization_unit_id = ?
-                     FOR UPDATE',
-                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                if ($batchId > 0) {
+                    $batch = $this->db->query(
+                        'SELECT id FROM product_batches
+                         WHERE id = ? AND product_id = ?
+                           AND organization_id = ? AND organization_unit_id = ?
+                         FOR UPDATE',
+                        [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                    )->getRowArray();
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch transfer tidak lagi valid pada organisasi/unit aktif.');
+                    }
+                } else {
+                    $policy = $this->inventoryPolicies->resolve(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $productId
+                    );
+                    if (!$policy['stock_managed'] || $policy['tracking_method'] !== 'none') {
+                        throw new RuntimeException('Baris transfer tanpa batch tidak sesuai kebijakan tracking produk.');
+                    }
                 }
                 $source = $this->db->table('inventory_balances')
                     ->where('organization_id', $tenant['organization_id'])
@@ -971,6 +1010,24 @@ class InventoryService
             $this->db->transRollback();
             throw $e;
         }
+    }
+
+    private function nonNegativeInteger(mixed $value, string $label): int
+    {
+        if (
+            is_bool($value)
+            || (!is_int($value) && !is_string($value))
+            || !preg_match('/^(0|[1-9][0-9]*)$/', (string) $value)
+        ) {
+            throw new InvalidArgumentException($label . ' harus berupa bilangan bulat nol atau positif.');
+        }
+
+        $number = (int) $value;
+        if ($number < 0) {
+            throw new InvalidArgumentException($label . ' tidak valid.');
+        }
+
+        return $number;
     }
 
     private function positiveInteger(mixed $value, string $label): int
