@@ -849,6 +849,8 @@ class InventoryService
 
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
                     'product_id' => $productId,
                     'batch_id' => $batchId > 0 ? $batchId : null,
                     'quantity' => $line['quantity'],
