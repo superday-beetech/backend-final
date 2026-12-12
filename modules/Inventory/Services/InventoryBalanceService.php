@@ -23,8 +23,16 @@ final class InventoryBalanceService
     public const METHOD_MANUAL = 'MANUAL';
     public const METHOD_LIFO = 'LIFO';
 
+    private InventoryPolicyService $policies;
+
     public function __construct(private BaseConnection $db)
     {
+        $this->policies = new InventoryPolicyService($db);
+    }
+
+    public function resolvePolicy(int $organizationId, int $unitId, int $productId): array
+    {
+        return $this->policies->resolve($organizationId, $unitId, $productId);
     }
 
     public function resolveDefaultLocationId(int $organizationId, int $unitId): int
@@ -77,7 +85,7 @@ final class InventoryBalanceService
         float $unitCost,
         string $receivedAt,
         ?string $expiredAt = null,
-        string $costingMethod = 'fifo'
+        ?string $costingMethod = null
     ): void {
         $batchId = $this->normalizeBatchId($batchId);
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
@@ -89,7 +97,8 @@ final class InventoryBalanceService
             throw new InvalidArgumentException('Tanggal kedaluwarsa tidak valid.');
         }
 
-        $costingMethod = strtolower(trim($costingMethod));
+        $policy = $this->resolvePolicy($organizationId, $unitId, $productId);
+        $costingMethod = strtolower(trim($costingMethod ?? $policy['costing_method']));
         if (!in_array($costingMethod, ['fifo', 'weighted_average'], true)) {
             throw new InvalidArgumentException('Metode costing inventory tidak didukung.');
         }
@@ -163,13 +172,14 @@ final class InventoryBalanceService
         int $productId,
         ?int $batchId,
         float $quantityToConsume,
-        string $issueStrategy = self::METHOD_FIFO
+        ?string $issueStrategy = null
     ): array {
         $batchId = $this->normalizeBatchId($batchId);
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertPositiveQuantity($quantityToConsume);
 
-        $issueStrategy = strtoupper(trim($issueStrategy));
+        $policy = $this->resolvePolicy($organizationId, $unitId, $productId);
+        $issueStrategy = strtoupper(trim($issueStrategy ?? $policy['issue_strategy']));
         if (!in_array($issueStrategy, [
             self::METHOD_FIFO,
             self::METHOD_FEFO,
@@ -232,13 +242,9 @@ final class InventoryBalanceService
                 );
             }
 
-            $costing = $this->db->table('product_inventory_settings')
-                ->select('costing_method')
-                ->where('product_id', $productId)
-                ->get()->getRowArray();
             $weightedAverageCost = null;
 
-            if (($costing['costing_method'] ?? 'fifo') === 'weighted_average') {
+            if ($policy['costing_method'] === 'weighted_average') {
                 $this->db->query(
                     'SELECT id FROM inventory_balances
                      WHERE organization_id = ? AND organization_unit_id = ?
