@@ -103,6 +103,47 @@ final class GeneralizeInventoryLedger extends Migration
             if (!$this->foreignKeyExists($apps, 'inventory_layers', 'fk_inventory_layers_batch_tenant')) {
                 $apps->query('ALTER TABLE inventory_layers ADD CONSTRAINT fk_inventory_layers_batch_tenant FOREIGN KEY (batch_id, product_id, organization_id, organization_unit_id) REFERENCES product_batches (id, product_id, organization_id, organization_unit_id) ON UPDATE RESTRICT ON DELETE RESTRICT');
             }
+
+            // Backfill any balance quantity not yet represented by a cost layer.
+            // Existing layer history is never overwritten or deleted.
+            $apps->query("
+                INSERT INTO inventory_layers
+                    (organization_id, organization_unit_id, location_id, product_id,
+                     batch_id, quantity_on_hand, unit_cost, received_at, expired_at,
+                     created_at, updated_at)
+                SELECT
+                    ib.organization_id,
+                    ib.organization_unit_id,
+                    ib.location_id,
+                    ib.product_id,
+                    ib.batch_id,
+                    GREATEST(ib.quantity_on_hand - COALESCE(layer_totals.layer_quantity, 0), 0),
+                    ib.unit_cost,
+                    COALESCE(pb.created_at, NOW()),
+                    pb.expired_at,
+                    NOW(),
+                    NOW()
+                FROM inventory_balances ib
+                LEFT JOIN (
+                    SELECT organization_id, organization_unit_id, location_id, product_id,
+                           COALESCE(batch_id, 0) AS batch_key,
+                           SUM(quantity_on_hand) AS layer_quantity
+                    FROM inventory_layers
+                    GROUP BY organization_id, organization_unit_id, location_id, product_id,
+                             COALESCE(batch_id, 0)
+                ) layer_totals
+                  ON layer_totals.organization_id = ib.organization_id
+                 AND layer_totals.organization_unit_id = ib.organization_unit_id
+                 AND layer_totals.location_id = ib.location_id
+                 AND layer_totals.product_id = ib.product_id
+                 AND layer_totals.batch_key = COALESCE(ib.batch_id, 0)
+                LEFT JOIN product_batches pb
+                  ON pb.id = ib.batch_id
+                 AND pb.product_id = ib.product_id
+                 AND pb.organization_id = ib.organization_id
+                 AND pb.organization_unit_id = ib.organization_unit_id
+                WHERE ib.quantity_on_hand - COALESCE(layer_totals.layer_quantity, 0) > 0.0005
+            ");
         }
 
         if ($apps->tableExists('inventory_balances')) {
