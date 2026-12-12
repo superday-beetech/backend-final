@@ -2137,12 +2137,66 @@ $allocatedQuantity = 0.0;
         }
 
         $tenant = $this->currentTenant();
+        $policy = $this->inventoryPolicies->resolve(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id'],
+            $productId
+        );
+
+        if (!$policy['stock_managed']) {
+            return [];
+        }
+
+        if ($policy['tracking_method'] === 'serial') {
+            throw new RuntimeException('Alokasi serial memerlukan pemilihan unit serial; endpoint alokasi lot tidak dapat digunakan.');
+        }
+
+        if ($policy['issue_strategy'] === 'manual') {
+            throw new RuntimeException('Produk menggunakan alokasi manual; lot harus dipilih secara eksplisit.');
+        }
+
+        if ($policy['tracking_method'] === 'none') {
+            $untracked = $this->db->table('inventory_balances')
+                ->where('product_id', $productId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('location_id', $this->inventoryBalances->resolveLocationId(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $locationId
+                ))
+                ->where('batch_id', 0)
+                ->where('quantity_available >', 0)
+                ->get()
+                ->getRowArray();
+
+            $available = (float) ($untracked['quantity_available'] ?? 0);
+            if ($available + 0.0001 < $quantity) {
+                throw new RuntimeException('Stok tersedia tidak mencukupi untuk produk ini.');
+            }
+
+            return [[
+                'batch_id' => 0,
+                'location_id' => (int) ($untracked['location_id'] ?? 0),
+                'lot_id' => null,
+                'lot_code' => null,
+                'batch_number' => null,
+                'expired_at' => null,
+                'quantity' => $quantity,
+                'unit_cost' => (float) ($untracked['unit_cost'] ?? 0),
+            ]];
+        }
+
 
         $resolvedLocationId = $this->inventoryBalances->resolveLocationId(
             $tenant['organization_id'],
             $tenant['organization_unit_id'],
             $locationId
         );
+
+        $orderBy = $policy['issue_strategy'] === 'fefo'
+            ? 'pb.expired_at IS NULL ASC, pb.expired_at ASC, pb.id ASC'
+            : 'pb.id ASC';
 
         $batches = $this->db->query(
             "SELECT
