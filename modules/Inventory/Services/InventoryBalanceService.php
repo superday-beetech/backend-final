@@ -280,24 +280,129 @@ final class InventoryBalanceService
         $cost = round($unitCost, 6);
         $now = date('Y-m-d H:i:s');
 
-        $sql = 'INSERT INTO inventory_balances
-                    (organization_id, organization_unit_id, location_id, product_id,
-                     batch_id, quantity_on_hand, quantity_reserved, quantity_available,
-                     unit_cost, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
-                 ON DUPLICATE KEY UPDATE
-                     quantity_on_hand = new_data.quantity_on_hand,
-                     quantity_available = new_data.quantity_on_hand - quantity_reserved,
-                     unit_cost = new_data.unit_cost,
-                     updated_at = new_data.updated_at';
+        $this->db->transBegin();
 
-        $result = $this->db->query($sql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $quantity, $cost, $now, $now,
-        ]);
+        try {
+            $balance = $this->db->query(
+                'SELECT id, quantity_reserved
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id = ?
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $batchId]
+            )->getRowArray();
 
-        if ($result === false) {
-            throw new RuntimeException('Gagal menyelaraskan saldo inventory per lokasi.');
+            if ($balance !== null && (float) $balance['quantity_reserved'] > $quantity + 0.000001) {
+                throw new RuntimeException('Kuantitas hasil opname tidak boleh lebih kecil dari stok yang direservasi.');
+            }
+
+            $layers = $this->db->query(
+                'SELECT id, quantity_on_hand
+                 FROM inventory_layers
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id = ?
+                   AND quantity_on_hand > 0
+                 ORDER BY received_at DESC, id DESC
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $batchId]
+            )->getResultArray();
+
+            $layerQuantity = round(array_sum(array_map(
+                static fn (array $layer): float => (float) $layer['quantity_on_hand'],
+                $layers
+            )), 3);
+            $difference = round($quantity - $layerQuantity, 3);
+
+            if ($difference > 0.000001) {
+                $expiredAt = null;
+                if ($batchId > 0) {
+                    $batch = $this->db->table('product_batches')
+                        ->select('expired_at')
+                        ->where('id', $batchId)
+                        ->where('product_id', $productId)
+                        ->where('organization_id', $organizationId)
+                        ->where('organization_unit_id', $unitId)
+                        ->get()
+                        ->getRowArray();
+
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch opname tidak ditemukan saat membuat layer penyesuaian.');
+                    }
+                    $expiredAt = $batch['expired_at'] !== null ? (string) $batch['expired_at'] : null;
+                }
+
+                $inserted = $this->db->table('inventory_layers')->insert([
+                    'organization_id' => $organizationId,
+                    'organization_unit_id' => $unitId,
+                    'location_id' => $locationId,
+                    'product_id' => $productId,
+                    'batch_id' => $batchId,
+                    'quantity_on_hand' => $difference,
+                    'unit_cost' => $cost,
+                    'received_at' => $now,
+                    'expired_at' => $expiredAt,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+                if (!$inserted) {
+                    throw new RuntimeException('Gagal membuat layer biaya penyesuaian stock opname.');
+                }
+            } elseif ($difference < -0.000001) {
+                $toReduce = abs($difference);
+
+                foreach ($layers as $layer) {
+                    if ($toReduce <= 0.000001) {
+                        break;
+                    }
+
+                    $available = (float) $layer['quantity_on_hand'];
+                    $reduction = min($available, $toReduce);
+                    $remaining = round($available - $reduction, 3);
+
+                    $updated = $this->db->table('inventory_layers')
+                        ->where('id', (int) $layer['id'])
+                        ->where('organization_id', $organizationId)
+                        ->where('organization_unit_id', $unitId)
+                        ->update([
+                            'quantity_on_hand' => max(0, $remaining),
+                            'updated_at' => $now,
+                        ]);
+
+                    if (!$updated) {
+                        throw new RuntimeException('Gagal mengurangi layer biaya saat stock opname.');
+                    }
+
+                    $toReduce = round($toReduce - $reduction, 3);
+                }
+
+                if ($toReduce > 0.000001) {
+                    throw new RuntimeException('Layer biaya tidak mencukupi untuk penyesuaian stock opname.');
+                }
+            }
+
+            $sql = 'INSERT INTO inventory_balances
+                        (organization_id, organization_unit_id, location_id, product_id,
+                         batch_id, quantity_on_hand, quantity_reserved, quantity_available,
+                         unit_cost, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
+                     ON DUPLICATE KEY UPDATE
+                         quantity_on_hand = new_data.quantity_on_hand,
+                         quantity_available = new_data.quantity_on_hand - quantity_reserved,
+                         unit_cost = new_data.unit_cost,
+                         updated_at = new_data.updated_at';
+
+            $result = $this->db->query($sql, [
+                $organizationId, $unitId, $locationId, $productId, $batchId,
+                $quantity, $quantity, $cost, $now, $now,
+            ]);
+
+            if ($result === false || $this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyelaraskan saldo dan layer inventory setelah stock opname.');
+            }
+        } catch (\\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
     }
 
