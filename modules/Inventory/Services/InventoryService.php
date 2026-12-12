@@ -131,6 +131,8 @@ class InventoryService
                 p.sku,
                 p.barcode,
                 p.name AS product_name,
+                COALESCE(pis.tracking_method, 'lot') AS tracking_method,
+                COALESCE(pis.stock_managed, 1) AS stock_managed,
                 COALESCE(SUM(
                     CASE
                         WHEN ib.batch_id IS NULL
@@ -154,6 +156,12 @@ class InventoryService
                 'ib.product_id = p.id'
                     . ' AND ib.organization_id = ' . $tenant['organization_id']
                     . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'left',
+                false
+            )
+            ->join(
+                'product_inventory_settings pis',
+                'pis.product_id = p.id',
                 'left',
                 false
             )
