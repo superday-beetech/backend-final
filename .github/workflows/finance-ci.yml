@@ -1,4 +1,5 @@
 name: Backend CI
+# CI covers the generic inventory migration against the current MySQL 8.4 dump.
 
 on:
   push:
