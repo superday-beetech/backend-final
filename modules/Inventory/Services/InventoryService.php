@@ -99,7 +99,15 @@ class InventoryService
             )
             : null;
 
-        c
+        $countBuilder = $this->db->table('products p')
+            ->join(
+                'inventory_balances ib',
+                'ib.product_id = p.id'
+                    . ' AND ib.organization_id = ' . $tenant['organization_id']
+                    . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'left',
+                false
+            );
 
         $countBuilder->groupStart()
             ->where('p.organization_id', $tenant['organization_id'])
@@ -124,7 +132,53 @@ class InventoryService
             ->getRowArray();
         $total = (int) ($totalRow['total'] ?? 0);
 
-        b
+        $builder = $this->db->table('products p')
+            ->select("
+                p.id AS product_id,
+                p.sku,
+                p.barcode,
+                p.name AS product_name,
+                COALESCE(pis.tracking_method, 'lot') AS tracking_method,
+                COALESCE(pis.stock_managed, 1) AS stock_managed,
+                COALESCE(SUM(
+                    CASE
+                        WHEN ib.batch_id = 0
+                          OR (pb.status = 'available'
+                              AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
+                        THEN ib.quantity_available
+                        ELSE 0
+                    END
+                ), 0) AS available_stock,
+                COALESCE(SUM(
+                    CASE
+                        WHEN ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
+                        THEN ib.quantity_on_hand
+                        ELSE 0
+                    END
+                ), 0) AS expired_stock,
+                COUNT(DISTINCT pb.id) AS batch_count
+            ", false)
+            ->join(
+                'inventory_balances ib',
+                'ib.product_id = p.id'
+                    . ' AND ib.organization_id = ' . $tenant['organization_id']
+                    . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                'left',
+                false
+            )
+            ->join(
+                'product_inventory_settings pis',
+                'pis.product_id = p.id',
+                'left'
+            )
+            ->join(
+                'product_batches pb',
+                'pb.id = ib.batch_id'
+                    . ' AND pb.organization_id = ib.organization_id'
+                    . ' AND pb.organization_unit_id = ib.organization_unit_id',
+                'left',
+                false
+            );
 
         $builder->groupStart()
             ->where('p.organization_id', $tenant['organization_id'])
