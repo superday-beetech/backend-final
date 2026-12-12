@@ -378,13 +378,15 @@ final class InventoryBalanceService
                     $batchId, abs($difference), self::METHOD_FIFO
                 );
             } elseif ($balance === null) {
-                $this->receiveInventory(
-                    $organizationId, $unitId, $locationId, $productId,
-                    $batchId, 0.001, $unitCost, date('Y-m-d H:i:s')
-                );
-                $this->consumeInventory(
-                    $organizationId, $unitId, $locationId, $productId,
-                    $batchId, 0.001, self::METHOD_FIFO
+                $now = date('Y-m-d H:i:s');
+                $this->db->query(
+                    'INSERT INTO inventory_balances
+                        (organization_id, organization_unit_id, location_id, product_id,
+                         batch_id, quantity_on_hand, quantity_reserved, quantity_available,
+                         unit_cost, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)',
+                    [$organizationId, $unitId, $locationId, $productId, $batchId, $unitCost, $now, $now]
                 );
             }
 
