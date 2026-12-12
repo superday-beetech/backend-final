@@ -32,6 +32,57 @@ final class GeneralizeInventoryLedger extends Migration
     {
         $apps = Database::connect('apps');
 
+        if ($apps->tableExists('product_inventory_settings')
+            && !$apps->fieldExists('issue_strategy', 'product_inventory_settings')) {
+            $apps->query("
+                ALTER TABLE product_inventory_settings
+                ADD COLUMN issue_strategy ENUM('fifo','fefo','manual') NOT NULL DEFAULT 'fifo'
+                AFTER costing_method
+            ");
+        }
+
+        // Global defaults are definitions in the existing core tbl_settings.
+        // Organization/unit overrides are resolved by OrganizationSettingModel.
+        $core = Database::connect();
+        if ($core->tableExists('tbl_settings')) {
+            $defaults = [
+                ['inventory.tracking_method', 'lot', 'Tracking Persediaan', 'none|Tanpa lot\nlot|Lot\nserial|Serial'],
+                ['inventory.issue_strategy', 'fifo', 'Strategi Pengeluaran', 'fifo|FIFO\nfefo|FEFO\nmanual|Manual'],
+                ['inventory.costing_method', 'fifo', 'Metode Costing', 'fifo|FIFO\nweighted_average|Weighted Average'],
+                ['inventory.requires_expiry', '0', 'Wajib Expiry', '0|Tidak\n1|Ya'],
+                ['inventory.allow_negative_stock', '0', 'Izinkan Stok Negatif', '0|Tidak\n1|Ya'],
+                ['inventory.stock_managed', '1', 'Kelola Persediaan', '0|Tidak\n1|Ya'],
+            ];
+
+            foreach ($defaults as [$name, $value, $label, $options]) {
+                $exists = $core->table('tbl_settings')
+                    ->where('name', $name)
+                    ->where('organization_id', null)
+                    ->where('unit_id', null)
+                    ->where('deleted', 0)
+                    ->countAllResults();
+
+                if ($exists === 0) {
+                    $core->table('tbl_settings')->insert([
+                        'name' => $name,
+                        'organization_id' => null,
+                        'unit_id' => null,
+                        'input_type' => 'dropdown',
+                        'options' => $options,
+                        'show_editor' => '0',
+                        'label' => $label,
+                        'value' => $value,
+                        'class' => '',
+                        'validation' => '',
+                        'sort_order' => 1,
+                        'created_at' => date('Y-m-d H:i:s'),
+                        'type' => 'inventory',
+                        'deleted' => 0,
+                    ]);
+                }
+            }
+        }
+
         $apps->query("
             CREATE TABLE IF NOT EXISTS inventory_layers (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
