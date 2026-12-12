@@ -109,7 +109,15 @@ final class GeneralizeInventoryLedger extends Migration
                 ),
                 KEY fk_inventory_layers_batch_tenant (
                     batch_id, product_id, organization_id, organization_unit_id
-                )
+                ),
+                CONSTRAINT fk_inventory_layers_batch_tenant
+                    FOREIGN KEY (batch_id, product_id, organization_id, organization_unit_id)
+                    REFERENCES product_batches (id, product_id, organization_id, organization_unit_id)
+                    ON DELETE RESTRICT ON UPDATE RESTRICT,
+                CONSTRAINT fk_inventory_layers_location_tenant
+                    FOREIGN KEY (location_id, organization_id, organization_unit_id)
+                    REFERENCES inventory_locations (id, organization_id, organization_unit_id)
+                    ON DELETE RESTRICT ON UPDATE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
     }
@@ -127,7 +135,10 @@ final class GeneralizeInventoryLedger extends Migration
                 stock_managed TINYINT(1) NOT NULL DEFAULT 1,
                 created_at DATETIME NULL,
                 updated_at DATETIME NULL,
-                PRIMARY KEY (product_id)
+                PRIMARY KEY (product_id),
+                CONSTRAINT fk_product_inventory_settings_product
+                    FOREIGN KEY (product_id) REFERENCES products (id)
+                    ON DELETE CASCADE ON UPDATE RESTRICT
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
