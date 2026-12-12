@@ -383,7 +383,7 @@ CREATE TABLE `delivery_items` (
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `distribution_item_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
   `quantity_dispatched` decimal(18,3) NOT NULL DEFAULT '0.000',
   `unit_price` decimal(18,2) NOT NULL DEFAULT '0.00',
   `created_at` datetime DEFAULT NULL,
@@ -712,6 +712,7 @@ CREATE TABLE `inventory_balances` (
   `location_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
   `batch_id` bigint UNSIGNED DEFAULT NULL,
+  `batch_key` bigint UNSIGNED GENERATED ALWAYS AS (coalesce(`batch_id`,0)) STORED,
   `quantity_on_hand` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_reserved` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_available` decimal(18,3) NOT NULL DEFAULT '0.000',
@@ -746,8 +747,8 @@ CREATE TABLE `inventory_layers` (
   `organization_unit_id` int NOT NULL,
   `location_id` int NOT NULL,
   `product_id` int NOT NULL,
-  `batch_id` int DEFAULT NULL,
-  `quantity_on_hand` decimal(15,3) NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
+  `quantity_on_hand` decimal(18,3) NOT NULL DEFAULT '0.000',
   `unit_cost` decimal(15,6) NOT NULL,
   `received_at` datetime NOT NULL,
   `expired_at` datetime DEFAULT NULL,
@@ -836,7 +837,7 @@ CREATE TABLE `inventory_transfer_items` (
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
   `quantity` decimal(18,3) NOT NULL,
   `unit_cost` decimal(18,6) NOT NULL DEFAULT '0.000000',
   `notes` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1717,7 +1718,7 @@ CREATE TABLE `purchase_return_items` (
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `goods_receipt_item_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
   `quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
   `unit_cost` decimal(18,2) NOT NULL DEFAULT '0.00',
   `subtotal` decimal(18,2) NOT NULL DEFAULT '0.00',
@@ -2006,7 +2007,7 @@ DROP TABLE IF EXISTS `stock_movements`;
 CREATE TABLE `stock_movements` (
   `id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
   `movement_date` datetime NOT NULL,
   `movement_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
   `reference_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -2075,7 +2076,7 @@ CREATE TABLE `stock_opname_items` (
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `product_id` bigint UNSIGNED NOT NULL,
-  `batch_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
   `system_quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
   `counted_quantity` decimal(18,3) DEFAULT NULL,
   `difference_quantity` decimal(18,3) DEFAULT NULL,
@@ -2412,7 +2413,7 @@ ALTER TABLE `goods_receipt_items`
 --
 ALTER TABLE `inventory_balances`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_inventory_balance` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`),
+  ADD UNIQUE KEY `uq_inventory_balance_identity` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_key`),
   ADD KEY `idx_inventory_balance_product` (`organization_id`,`organization_unit_id`,`product_id`),
   ADD KEY `idx_inventory_balance_location` (`location_id`,`product_id`),
   ADD KEY `fk_inventory_balance_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
@@ -2967,7 +2968,7 @@ ALTER TABLE `inventory_balances`
 -- AUTO_INCREMENT for table `inventory_layers`
 --
 ALTER TABLE `inventory_layers`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `inventory_locations`
