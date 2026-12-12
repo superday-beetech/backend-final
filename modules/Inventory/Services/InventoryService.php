@@ -789,27 +789,38 @@ class InventoryService
 
             foreach ($normalized as $line) {
                 $batchId = (int) $line['batch_id'];
+                $batch = null;
+
                 if ($batchId > 0) {
                     $batch = $this->db->query(
-                        'SELECT id, product_id, unit_cost FROM product_batches
+                        'SELECT id, product_id, unit_cost, serial_number, quantity_remaining, status
+                         FROM product_batches
                          WHERE id = ?
                            AND organization_id = ? AND organization_unit_id = ?',
                         [$batchId, $tenant['organization_id'], $tenant['organization_unit_id']]
                     )->getRowArray();
-                    if ($batch === null) {
-                        throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+
+                    if ($batch === null || $batch['status'] !== 'available') {
+                        throw new RuntimeException('Lot/serial transfer tidak ditemukan atau tidak tersedia pada organisasi/unit aktif.');
                     }
                     $productId = (int) $batch['product_id'];
-                    $unitCost = (float) $batch['unit_cost'];
                 } else {
                     $productId = (int) ($line['product_id'] ?? 0);
-                    $policy = $this->inventoryPolicies->resolve(
-                        $tenant['organization_id'],
-                        $tenant['organization_unit_id'],
-                        $productId
-                    );
-                    if (!$policy['stock_managed'] || $policy['tracking_method'] !== 'none') {
-                        throw new RuntimeException('Transfer tanpa batch hanya diperbolehkan untuk produk stock-managed dengan tracking_method=none.');
+                }
+
+                $policy = $this->inventoryPolicies->resolve(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $productId
+                );
+
+                if (!$policy['stock_managed']) {
+                    throw new RuntimeException('Produk non-persediaan tidak dapat ditransfer.');
+                }
+
+                if ($policy['tracking_method'] === 'none') {
+                    if ($batchId > 0) {
+                        throw new RuntimeException('Produk tanpa tracking tidak boleh memakai referensi lot/serial.');
                     }
                     $balance = $this->db->table('inventory_balances')
                         ->where('organization_id', $tenant['organization_id'])
@@ -819,6 +830,21 @@ class InventoryService
                         ->where('batch_id', 0)
                         ->get()->getRowArray();
                     $unitCost = (float) ($balance['unit_cost'] ?? 0);
+                } elseif ($policy['tracking_method'] === 'lot') {
+                    if ($batchId < 1 || !empty($batch['serial_number'])) {
+                        throw new RuntimeException('Produk tracking lot harus memakai lot yang valid, bukan serial.');
+                    }
+                    $unitCost = (float) $batch['unit_cost'];
+                } else {
+                    if (
+                        $batchId < 1
+                        || empty($batch['serial_number'])
+                        || abs((float) $line['quantity'] - 1.0) > 0.0001
+                        || (float) $batch['quantity_remaining'] < 1
+                    ) {
+                        throw new RuntimeException('Setiap transfer produk serial harus memilih satu serial tersedia dengan kuantitas tepat 1.');
+                    }
+                    $unitCost = (float) $batch['unit_cost'];
                 }
 
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
