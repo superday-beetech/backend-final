@@ -2432,8 +2432,14 @@ class SalesService
             return;
         }
 
-        if ($inventoryPolicy['tracking_method'] === 'serial') {
-            throw new RuntimeException('Pengeluaran produk serial memerlukan alokasi serial number dan belum tersedia pada alur penjualan ini.');
+        if (
+            $inventoryPolicy['tracking_method'] === 'serial'
+            && (
+                abs($conversionFactor - 1.0) > self::EPSILON
+                || abs($originalQuantityBase - round($originalQuantityBase)) > self::EPSILON
+            )
+        ) {
+            throw new RuntimeException('Produk serial hanya dapat dijual dalam satuan dasar utuh (faktor konversi 1).');
         }
 
         if ($inventoryPolicy['issue_strategy'] === 'manual') {
@@ -2443,6 +2449,9 @@ class SalesService
         $issueKeySql = $inventoryPolicy['issue_strategy'] === 'fifo'
             ? "COALESCE(pb.created_at, '1000-01-01 00:00:00')"
             : "COALESCE(pb.expired_at, '9999-12-31')";
+        $serialFilterSql = $inventoryPolicy['tracking_method'] === 'serial'
+            ? 'pb.serial_number IS NOT NULL'
+            : 'pb.serial_number IS NULL';
         $cursorKey = null;
 
         // Location-level balances are the source of sellable stock.
@@ -2469,6 +2478,7 @@ class SalesService
                   AND pb.status = 'available'
                   AND pb.quantity_remaining > 0
                   AND ib.quantity_available > 0
+                  AND {$serialFilterSql}
                     AND (
                         ? IS NULL
                         OR {$issueKeySql} > ?
