@@ -932,17 +932,38 @@ class InventoryService
 
                 if ($batchId > 0) {
                     $batch = $this->db->query(
-                        'SELECT id FROM product_batches
+                        'SELECT id, serial_number, quantity_remaining, status
+                         FROM product_batches
                          WHERE id = ? AND product_id = ?
                            AND organization_id = ? AND organization_unit_id = ?
                          FOR UPDATE',
                         [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
                     )->getRowArray();
-                    if ($batch === null || $policy['tracking_method'] === 'none') {
-                        throw new RuntimeException('Batch transfer tidak lagi valid untuk kebijakan produk pada organisasi/unit aktif.');
+
+                    if ($batch === null || $batch['status'] !== 'available') {
+                        throw new RuntimeException('Lot/serial transfer tidak lagi valid pada organisasi/unit aktif.');
+                    }
+
+                    if ($policy['tracking_method'] === 'lot' && !empty($batch['serial_number'])) {
+                        throw new RuntimeException('Identitas serial tidak dapat diproses sebagai lot biasa.');
+                    }
+
+                    if (
+                        $policy['tracking_method'] === 'serial'
+                        && (
+                            empty($batch['serial_number'])
+                            || abs($quantity - 1.0) > 0.0001
+                            || (float) $batch['quantity_remaining'] < 1
+                        )
+                    ) {
+                        throw new RuntimeException('Transfer serial harus memindahkan satu serial dengan kuantitas tepat 1.');
+                    }
+
+                    if ($policy['tracking_method'] === 'none') {
+                        throw new RuntimeException('Produk tanpa tracking tidak boleh memakai referensi lot/serial.');
                     }
                 } elseif ($policy['tracking_method'] !== 'none') {
-                    throw new RuntimeException('Baris transfer tanpa batch hanya berlaku untuk produk dengan tracking_method=none.');
+                    throw new RuntimeException('Produk lot/serial harus memiliki referensi lot atau serial.');
                 }
                 $source = $this->db->query(
                     'SELECT * FROM inventory_balances
