@@ -711,21 +711,85 @@ class InventoryService
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
-            $batchId = $this->positiveInteger($item['batch_id'] ?? null, 'Batch');
+
+            $productId = $this->positiveInteger($item['product_id'] ?? null, 'Produk');
+            $rawBatchId = $item['batch_id'] ?? null;
+            $batchId = $rawBatchId === null || $rawBatchId === ''
+                ? null
+                : $this->positiveInteger($rawBatchId, 'Batch');
             $quantity = $item['quantity'] ?? null;
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
-            if (isset($normalized[$batchId])) {
-                throw new InvalidArgumentException('Batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
+
+            $policy = $this->db->query(
+                'SELECT p.id, p.organization_id,
+                        COALESCE(pis.tracking_method, "lot") AS tracking_method,
+                        COALESCE(pis.stock_managed, 1) AS stock_managed
+                 FROM products p
+                 LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
+                 WHERE p.id = ?
+                   AND (p.organization_id IS NULL OR p.organization_id = ?)',
+                [$productId, $tenant['organization_id']]
+            )->getRowArray();
+
+            if ($policy === null) {
+                throw new RuntimeException('Produk transfer tidak ditemukan pada organisasi aktif.');
             }
+            if ((int) $policy['stock_managed'] !== 1) {
+                throw new InvalidArgumentException('Produk ini tidak menggunakan pengelolaan stok.');
+            }
+
+            $trackingMethod = (string) $policy['tracking_method'];
+            if ($trackingMethod === 'serial') {
+                throw new InvalidArgumentException(
+                    'Transfer produk serial belum dapat diproses: registri serial belum tersedia.'
+                );
+            }
+            if ($trackingMethod === 'lot' && $batchId === null) {
+                throw new InvalidArgumentException('Batch wajib dipilih untuk produk dengan tracking lot.');
+            }
+            if ($trackingMethod === 'none' && $batchId !== null) {
+                throw new InvalidArgumentException('Produk tanpa tracking tidak boleh mengirim batch.');
+            }
+
+            $identityKey = $productId . ':' . ($batchId ?? 0);
+            if (isset($normalized[$identityKey])) {
+                throw new InvalidArgumentException('Produk dan identitas lot yang sama tidak boleh dikirim lebih dari sekali.');
+            }
+
             $itemNotes = $item['notes'] ?? null;
             if ($itemNotes !== null && !is_string($itemNotes)) {
                 throw new InvalidArgumentException('Catatan item transfer harus berupa teks.');
             }
-            $normalized[$batchId] = [
+
+            $unitCost = 0.0;
+            if ($batchId !== null) {
+                $batch = $this->db->query(
+                    'SELECT id, product_id, unit_cost FROM product_batches
+                     WHERE id = ? AND product_id = ?
+                       AND organization_id = ? AND organization_unit_id = ?',
+                    [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if ($batch === null) {
+                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
+                }
+                $unitCost = (float) $batch['unit_cost'];
+            } else {
+                $balance = $this->db->query(
+                    'SELECT unit_cost FROM inventory_balances
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ? AND batch_id IS NULL',
+                    [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId]
+                )->getRowArray();
+                $unitCost = (float) ($balance['unit_cost'] ?? 0);
+            }
+
+            $normalized[$identityKey] = [
+                'product_id' => $productId,
                 'batch_id' => $batchId,
                 'quantity' => round((float) $quantity, 3),
+                'unit_cost' => $unitCost,
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
         }
@@ -752,23 +816,14 @@ class InventoryService
             $transferId = (int) $this->db->insertID();
 
             foreach ($normalized as $line) {
-                // Product identity is derived from the tenant-scoped batch.
-                // The client only needs to submit batch_id and quantity.
-                $batch = $this->db->query(
-                    'SELECT id, product_id, unit_cost FROM product_batches
-                     WHERE id = ?
-                       AND organization_id = ? AND organization_unit_id = ?',
-                    [$line['batch_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                if ($batch === null) {
-                    throw new RuntimeException('Batch transfer tidak ditemukan pada organisasi/unit aktif.');
-                }
                 $lineInserted = $this->db->table('inventory_transfer_items')->insert([
                     'transfer_id' => $transferId,
-                    'product_id' => (int) $batch['product_id'],
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'product_id' => $line['product_id'],
                     'batch_id' => $line['batch_id'],
                     'quantity' => $line['quantity'],
-                    'unit_cost' => (float) $batch['unit_cost'],
+                    'unit_cost' => $line['unit_cost'],
                     'notes' => $line['notes'],
                     'created_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
