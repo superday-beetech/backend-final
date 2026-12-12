@@ -670,9 +670,9 @@ class FinanceService
 
     private function validatePaymentData(array $data): void
     {
-        if (empty($data['payment_number']) && empty($data['supplier_id'])) {
-            // Supplier payment numbers are allocated centrally on the server.
-        } elseif (empty($data['payment_number'])) {
+        // Supplier payment numbers are generated server-side.
+        // Customer payments retain their existing required payment_number.
+        if (empty($data['supplier_id']) && empty($data['payment_number'])) {
             throw new RuntimeException('Field payment_number wajib diisi.');
         }
         foreach (
