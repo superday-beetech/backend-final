@@ -11,10 +11,8 @@ use RuntimeException;
 /**
  * Location-level inventory balance operations.
  *
- * inventory_balances is authoritative per location and product identity.
- * batch_id = 0 represents a product configured without lot tracking.
- * Positive batch_id values reference product_batches; its quantity_remaining
- * is the aggregate across all locations.
+ * inventory_balances is authoritative per location and batch.
+ * product_batches.quantity_remaining is the aggregate across all locations.
  */
 final class InventoryBalanceService
 {
@@ -205,7 +203,7 @@ final class InventoryBalanceService
     ): void {
         if (
             $organizationId < 1 || $unitId < 1 || $locationId < 1
-            || $productId < 1 || $batchId < 0
+            || $productId < 1 || $batchId < 1
         ) {
             throw new InvalidArgumentException('Identitas saldo inventory tidak valid.');
         }
