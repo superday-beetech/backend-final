@@ -948,6 +948,10 @@ class InventoryService
                     throw new RuntimeException('Stok produk #' . $productId . ' tidak mencukupi pada lokasi asal.');
                 }
 
+                $valuationMethod = strtolower((string) $policy['issue_strategy']) === 'fifo'
+                    ? InventoryBalanceService::METHOD_FIFO
+                    : InventoryBalanceService::METHOD_FEFO;
+
                 $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -955,7 +959,7 @@ class InventoryService
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FIFO
+                    $valuationMethod
                 );
 
                 $totalCost = 0.0;
@@ -1044,7 +1048,8 @@ class InventoryService
             "SELECT p.id AS product_id,
                     COALESCE(pis.tracking_method, 'lot') AS tracking_method,
                     COALESCE(pis.stock_managed, 1) AS stock_managed,
-                    COALESCE(pis.requires_expiry, 0) AS requires_expiry
+                    COALESCE(pis.requires_expiry, 0) AS requires_expiry,
+                    COALESCE(pis.issue_strategy, 'fefo') AS issue_strategy
              FROM products p
              LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
              WHERE p.id = ?
