@@ -304,16 +304,23 @@ final class GeneralizeInventoryLedger extends Migration
 
         // Do not silently assign tenant ownership to orphaned or inconsistent
         // child rows. Stop before changing this table if the source is unclear.
+        $tenantMismatch = [];
+        if ($apps->fieldExists('organization_id', $childTable)) {
+            $tenantMismatch[] = '(child.organization_id IS NOT NULL AND child.organization_id <> parent.organization_id)';
+        }
+        if ($apps->fieldExists('organization_unit_id', $childTable)) {
+            $tenantMismatch[] = '(child.organization_unit_id IS NOT NULL AND child.organization_unit_id <> parent.organization_unit_id)';
+        }
+        $tenantMismatchSql = $tenantMismatch === []
+            ? ''
+            : ' OR ' . implode(' OR ', $tenantMismatch);
+
         $invalid = $apps->query(
             "SELECT COUNT(*) AS total
              FROM `{$childTable}` child
              LEFT JOIN `{$parentTable}` parent
                ON parent.id = child.`{$parentColumn}`
-             WHERE parent.id IS NULL
-                OR (child.organization_id IS NOT NULL
-                    AND child.organization_id <> parent.organization_id)
-                OR (child.organization_unit_id IS NOT NULL
-                    AND child.organization_unit_id <> parent.organization_unit_id)"
+             WHERE parent.id IS NULL{$tenantMismatchSql}"
         )->getRowArray();
 
         if ((int) ($invalid['total'] ?? 0) > 0) {
