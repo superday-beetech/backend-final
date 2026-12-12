@@ -136,7 +136,8 @@ final class InventoryBalanceService
         int $productId,
         ?int $batchId,
         float $quantityToConsume,
-        string $valuationMethod = self::METHOD_FIFO
+        string $valuationMethod = self::METHOD_FIFO,
+        ?string $excludeExpiredOnOrBefore = null
     ): array {
         $batchId = $this->normalizeBatchId($batchId);
 
@@ -153,7 +154,7 @@ final class InventoryBalanceService
         // 1. Tentukan urutan pengambilan berdasarkan metode
         $orderBy = match ($valuationMethod) {
             self::METHOD_FIFO => 'received_at ASC, id ASC',
-            self::METHOD_FEFO => 'expired_at ASC, received_at ASC, id ASC', // Expired terdekat dulu
+            self::METHOD_FEFO => "COALESCE(expired_at, '9999-12-31') ASC, received_at ASC, id ASC", // Expired terdekat dulu
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
@@ -170,9 +171,10 @@ final class InventoryBalanceService
                AND product_id = ?
                AND batch_id <=> ?
                AND quantity_on_hand > 0
+               AND (? IS NULL OR expired_at IS NULL OR expired_at > ?)
              ORDER BY {$orderBy}
              FOR UPDATE",
-            [$organizationId, $unitId, $locationId, $productId, $batchId]
+            [$organizationId, $unitId, $locationId, $productId, $batchId, $excludeExpiredOnOrBefore, $excludeExpiredOnOrBefore]
         )->getResultArray();
 
         if (empty($layers)) {
