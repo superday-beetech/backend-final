@@ -46,10 +46,10 @@ final class GeneralizeInventoryLedger extends Migration
         $core = Database::connect();
         if ($core->tableExists('tbl_settings')) {
             $defaults = [
-                ['inventory.tracking_method', 'lot', 'Tracking Persediaan', 'none|Tanpa lot\nlot|Lot\nserial|Serial'],
-                ['inventory.issue_strategy', 'fifo', 'Strategi Pengeluaran', 'fifo|FIFO\nfefo|FEFO\nmanual|Manual'],
-                ['inventory.costing_method', 'fifo', 'Metode Costing', 'fifo|FIFO\nweighted_average|Weighted Average'],
-                ['inventory.requires_expiry', '0', 'Wajib Expiry', '0|Tidak\n1|Ya'],
+                ['inventory.tracking_method', 'lot', 'Tracking Persediaan', "none|Tanpa lot\nlot|Lot\nserial|Serial"],
+                ['inventory.issue_strategy', 'fifo', 'Strategi Pengeluaran', "fifo|FIFO\nfefo|FEFO\nmanual|Manual"],
+                ['inventory.costing_method', 'fifo', 'Metode Costing', "fifo|FIFO\nweighted_average|Weighted Average"],
+                ['inventory.requires_expiry', '0', 'Wajib Expiry', "0|Tidak\n1|Ya"],
                 ['inventory.allow_negative_stock', '0', 'Izinkan Stok Negatif', '0|Tidak\n1|Ya'],
                 ['inventory.stock_managed', '1', 'Kelola Persediaan', '0|Tidak\n1|Ya'],
             ];
