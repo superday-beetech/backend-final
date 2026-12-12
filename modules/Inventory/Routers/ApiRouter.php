@@ -14,4 +14,9 @@ class ApiRouter extends DynamicRouterBase
 
     protected string $defaultController = 'InventoryApiController';
 
+    /** @var array<string, list<string>> */
+    protected array $customActions = [
+        'InventoryApiController' => ['post-transfer'],
+    ];
+
 }

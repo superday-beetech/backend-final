@@ -20,6 +20,7 @@ use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Core\Services\DocumentNumberService;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Inventory\Services\InventoryPolicyService;
 use RuntimeException;
 use Throwable;
 
@@ -1788,6 +1789,7 @@ class SalesService
                 p.sku,
                 p.barcode,
                 pb.batch_number,
+                pb.serial_number,
                 pb.expired_at,
                 u.name AS unit_name,
                 u.abbreviation AS unit_abbreviation
@@ -2332,10 +2334,6 @@ class SalesService
         $firstAllocation = true;
         $now = $this->nowString();
 
-        // Kursor FEFO: (kunci kedaluwarsa, id). Batch tanpa expired_at
-        // memakai kunci '9999-12-31' sehingga berada paling akhir.
-        // Jika expired_at bertipe DATETIME, ganti literal menjadi
-        // '1000-01-01 00:00:00' dan '9999-12-31 23:59:59'.
         $cursorKey = '1000-01-01';
         $cursorId = 0;
         $saleUnitId = (int) ($sale['organization_unit_id'] ?? 0);
@@ -2357,6 +2355,106 @@ class SalesService
                 $saleUnitId
             );
 
+        $inventoryPolicy = (new InventoryPolicyService($this->db))->resolve(
+            $saleOrgId,
+            $saleUnitId,
+            $productId
+        );
+
+        if (!$inventoryPolicy['stock_managed']) {
+            return;
+        }
+
+        if ($inventoryPolicy['tracking_method'] === 'none') {
+            $baseBalance = $this->db->query(
+                'SELECT id, quantity_available, unit_cost
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id = 0
+                 FOR UPDATE',
+                [$saleOrgId, $saleUnitId, $locationId, $productId]
+            )->getRowArray();
+
+            if ($baseBalance === null || (float) $baseBalance['quantity_available'] + self::EPSILON < $originalQuantityBase) {
+                throw new RuntimeException('Stok produk tanpa tracking tidak mencukupi.');
+            }
+
+            $consumedLayers = $this->inventoryBalances->consumeInventory(
+                $saleOrgId,
+                $saleUnitId,
+                $locationId,
+                $productId,
+                0,
+                $originalQuantityBase,
+                $inventoryPolicy['costing_method'] === 'weighted_average'
+                    ? InventoryBalanceService::METHOD_FIFO
+                    : strtoupper($inventoryPolicy['costing_method'])
+            );
+
+            $totalLayerCost = array_sum(array_column($consumedLayers, 'total_cost'));
+            $baseUnitCost = $inventoryPolicy['costing_method'] === 'weighted_average'
+                ? (float) $baseBalance['unit_cost']
+                : ($originalQuantityBase > 0 ? $totalLayerCost / $originalQuantityBase : 0.0);
+
+            $updated = $this->db->table('sale_items')
+                ->where('id', (int) $item['id'])
+                ->where('sale_id', $saleId)
+                ->update([
+                    'batch_id' => null,
+                    'unit_cost' => round($baseUnitCost * $conversionFactor, 6),
+                    'updated_at' => $now,
+                ]);
+
+            if (!$updated || $this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Gagal memperbarui item penjualan produk tanpa tracking.');
+            }
+
+            $movementInserted = $this->db->table('stock_movements')->insert([
+                'product_id' => $productId,
+                'organization_id' => $saleOrgId,
+                'organization_unit_id' => $saleUnitId,
+                'location_id' => $locationId,
+                'batch_id' => null,
+                'movement_type' => 'out',
+                'reference_type' => 'sale',
+                'reference_id' => $saleId,
+                'quantity_in' => 0,
+                'quantity_out' => $originalQuantityBase,
+                'unit_cost' => round($baseUnitCost, 6),
+                'notes' => 'Pengeluaran penjualan',
+                'created_by' => $userId,
+                'created_at' => $now,
+            ]);
+
+            if (!$movementInserted) {
+                throw new RuntimeException('Gagal mencatat pengeluaran stok penjualan.');
+            }
+
+            return;
+        }
+
+        if (
+            $inventoryPolicy['tracking_method'] === 'serial'
+            && (
+                abs($conversionFactor - 1.0) > self::EPSILON
+                || abs($originalQuantityBase - round($originalQuantityBase)) > self::EPSILON
+            )
+        ) {
+            throw new RuntimeException('Produk serial hanya dapat dijual dalam satuan dasar utuh (faktor konversi 1).');
+        }
+
+        if ($inventoryPolicy['issue_strategy'] === 'manual') {
+            throw new RuntimeException('Strategi pengeluaran manual belum tersedia pada POS. Gunakan FIFO atau FEFO untuk penjualan otomatis.');
+        }
+
+        $issueKeySql = $inventoryPolicy['issue_strategy'] === 'fifo'
+            ? "COALESCE(pb.created_at, '1000-01-01 00:00:00')"
+            : "COALESCE(pb.expired_at, '9999-12-31')";
+        $serialFilterSql = $inventoryPolicy['tracking_method'] === 'serial'
+            ? 'pb.serial_number IS NOT NULL'
+            : 'pb.serial_number IS NULL';
+        $cursorKey = null;
+
         // Location-level balances are the source of sellable stock.
         // Batches without a balance at this location are not allocatable.
 
@@ -2365,8 +2463,9 @@ class SalesService
             $batches = $this->db->query(
                 "SELECT
                     pb.*,
-                    COALESCE(pb.expired_at, '9999-12-31') AS fefo_key,
-                    ib.quantity_available AS location_quantity_available
+                    {$issueKeySql} AS issue_key,
+                    ib.quantity_available AS location_quantity_available,
+                    ib.unit_cost AS location_unit_cost
                 FROM product_batches pb
                 INNER JOIN inventory_balances ib
                     ON ib.organization_id = pb.organization_id
@@ -2380,18 +2479,19 @@ class SalesService
                   AND pb.status = 'available'
                   AND pb.quantity_remaining > 0
                   AND ib.quantity_available > 0
-                  AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
-                  AND (
-                        COALESCE(pb.expired_at, '9999-12-31') > ?
+                  AND {$serialFilterSql}
+                    AND (
+                        ? IS NULL
+                        OR {$issueKeySql} > ?
                         OR (
-                            COALESCE(pb.expired_at, '9999-12-31') = ?
+                            {$issueKeySql} = ?
                             AND pb.id > ?
                         )
                   )
-                ORDER BY fefo_key ASC, pb.id ASC
+                ORDER BY issue_key ASC, pb.id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
-                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
+                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorKey, $cursorId]
             )->getResultArray();
 
             if ($batches === []) {
@@ -2401,7 +2501,7 @@ class SalesService
             foreach ($batches as $batch) {
                 // Kursor selalu maju, termasuk untuk batch yang dilewati,
                 // sehingga potongan berikutnya tidak membaca ulang batch ini.
-                $cursorKey = (string) $batch['fefo_key'];
+                $cursorKey = (string) $batch['issue_key'];
                 $cursorId = (int) $batch['id'];
 
                 if ($remainingQuantity <= self::EPSILON) {
@@ -2497,9 +2597,9 @@ class SalesService
                     );
                 }
 
-                $unitCost = $this->numericValue(
-                    $batch['unit_cost'],
-                    'Harga pokok batch'
+                $batchUnitCost = $this->numericValue(
+                    $batch['location_unit_cost'],
+                    'Harga pokok saldo batch'
                 );
 
                 // Conditional update mencegah stok menjadi negatif.
@@ -2532,16 +2632,20 @@ class SalesService
                      $allocatedBase
                  ); */
 
-                $this->inventoryBalances->consumeInventory(
+                $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $saleOrgId,
                     $saleUnitId,
                     $locationId,
                     $productId,
                     (int) $batch['id'],
                     $allocatedBase,
-                    InventoryBalanceService::METHOD_FEFO
+                    InventoryBalanceService::METHOD_FIFO
                 );
-                // (Opsional) Gunakan $consumedLayers untuk mencatat HPP di jurnal akuntansi Anda
+
+                $consumedLayerCost = array_sum(array_column($consumedLayers, 'total_cost'));
+                $baseUnitCost = $inventoryPolicy['costing_method'] === 'weighted_average'
+                    ? $batchUnitCost
+                    : ($allocatedBase > 0 ? $consumedLayerCost / $allocatedBase : 0.0);
 
                 $allocatedItem = [
                     'sale_id'           => $saleId,
@@ -2555,7 +2659,7 @@ class SalesService
                     'discount_amount'   => $allocatedDiscount,
                     'subtotal'          => $allocatedSubtotal,
                     'unit_cost'         => round(
-                        $unitCost * $conversionFactor,
+                        $baseUnitCost * $conversionFactor,
                         6
                     ),
                     'notes'             => $item['notes'] ?? null,
@@ -2602,7 +2706,7 @@ class SalesService
                         'reference_id'   => $saleId,
                         'quantity_in'    => 0,
                         'quantity_out'   => $allocatedBase,
-                        'unit_cost'      => $unitCost,
+                        'unit_cost'      => round($baseUnitCost, 6),
                         'notes'          => 'Penjualan POS ' . $sale['sale_number'],
                         'created_by'     => $userId,
                         'created_at'     => $now,

@@ -82,6 +82,7 @@ final class InventoryBalanceService
         $quantity = round($quantity, 3);
         $cost = round($unitCost, 6);
         $now = date('Y-m-d H:i:s');
+        $dbBatchId = $batchId > 0 ? $batchId : null;
 
         $this->db->transStart();
 
@@ -92,7 +93,7 @@ final class InventoryBalanceService
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
         $this->db->query($layerSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
+            $organizationId, $unitId, $locationId, $productId, $dbBatchId,
             $quantity, $cost, $receivedAt, $expiredAt, $now, $now
         ]);
 
@@ -103,15 +104,23 @@ final class InventoryBalanceService
                            unit_cost, created_at, updated_at)
                        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
                        ON DUPLICATE KEY UPDATE
-                           quantity_on_hand = quantity_on_hand + new_data.quantity_on_hand,
-                           quantity_available = quantity_available + new_data.quantity_available,
+                           unit_cost = CASE
+                               WHEN inventory_balances.quantity_on_hand + new_data.quantity_on_hand > 0
+                               THEN (
+                                   (inventory_balances.quantity_on_hand * inventory_balances.unit_cost)
+                                   + (new_data.quantity_on_hand * new_data.unit_cost)
+                               ) / (inventory_balances.quantity_on_hand + new_data.quantity_on_hand)
+                               ELSE new_data.unit_cost
+                           END,
+                           quantity_on_hand = inventory_balances.quantity_on_hand + new_data.quantity_on_hand,
+                           quantity_available = inventory_balances.quantity_available + new_data.quantity_available,
                            updated_at = new_data.updated_at';
 
         // Catatan: unit_cost di balance TIDAK di-update saat receive untuk menjaga integritas
         // jika Anda menggunakan Average Cost di level summary, atau biarkan saja sebagai referensi terakhir.
 
         $this->db->query($balanceSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
+            $organizationId, $unitId, $locationId, $productId, $dbBatchId,
             $quantity, $quantity, $cost, $now, $now
         ]);
 
@@ -137,114 +146,119 @@ final class InventoryBalanceService
         float $quantityToConsume,
         string $valuationMethod = self::METHOD_FIFO
     ): array {
-        if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO])) {
+        if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO], true)) {
             throw new InvalidArgumentException('Metode valuasi tidak didukung.');
         }
-        if ($quantityToConsume <= 0) {
-            throw new InvalidArgumentException('Kuantitas pengeluaran harus lebih dari nol.');
+        if (
+            $organizationId < 1 || $unitId < 1 || $locationId < 1 ||
+            $productId < 1 || $batchId < 0 ||
+            !is_finite($quantityToConsume) || $quantityToConsume <= 0
+        ) {
+            throw new InvalidArgumentException('Identitas atau kuantitas pengeluaran inventory tidak valid.');
         }
 
         $quantityToConsume = round($quantityToConsume, 3);
+        $dbBatchId = $batchId > 0 ? $batchId : null;
         $now = date('Y-m-d H:i:s');
-
-        // 1. Tentukan urutan pengambilan berdasarkan metode
         $orderBy = match ($valuationMethod) {
             self::METHOD_FIFO => 'received_at ASC, id ASC',
-            self::METHOD_FEFO => 'expired_at ASC, received_at ASC, id ASC', // Expired terdekat dulu
+            self::METHOD_FEFO => 'expired_at IS NULL ASC, expired_at ASC, received_at ASC, id ASC',
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
-        // 2. Ambil layer yang tersedia
-        $layers = $this->db->query(
-            "SELECT id, quantity_on_hand, unit_cost
-             FROM inventory_layers
-             WHERE organization_id = ?
-               AND organization_unit_id = ?
-               AND location_id = ?
-               AND product_id = ?
-               AND batch_id = ?
-               AND quantity_on_hand > 0
-             ORDER BY {$orderBy}",
-            [$organizationId, $unitId, $locationId, $productId, $batchId]
-        )->getResultArray();
+        $this->db->transBegin();
 
-        if (empty($layers)) {
-            throw new RuntimeException('Tidak ada lapisan inventory yang tersedia.');
-        }
+        try {
+            // Lock the summary row first, then valuation layers.
+            $balance = $this->db->query(
+                'SELECT id, quantity_available
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
+            )->getRowArray();
 
-        $remainingToConsume = $quantityToConsume;
-        $consumedLayers = [];
-
-        $this->db->transStart();
-
-        foreach ($layers as $layer) {
-            if ($remainingToConsume <= 0.0001) {
-                break;
+            if ($balance === null || (float) $balance['quantity_available'] + 0.000001 < $quantityToConsume) {
+                throw new RuntimeException('Stok tersedia tidak mencukupi untuk pengeluaran inventory.');
             }
 
-            $layerId = (int) $layer['id'];
-            $layerQty = (float) $layer['quantity_on_hand'];
-            $layerCost = (float) $layer['unit_cost'];
+            $layers = $this->db->query(
+                "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
+                 FROM inventory_layers
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                   AND quantity_on_hand > 0
+                 ORDER BY {$orderBy}
+                 FOR UPDATE",
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
+            )->getResultArray();
 
-            $takeQty = min($remainingToConsume, $layerQty);
-            $newLayerQty = $layerQty - $takeQty;
+            $remaining = $quantityToConsume;
+            $consumedLayers = [];
 
-            // 3. Update atau Hapus layer
-            if ($newLayerQty <= 0.0001) {
-                $this->db->query('DELETE FROM inventory_layers WHERE id = ?', [$layerId]);
-            } else {
-                $this->db->query(
-                    'UPDATE inventory_layers SET quantity_on_hand = ?, updated_at = ? WHERE id = ?',
-                    [round($newLayerQty, 3), $now, $layerId]
-                );
+            foreach ($layers as $layer) {
+                if ($remaining <= 0.000001) {
+                    break;
+                }
+
+                $layerId = (int) $layer['id'];
+                $layerQuantity = (float) $layer['quantity_on_hand'];
+                $take = min($remaining, $layerQuantity);
+                $left = round($layerQuantity - $take, 3);
+
+                // Keep exhausted layers as valuation history.
+                $updated = $this->db->table('inventory_layers')
+                    ->where('id', $layerId)
+                    ->where('organization_id', $organizationId)
+                    ->where('organization_unit_id', $unitId)
+                    ->update([
+                        'quantity_on_hand' => max(0, $left),
+                        'updated_at' => $now,
+                    ]);
+
+                if (!$updated) {
+                    throw new RuntimeException('Gagal memperbarui layer inventory.');
+                }
+
+                $unitCost = (float) $layer['unit_cost'];
+                $consumedLayers[] = [
+                    'layer_id' => $layerId,
+                    'quantity' => $take,
+                    'unit_cost' => $unitCost,
+                    'total_cost' => round($take * $unitCost, 6),
+                    'received_at' => $layer['received_at'],
+                    'expired_at' => $layer['expired_at'],
+                ];
+                $remaining = round($remaining - $take, 3);
             }
 
-            $consumedLayers[] = [
-                'layer_id' => $layerId,
-                'quantity' => $takeQty,
-                'unit_cost' => $layerCost,
-                'total_cost' => $takeQty * $layerCost
-            ];
+            if ($remaining > 0.000001) {
+                throw new RuntimeException('Layer biaya tidak mencukupi untuk saldo yang akan dikeluarkan.');
+            }
 
-            $remainingToConsume -= $takeQty;
-        }
+            $updatedBalance = $this->db->query(
+                'UPDATE inventory_balances
+                 SET quantity_on_hand = quantity_on_hand - ?,
+                     quantity_available = quantity_available - ?,
+                     updated_at = ?
+                 WHERE id = ? AND quantity_available >= ?',
+                [$quantityToConsume, $quantityToConsume, $now, (int) $balance['id'], $quantityToConsume]
+            );
 
-        // 4. Kurangi saldo ringkasan (inventory_balances)
-        if ($remainingToConsume > 0.0001) {
+            if ($updatedBalance === false || $this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Gagal memperbarui saldo inventory; stok mungkin berubah bersamaan.');
+            }
+
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Transaksi pengeluaran inventory gagal.');
+            }
+
+            return $consumedLayers;
+        } catch (\Throwable $e) {
             $this->db->transRollback();
-            throw new RuntimeException("Stok tidak mencukupi. Kekurangan: {$remainingToConsume}");
+            throw $e;
         }
-
-        $balanceUpdateSql = 'UPDATE inventory_balances
-                             SET quantity_on_hand = quantity_on_hand - ?,
-                                 quantity_available = quantity_available - ?,
-                                 updated_at = ?
-                             WHERE organization_id = ?
-                               AND organization_unit_id = ?
-                               AND location_id = ?
-                               AND product_id = ?
-                               AND batch_id = ?
-                               AND quantity_available >= ?'; // Mencegah race condition
-
-        $result = $this->db->query($balanceUpdateSql, [
-            $quantityToConsume, $quantityToConsume, $now,
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantityToConsume
-        ]);
-
-        if ($result === false || $this->db->affectedRows() !== 1) {
-            $this->db->transRollback();
-            throw new RuntimeException('Gagal memperbarui saldo ringkasan. Kemungkinan terjadi race condition.');
-        }
-
-        $this->db->transComplete();
-
-        if ($this->db->transStatus() === false) {
-            throw new RuntimeException('Transaksi inventory gagal.');
-        }
-
-        // Kembalikan detail layer agar Controller/Service lain bisa mencatat Jurnal HPP yang 100% akurat
-        return $consumedLayers;
     }
 
     /**
@@ -266,26 +280,132 @@ final class InventoryBalanceService
 
         $quantity = round($quantityOnHand, 3);
         $cost = round($unitCost, 6);
+        $dbBatchId = $batchId > 0 ? $batchId : null;
         $now = date('Y-m-d H:i:s');
 
-        $sql = 'INSERT INTO inventory_balances
-                    (organization_id, organization_unit_id, location_id, product_id,
-                     batch_id, quantity_on_hand, quantity_reserved, quantity_available,
-                     unit_cost, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
-                 ON DUPLICATE KEY UPDATE
-                     quantity_on_hand = new_data.quantity_on_hand,
-                     quantity_available = new_data.quantity_on_hand - quantity_reserved,
-                     unit_cost = new_data.unit_cost,
-                     updated_at = new_data.updated_at';
+        $this->db->transBegin();
 
-        $result = $this->db->query($sql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $quantity, $cost, $now, $now,
-        ]);
+        try {
+            $balance = $this->db->query(
+                'SELECT id, quantity_reserved
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
+            )->getRowArray();
 
-        if ($result === false) {
-            throw new RuntimeException('Gagal menyelaraskan saldo inventory per lokasi.');
+            if ($balance !== null && (float) $balance['quantity_reserved'] > $quantity + 0.000001) {
+                throw new RuntimeException('Kuantitas hasil opname tidak boleh lebih kecil dari stok yang direservasi.');
+            }
+
+            $layers = $this->db->query(
+                'SELECT id, quantity_on_hand
+                 FROM inventory_layers
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                   AND quantity_on_hand > 0
+                 ORDER BY received_at DESC, id DESC
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
+            )->getResultArray();
+
+            $layerQuantity = round(array_sum(array_map(
+                static fn (array $layer): float => (float) $layer['quantity_on_hand'],
+                $layers
+            )), 3);
+            $difference = round($quantity - $layerQuantity, 3);
+
+            if ($difference > 0.000001) {
+                $expiredAt = null;
+                if ($batchId > 0) {
+                    $batch = $this->db->table('product_batches')
+                        ->select('expired_at')
+                        ->where('id', $batchId)
+                        ->where('product_id', $productId)
+                        ->where('organization_id', $organizationId)
+                        ->where('organization_unit_id', $unitId)
+                        ->get()
+                        ->getRowArray();
+
+                    if ($batch === null) {
+                        throw new RuntimeException('Batch opname tidak ditemukan saat membuat layer penyesuaian.');
+                    }
+                    $expiredAt = $batch['expired_at'] !== null ? (string) $batch['expired_at'] : null;
+                }
+
+                $inserted = $this->db->table('inventory_layers')->insert([
+                    'organization_id' => $organizationId,
+                    'organization_unit_id' => $unitId,
+                    'location_id' => $locationId,
+                    'product_id' => $productId,
+                    'batch_id' => $dbBatchId,
+                    'quantity_on_hand' => $difference,
+                    'unit_cost' => $cost,
+                    'received_at' => $now,
+                    'expired_at' => $expiredAt,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+
+                if (!$inserted) {
+                    throw new RuntimeException('Gagal membuat layer biaya penyesuaian stock opname.');
+                }
+            } elseif ($difference < -0.000001) {
+                $toReduce = abs($difference);
+
+                foreach ($layers as $layer) {
+                    if ($toReduce <= 0.000001) {
+                        break;
+                    }
+
+                    $available = (float) $layer['quantity_on_hand'];
+                    $reduction = min($available, $toReduce);
+                    $remaining = round($available - $reduction, 3);
+
+                    $updated = $this->db->table('inventory_layers')
+                        ->where('id', (int) $layer['id'])
+                        ->where('organization_id', $organizationId)
+                        ->where('organization_unit_id', $unitId)
+                        ->update([
+                            'quantity_on_hand' => max(0, $remaining),
+                            'updated_at' => $now,
+                        ]);
+
+                    if (!$updated) {
+                        throw new RuntimeException('Gagal mengurangi layer biaya saat stock opname.');
+                    }
+
+                    $toReduce = round($toReduce - $reduction, 3);
+                }
+
+                if ($toReduce > 0.000001) {
+                    throw new RuntimeException('Layer biaya tidak mencukupi untuk penyesuaian stock opname.');
+                }
+            }
+
+            $sql = 'INSERT INTO inventory_balances
+                        (organization_id, organization_unit_id, location_id, product_id,
+                         batch_id, quantity_on_hand, quantity_reserved, quantity_available,
+                         unit_cost, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
+                     ON DUPLICATE KEY UPDATE
+                         quantity_on_hand = new_data.quantity_on_hand,
+                         quantity_available = new_data.quantity_on_hand - inventory_balances.quantity_reserved,
+                         unit_cost = new_data.unit_cost,
+                         updated_at = new_data.updated_at';
+
+            $result = $this->db->query($sql, [
+                $organizationId, $unitId, $locationId, $productId, $dbBatchId,
+                $quantity, $quantity, $cost, $now, $now,
+            ]);
+
+            if ($result === false || $this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyelaraskan saldo dan layer inventory setelah stock opname.');
+            }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
     }
 

@@ -149,6 +149,20 @@ class GoodsReceiptApiController extends ApiController
             return $receipt;
         }
 
+        // Expose the resolved generic inventory policy to the receipt UI.
+        $inventoryPolicies = new \Modules\Inventory\Services\InventoryPolicyService($this->db);
+        foreach ($items as &$item) {
+            $policy = $inventoryPolicies->resolve(
+                (int) $tenant['organization_id'],
+                (int) $tenant['organization_unit_id'],
+                (int) $item['product_id']
+            );
+            $item['tracking_method'] = $policy['tracking_method'];
+            $item['requires_expiry'] = $policy['requires_expiry'];
+            $item['stock_managed'] = $policy['stock_managed'];
+        }
+        unset($item);
+
         /*
          * Ambil progres seluruh GR untuk PO yang sama.
          * GR posted = penerimaan aktual.
@@ -226,7 +240,9 @@ class GoodsReceiptApiController extends ApiController
             ->select([
                 'pb.id',
                 'pb.goods_receipt_item_id',
+                'pb.lot_code',
                 'pb.batch_number',
+                'pb.serial_number',
                 'pb.expired_at',
                 'pb.received_quantity',
                 'pb.quantity_remaining',
@@ -433,25 +449,13 @@ class GoodsReceiptApiController extends ApiController
 
             $tenant = $this->procurementService->currentTenant();
 
-            $receipt = $this->db->table('goods_receipts')
-                ->where('id', $receiptId)
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->where('deleted_at', null)
-                ->get()
-                ->getRowArray();
+            $receipt = $this->loadReceiptDetail($receiptId, $tenant);
 
             if (!$receipt) {
                 throw new RuntimeException(
                     'Goods Receipt berhasil disimpan tetapi gagal dimuat kembali.'
                 );
             }
-
-            $receipt['items'] = $this->db->table('goods_receipt_items')
-                ->where('goods_receipt_id', $receiptId)
-                ->orderBy('id', 'ASC')
-                ->get()
-                ->getResultArray();
 
             return $this->apiOk(
                 $receipt,
@@ -500,15 +504,23 @@ class GoodsReceiptApiController extends ApiController
                 return $this->respondError('Payload JSON tidak valid.', 400);
             }
 
-            $batchBreakdown = $data['batch_breakdown'] ?? null;
-            if (!is_array($batchBreakdown) || $batchBreakdown === []) {
-                return $this->respondError('Rincian batch wajib diisi.', 422);
+            // Batch breakdown hanya diperlukan untuk produk yang memakai tracking lot.
+            // Produk non-stock dan tracking_method=none tetap dapat diposting tanpa rincian lot.
+            $batchBreakdown = $data['batch_breakdown'] ?? [];
+            if (!is_array($batchBreakdown)) {
+                return $this->respondError('Format rincian batch tidak valid.', 422);
+            }
+
+            $serialBreakdown = $data['serial_breakdown'] ?? [];
+            if (!is_array($serialBreakdown)) {
+                return $this->respondError('Format rincian serial tidak valid.', 422);
             }
 
             $result = $this->inventoryService->postGoodsReceipt(
                 $id,
                 $batchBreakdown,
-                $this->requireUserId()
+                $this->requireUserId(),
+                $serialBreakdown
             );
 
             return $this->apiOk(
