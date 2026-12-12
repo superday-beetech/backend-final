@@ -1230,6 +1230,7 @@ CREATE TABLE `product_inventory_settings` (
   `requires_expiry` tinyint(1) NOT NULL DEFAULT '0',
   `allow_negative_stock` tinyint(1) NOT NULL DEFAULT '0',
   `costing_method` enum('fifo','weighted_average') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'fifo',
+  `issue_strategy` enum('fifo','fefo','manual') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'fifo',
   `stock_managed` tinyint(1) NOT NULL DEFAULT '1',
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
