@@ -139,15 +139,37 @@ class InventoryService
                 COALESCE(pis.stock_managed, 1) AS stock_managed,
                 COALESCE(SUM(
                     CASE
-                        WHEN ib.batch_id IS NULL
-                          OR (pb.status = 'available'
-                              AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
+                        WHEN ib.batch_id IS NULL THEN GREATEST(
+                            COALESCE((
+                                SELECT SUM(il.quantity_on_hand)
+                                FROM inventory_layers il
+                                WHERE il.organization_id = ib.organization_id
+                                  AND il.organization_unit_id = ib.organization_unit_id
+                                  AND il.location_id = ib.location_id
+                                  AND il.product_id = ib.product_id
+                                  AND il.batch_id IS NULL
+                                  AND (il.expired_at IS NULL OR il.expired_at >= CURDATE())
+                            ), 0) - ib.quantity_reserved,
+                            0
+                        )
+                        WHEN pb.status = 'available'
+                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
                         THEN ib.quantity_available
                         ELSE 0
                     END
                 ), 0) AS available_stock,
                 COALESCE(SUM(
                     CASE
+                        WHEN ib.batch_id IS NULL THEN COALESCE((
+                            SELECT SUM(il.quantity_on_hand)
+                            FROM inventory_layers il
+                            WHERE il.organization_id = ib.organization_id
+                              AND il.organization_unit_id = ib.organization_unit_id
+                              AND il.location_id = ib.location_id
+                              AND il.product_id = ib.product_id
+                              AND il.batch_id IS NULL
+                              AND il.expired_at < CURDATE()
+                        ), 0)
                         WHEN ib.quantity_on_hand > 0 AND pb.expired_at < CURDATE()
                         THEN ib.quantity_on_hand
                         ELSE 0
