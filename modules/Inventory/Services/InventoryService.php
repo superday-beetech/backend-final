@@ -105,7 +105,11 @@ class InventoryService
                     . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
                 'left',
                 false
-            );
+            )
+            ->groupStart()
+                ->where('p.organization_id', null)
+                ->orWhere('p.organization_id', $tenant['organization_id'])
+            ->groupEnd();
 
         if ($locationId !== null) {
             $countBuilder->where('ib.location_id', $locationId);
@@ -172,7 +176,11 @@ class InventoryService
                     . ' AND pb.organization_unit_id = ib.organization_unit_id',
                 'left',
                 false
-            );
+            )
+            ->groupStart()
+                ->where('p.organization_id', null)
+                ->orWhere('p.organization_id', $tenant['organization_id'])
+            ->groupEnd();
 
         if ($locationId !== null) {
             $builder->where('ib.location_id', $locationId);
