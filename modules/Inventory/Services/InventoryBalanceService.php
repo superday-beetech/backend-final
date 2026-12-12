@@ -99,10 +99,11 @@ final class InventoryBalanceService
 
         $policy = $this->resolvePolicy($organizationId, $unitId, $productId);
         $costingMethod = strtolower(trim($costingMethod ?? $policy['costing_method']));
-        if ($policy['requires_expiry']) {
-            if ($batchId === null || $expiredAt === null || $expiredAt < date('Y-m-d')) {
-                throw new InvalidArgumentException('Produk ini mewajibkan lot/serial dengan tanggal kedaluwarsa yang masih berlaku.');
-            }
+        if ($expiredAt !== null && $expiredAt < date('Y-m-d')) {
+            throw new InvalidArgumentException('Stok kedaluwarsa tidak dapat diterima sebagai stok tersedia.');
+        }
+        if ($policy['requires_expiry'] && ($batchId === null || $expiredAt === null)) {
+            throw new InvalidArgumentException('Produk ini mewajibkan lot/serial dengan tanggal kedaluwarsa.');
         }
         if (!in_array($costingMethod, ['fifo', 'weighted_average'], true)) {
             throw new InvalidArgumentException('Metode costing inventory tidak didukung.');
