@@ -26,10 +26,41 @@ $apps = Config\Database::connect('apps');
 $location = $apps->query(
     'SELECT id, organization_id, organization_unit_id
      FROM inventory_locations
-     WHERE is_active = 1
+     WHERE organization_id = 2
+       AND organization_unit_id = 3
+       AND is_active = 1
      ORDER BY id ASC
      LIMIT 1'
 )->getRowArray();
+
+if ($location === null) {
+    $locationInserted = $apps->table('inventory_locations')->insert([
+        'organization_id' => 2,
+        'organization_unit_id' => 3,
+        'location_code' => 'CI-INV-SMOKE',
+        'location_name' => 'CI Inventory Smoke Test',
+        'location_type' => 'warehouse',
+        'is_default' => 0,
+        'is_active' => 1,
+        'notes' => 'Temporary row for isolated inventory CI smoke test.',
+        'created_at' => date('Y-m-d H:i:s'),
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+
+    if (!$locationInserted) {
+        throw new RuntimeException('Unable to create the isolated CI inventory test location.');
+    }
+
+    $location = $apps->query(
+        'SELECT id, organization_id, organization_unit_id
+         FROM inventory_locations
+         WHERE organization_id = 2
+           AND organization_unit_id = 3
+           AND location_code = ?',
+        ['CI-INV-SMOKE']
+    )->getRowArray();
+}
+
 $product = $location === null
     ? null
     : $apps->query(
