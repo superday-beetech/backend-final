@@ -103,6 +103,9 @@ final class InventoryPolicyService
         if ($policy['requires_expiry'] && $policy['tracking_method'] === 'none') {
             throw new InvalidArgumentException('Produk yang mewajibkan expiry harus menggunakan tracking lot atau serial.');
         }
+        if ($policy['issue_strategy'] === 'manual' && $policy['tracking_method'] === 'none') {
+            throw new InvalidArgumentException('Strategi manual memerlukan tracking lot atau serial.');
+        }
 
         return $policy;
     }
