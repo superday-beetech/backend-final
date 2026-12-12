@@ -34,6 +34,115 @@ class InventoryApiController extends ApiController
     /**
      * Stock Overview
      */
+    /**
+     * Inventory locations scoped to the active organization and unit.
+     */
+    public function locations(): ResponseInterface
+    {
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getInventoryLocations(
+                $this->request->getGet()
+            ),
+            'Daftar lokasi inventory berhasil dimuat.'
+        );
+    }
+
+    /**
+     * Create an inventory location.
+     */
+    public function createLocation(): ResponseInterface
+    {
+        $data = $this->getJsonBody();
+
+        if ($data instanceof ResponseInterface) {
+            return $data;
+        }
+
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+
+        return $this->respondWithService(
+            fn () => [
+                'id' => $this->inventoryService->createInventoryLocation($data, $userId),
+            ],
+            'Lokasi inventory berhasil dibuat.'
+        );
+    }
+
+    /**
+     * Inventory transfers scoped to the active organization and unit.
+     */
+    public function transfers(): ResponseInterface
+    {
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getInventoryTransfers(
+                $this->request->getGet()
+            ),
+            'Daftar transfer inventory berhasil dimuat.'
+        );
+    }
+
+    /**
+     * Create a draft inventory transfer.
+     */
+    public function createTransfer(): ResponseInterface
+    {
+        $data = $this->getJsonBody();
+
+        if ($data instanceof ResponseInterface) {
+            return $data;
+        }
+
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+
+        return $this->respondWithService(
+            fn () => [
+                'id' => $this->inventoryService->createInventoryTransfer($data, $userId),
+            ],
+            'Draft transfer inventory berhasil dibuat.'
+        );
+    }
+
+    /**
+     * Post a draft inventory transfer.
+     */
+    public function postTransfer(int $id): ResponseInterface
+    {
+        if ($id < 1) {
+            return $this->apiFail('Transfer ID tidak valid.', 422);
+        }
+
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+
+        return $this->respondWithService(
+            fn () => $this->inventoryService->postInventoryTransfer($id, $userId),
+            'Transfer inventory berhasil diposting.'
+        );
+    }
+
     public function stockOverview(): ResponseInterface
     {
         return $this->respondWithService(
