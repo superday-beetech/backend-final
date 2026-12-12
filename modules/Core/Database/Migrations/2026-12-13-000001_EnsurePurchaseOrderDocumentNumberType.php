@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 /**
  * Ensure the server-side Purchase Order document number type is registered.
