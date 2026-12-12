@@ -136,7 +136,10 @@ final class InventoryBalanceService
             ]);
 
             if ($balanceResult === false) {
-                throw new RuntimeException('Gagal memperbarui saldo penerimaan inventory.');
+                $error = $this->db->error();
+                throw new RuntimeException(
+                    'Gagal memperbarui saldo penerimaan inventory: ' . ($error['message'] ?? 'database error')
+                );
             }
 
             if (!$this->db->transCommit()) {
