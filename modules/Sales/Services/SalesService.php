@@ -2357,6 +2357,139 @@ class SalesService
                 $saleUnitId
             );
 
+        $inventoryPolicy = $this->getProductInventoryPolicy($productId, $saleOrgId);
+        $trackingMethod = (string) $inventoryPolicy['tracking_method'];
+
+        if ((int) $inventoryPolicy['stock_managed'] !== 1) {
+            $updated = $this->db->table('sale_items')
+                ->where('id', (int) $item['id'])
+                ->where('sale_id', $saleId)
+                ->update([
+                    'batch_id' => null,
+                    'unit_cost' => 0,
+                    'updated_at' => $now,
+                ]);
+            if (!$updated || $this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Gagal menyimpan item penjualan non-stok.');
+            }
+            return;
+        }
+
+        if ($trackingMethod === 'serial') {
+            throw new RuntimeException('Penjualan produk serial belum tersedia: ledger identitas serial belum diterapkan.');
+        }
+
+        if ($trackingMethod === 'none') {
+            $balance = $this->db->query(
+                'SELECT quantity_reserved
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id IS NULL
+                 FOR UPDATE',
+                [$saleOrgId, $saleUnitId, $locationId, $productId]
+            )->getRowArray();
+
+            if ($balance === null) {
+                throw new RuntimeException('Saldo produk tanpa lot tidak ditemukan pada lokasi penjualan.');
+            }
+
+            $validLayers = $this->db->query(
+                'SELECT id, quantity_on_hand
+                 FROM inventory_layers
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id IS NULL
+                   AND quantity_on_hand > 0
+                   AND (expired_at IS NULL OR expired_at >= ?)
+                 ORDER BY COALESCE(expired_at, "9999-12-31") ASC, received_at ASC, id ASC
+                 FOR UPDATE',
+                [$saleOrgId, $saleUnitId, $locationId, $productId, $today]
+            )->getResultArray();
+
+            $validLayerQuantity = 0.0;
+            foreach ($validLayers as $layer) {
+                $validLayerQuantity += (float) $layer['quantity_on_hand'];
+            }
+
+            $availableBase = max(
+                0,
+                round($validLayerQuantity - (float) $balance['quantity_reserved'], 3)
+            );
+
+            if ($availableBase + self::EPSILON < $originalQuantityBase) {
+                throw new RuntimeException('Stok produk tanpa lot yang belum kedaluwarsa tidak mencukupi.');
+            }
+
+            $issueStrategy = strtolower((string) $inventoryPolicy['issue_strategy']);
+            if ($issueStrategy === 'manual') {
+                throw new RuntimeException('Strategi pengeluaran manual belum didukung untuk POS tanpa lot.');
+            }
+            $valuationMethod = $issueStrategy === 'fifo'
+                ? InventoryBalanceService::METHOD_FIFO
+                : InventoryBalanceService::METHOD_FEFO;
+
+            $consumedLayers = $this->inventoryBalances->consumeInventory(
+                $saleOrgId,
+                $saleUnitId,
+                $locationId,
+                $productId,
+                null,
+                $originalQuantityBase,
+                $valuationMethod,
+                $today
+            );
+
+            $totalCost = 0.0;
+            foreach ($consumedLayers as $layer) {
+                $totalCost += (float) $layer['total_cost'];
+            }
+            $unitCost = round($totalCost / $originalQuantityBase, 6);
+
+            $updated = $this->db->table('sale_items')
+                ->where('id', (int) $item['id'])
+                ->where('sale_id', $saleId)
+                ->update([
+                    'batch_id' => null,
+                    'unit_cost' => round($unitCost * $conversionFactor, 6),
+                    'updated_at' => $now,
+                ]);
+
+            if (!$updated || $this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Gagal memperbarui HPP item penjualan tanpa lot.');
+            }
+
+            $movementInserted = $this->db->table('stock_movements')->insert([
+                'product_id' => $productId,
+                'organization_id' => $saleOrgId,
+                'organization_unit_id' => $saleUnitId,
+                'location_id' => $locationId,
+                'batch_id' => null,
+                'movement_date' => $movementDate,
+                'movement_type' => 'out',
+                'reference_type' => 'sale',
+                'reference_id' => $saleId,
+                'quantity_in' => 0,
+                'quantity_out' => $originalQuantityBase,
+                'unit_cost' => $unitCost,
+                'notes' => 'Penjualan POS ' . $sale['sale_number'],
+                'created_by' => $userId,
+                'created_at' => $now,
+            ]);
+
+            if (!$movementInserted) {
+                throw new RuntimeException('Gagal mencatat mutasi penjualan produk tanpa lot.');
+            }
+
+            return;
+        }
+
+        if ($trackingMethod !== 'lot') {
+            throw new RuntimeException('Metode tracking produk tidak dikenal.');
+        }
+
+        if (strtolower((string) $inventoryPolicy['issue_strategy']) === 'manual') {
+            throw new RuntimeException('Strategi pengeluaran manual belum didukung oleh alokasi POS otomatis.');
+        }
+
         // Location-level balances are the source of sellable stock.
         // Batches without a balance at this location are not allocatable.
 
@@ -2654,6 +2787,29 @@ class SalesService
     // =========================================================
     // CUSTOMER / CREDIT
     // =========================================================
+
+    private function getProductInventoryPolicy(int $productId, int $organizationId): array
+    {
+        $policy = $this->db->query(
+            "SELECT p.id AS product_id,
+                    COALESCE(pis.tracking_method, 'lot') AS tracking_method,
+                    COALESCE(pis.stock_managed, 1) AS stock_managed,
+                    COALESCE(pis.requires_expiry, 0) AS requires_expiry,
+                    COALESCE(pis.issue_strategy, 'fefo') AS issue_strategy
+             FROM products p
+             LEFT JOIN product_inventory_settings pis ON pis.product_id = p.id
+             WHERE p.id = ?
+               AND (p.organization_id IS NULL OR p.organization_id = ?)
+             LIMIT 1",
+            [$productId, $organizationId]
+        )->getRowArray();
+
+        if ($policy === null) {
+            throw new RuntimeException('Produk tidak ditemukan atau bukan milik organisasi aktif.');
+        }
+
+        return $policy;
+    }
 
     private function resolveCustomerId(array $data, int $organizationId): ?int
     {
