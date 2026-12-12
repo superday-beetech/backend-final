@@ -193,6 +193,17 @@ class InventoryService
             ->get($perPage, ($page - 1) * $perPage)
             ->getResultArray();
 
+        foreach ($items as &$item) {
+            $policy = $this->inventoryPolicies->resolve(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $item['product_id']
+            );
+            $item['tracking_method'] = $policy['tracking_method'];
+            $item['stock_managed'] = $policy['stock_managed'];
+        }
+        unset($item);
+
         return [
             'items' => $items,
             'pagination' => $this->paginationData(
