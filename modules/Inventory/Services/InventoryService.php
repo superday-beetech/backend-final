@@ -1194,6 +1194,8 @@ class InventoryService
             foreach ($batches as $batch) {
                 $items[] = [
                     'stock_opname_id'    => (int) $opnameId,
+                    'organization_id'    => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
                     'product_id'         => (int) $batch['product_id'],
                     'batch_id'           => $batch['batch_id'] !== null ? (int) $batch['batch_id'] : null,
                     'system_quantity'    => round(
