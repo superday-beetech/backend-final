@@ -924,42 +924,40 @@ class InventoryService
                      (float) $item['unit_cost']
                  ); */
 
-                // 1. Ambil tanggal asli dari layer sumber agar riwayat FEFO/FIFO tidak hilang di lokasi tujuan
-                $sourceLayer = $this->db->query(
-                    'SELECT received_at, expired_at FROM inventory_layers
-                     WHERE organization_id = ? AND organization_unit_id = ?
-                       AND location_id = ? AND product_id = ? AND batch_id = ?
-                       AND quantity_on_hand > 0
-                     ORDER BY received_at ASC LIMIT 1',
-                    [$tenant['organization_id'], $tenant['organization_unit_id'], $fromId, $productId, $batchId]
-                )->getRowArray();
-
-                $originalReceivedAt = $sourceLayer['received_at'] ?? date('Y-m-d H:i:s');
-                $originalExpiredAt = $sourceLayer['expired_at'] ?? null;
-
-                // 2. Kurangi stok dari lokasi asal (mengelola layer secara otomatis)
-                $this->inventoryBalances->consumeInventory(
+                // Pindahkan layer biaya yang benar-benar terpakai agar FIFO/FEFO dan
+                // nilai persediaan tetap sama setelah perpindahan lokasi.
+                $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
                     $fromId,
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FEFO
+                    InventoryBalanceService::METHOD_FIFO
                 );
 
-                // 3. Tambah stok ke lokasi tujuan sebagai layer baru dengan riwayat tanggal yang sama persis
-                $this->inventoryBalances->receiveInventory(
-                    $tenant['organization_id'],
-                    $tenant['organization_unit_id'],
-                    $toId,
-                    $productId,
-                    $batchId,
-                    $quantity,
-                    (float) $item['unit_cost'],
-                    $originalReceivedAt,
-                    $originalExpiredAt
-                );
+                $totalTransferCost = 0.0;
+                foreach ($consumedLayers as $layer) {
+                    $layerQuantity = (float) $layer['quantity'];
+                    $layerCost = (float) $layer['unit_cost'];
+                    $totalTransferCost += (float) $layer['total_cost'];
+
+                    $this->inventoryBalances->receiveInventory(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $toId,
+                        $productId,
+                        $batchId,
+                        $layerQuantity,
+                        $layerCost,
+                        (string) $layer['received_at'],
+                        $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null
+                    );
+                }
+
+                $transferUnitCost = $quantity > 0
+                    ? round($totalTransferCost / $quantity, 6)
+                    : (float) $item['unit_cost'];
 
                 foreach ([
                     ['location_id' => $fromId, 'movement_type' => 'out', 'quantity_in' => 0, 'quantity_out' => $quantity],
@@ -977,7 +975,7 @@ class InventoryService
                         'reference_id' => $transferId,
                         'quantity_in' => $movement['quantity_in'],
                         'quantity_out' => $movement['quantity_out'],
-                        'unit_cost' => (float) $item['unit_cost'],
+                        'unit_cost' => $transferUnitCost,
                         'notes' => 'Transfer ' . $transfer['transfer_number'],
                         'created_by' => $userId,
                     ]);
