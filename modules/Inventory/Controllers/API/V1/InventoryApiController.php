@@ -139,6 +139,14 @@ class InventoryApiController extends ApiController
             );
         }
 
+        $serialBreakdown = $data['serial_breakdown'] ?? [];
+        if (!is_array($serialBreakdown)) {
+            return $this->apiFail(
+                'Format serial breakdown tidak valid.',
+                422
+            );
+        }
+
         try {
             $userId = $this->requireUserId();
         } catch (Throwable $e) {
@@ -156,7 +164,8 @@ class InventoryApiController extends ApiController
             fn () => $this->inventoryService->postGoodsReceipt(
                 $receiptId,
                 $batchBreakdown,
-                $userId
+                $userId,
+                $serialBreakdown
             ),
             'Goods Receipt berhasil diposting.'
         );
