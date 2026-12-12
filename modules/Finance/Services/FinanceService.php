@@ -141,7 +141,7 @@ class FinanceService
         $supplierId = (int) ($data['supplier_id'] ?? 0);
         $amount = bcadd((string) ($data['amount'] ?? '0'), '0', 2);
         $paymentDate = (string) ($data['payment_date'] ?? '');
-        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
 
         if ($supplierId < 1 || $invoiceId < 1) {
             throw new RuntimeException('Supplier dan invoice wajib ditentukan.');
