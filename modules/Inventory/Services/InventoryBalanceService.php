@@ -162,7 +162,7 @@ final class InventoryBalanceService
 
         // 2. Ambil layer yang tersedia
         $layers = $this->db->query(
-            "SELECT id, quantity_on_hand, unit_cost
+            "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
              FROM inventory_layers
              WHERE organization_id = ?
                AND organization_unit_id = ?
@@ -209,7 +209,9 @@ final class InventoryBalanceService
                 'layer_id' => $layerId,
                 'quantity' => $takeQty,
                 'unit_cost' => $layerCost,
-                'total_cost' => $takeQty * $layerCost
+                'total_cost' => $takeQty * $layerCost,
+                'received_at' => $layer['received_at'],
+                'expired_at' => $layer['expired_at'],
             ];
 
             $remainingToConsume -= $takeQty;
