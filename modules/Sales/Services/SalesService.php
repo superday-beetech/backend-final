@@ -2695,7 +2695,9 @@ class SalesService
                     $productId,
                     (int) $batch['id'],
                     $allocatedBase,
-                    InventoryBalanceService::METHOD_FEFO
+                    $valuationMethod,
+                    $today,
+                    (int) $inventoryPolicy['requires_expiry'] === 1
                 );
                 // (Opsional) Gunakan $consumedLayers untuk mencatat HPP di jurnal akuntansi Anda
 
