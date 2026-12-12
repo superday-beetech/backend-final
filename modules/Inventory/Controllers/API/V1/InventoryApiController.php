@@ -129,11 +129,12 @@ class InventoryApiController extends ApiController
             return $data;
         }
 
-        $batchBreakdown = $data['batch_breakdown'] ?? null;
-
-        if (!is_array($batchBreakdown) || $batchBreakdown === []) {
+        // Lot breakdown bersifat kondisional sesuai policy produk.
+        // Receipt tanpa tracking lot harus tetap dapat diposting.
+        $batchBreakdown = $data['batch_breakdown'] ?? [];
+        if (!is_array($batchBreakdown)) {
             return $this->apiFail(
-                'Batch breakdown wajib diisi.',
+                'Format batch breakdown tidak valid.',
                 422
             );
         }
