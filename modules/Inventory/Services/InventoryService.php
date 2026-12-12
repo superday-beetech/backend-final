@@ -133,7 +133,7 @@ class InventoryService
                 p.name AS product_name,
                 COALESCE(SUM(
                     CASE
-                        WHEN ib.batch_id = 0
+                        WHEN ib.batch_id IS NULL
                           OR (pb.status = 'available'
                               AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
                         THEN ib.quantity_available
