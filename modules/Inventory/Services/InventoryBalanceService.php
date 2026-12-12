@@ -126,8 +126,8 @@ final class InventoryBalanceService
                                unit_cost, created_at, updated_at)
                            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
                            ON DUPLICATE KEY UPDATE
-                               quantity_on_hand = quantity_on_hand + new_data.quantity_on_hand,
-                               quantity_available = quantity_available + new_data.quantity_available,
+                               quantity_on_hand = inventory_balances.quantity_on_hand + new_data.quantity_on_hand,
+                               quantity_available = inventory_balances.quantity_available + new_data.quantity_available,
                                updated_at = new_data.updated_at';
 
             $balanceResult = $this->db->query($balanceSql, [
