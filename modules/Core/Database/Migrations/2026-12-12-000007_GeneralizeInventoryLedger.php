@@ -185,6 +185,34 @@ final class GeneralizeInventoryLedger extends Migration
             );
         }
 
+        $expiryGap = $apps->query("
+            SELECT COUNT(*) AS total
+            FROM inventory_balances ib
+            INNER JOIN product_inventory_settings pis
+                ON pis.product_id = ib.product_id
+               AND pis.requires_expiry = 1
+            LEFT JOIN product_batches pb ON pb.id = ib.batch_id
+            LEFT JOIN (
+                SELECT organization_id, organization_unit_id, location_id,
+                       product_id, batch_id, SUM(quantity_on_hand) AS layer_quantity
+                FROM inventory_layers
+                GROUP BY organization_id, organization_unit_id, location_id, product_id, batch_id
+            ) il
+              ON il.organization_id = ib.organization_id
+             AND il.organization_unit_id = ib.organization_unit_id
+             AND il.location_id = ib.location_id
+             AND il.product_id = ib.product_id
+             AND il.batch_id <=> ib.batch_id
+            WHERE ib.quantity_on_hand - COALESCE(il.layer_quantity, 0) > 0.0005
+              AND (ib.batch_id IS NULL OR pb.expired_at IS NULL)
+        ")->getRowArray();
+
+        if ((int) ($expiryGap['total'] ?? 0) > 0) {
+            throw new RuntimeException(
+                'Inventory migration dihentikan: tanggal kedaluwarsa wajib tidak tersedia untuk backfill layer.'
+            );
+        }
+
         $apps->query("
             INSERT INTO inventory_layers (
                 organization_id, organization_unit_id, location_id,
