@@ -132,6 +132,38 @@ class FinanceApiController extends ApiController
         }
     }
 
+
+    /**
+     * POST /api/v1/finance/create-supplier-payment-for-invoice/{invoiceId}
+     * Simpan pembayaran baru sekaligus alokasikan ke invoice secara atomik.
+     */
+    public function createSupplierPaymentForInvoice($invoiceId = null): ResponseInterface
+    {
+        $id = filter_var($invoiceId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            return $this->apiFail('ID invoice tidak valid.', 422);
+        }
+
+        try {
+            $data = $this->getRequestData();
+            if ($data instanceof ResponseInterface) {
+                return $data;
+            }
+            $userId = $this->requireUserId();
+            if ($userId instanceof ResponseInterface) {
+                return $userId;
+            }
+
+            $result = (new FinanceService())->createSupplierPaymentForInvoice($data, (int) $id, $userId);
+            return $this->apiOk($result, 'Pembayaran supplier berhasil dicatat dan dialokasikan ke invoice.');
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::createSupplierPaymentForInvoice] ' . $e->getMessage());
+            return $this->apiFail('Gagal mencatat pembayaran supplier untuk invoice.', 500);
+        }
+    }
+
     /**
      * POST /api/v1/finance/customer-payments
      */
