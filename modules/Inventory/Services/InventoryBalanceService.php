@@ -82,6 +82,7 @@ final class InventoryBalanceService
         $quantity = round($quantity, 3);
         $cost = round($unitCost, 6);
         $now = date('Y-m-d H:i:s');
+        $dbBatchId = $batchId > 0 ? $batchId : null;
 
         $this->db->transStart();
 
@@ -92,7 +93,7 @@ final class InventoryBalanceService
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
         $this->db->query($layerSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
+            $organizationId, $unitId, $locationId, $productId, $dbBatchId,
             $quantity, $cost, $receivedAt, $expiredAt, $now, $now
         ]);
 
@@ -119,7 +120,7 @@ final class InventoryBalanceService
         // jika Anda menggunakan Average Cost di level summary, atau biarkan saja sebagai referensi terakhir.
 
         $this->db->query($balanceSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
+            $organizationId, $unitId, $locationId, $productId, $dbBatchId,
             $quantity, $quantity, $cost, $now, $now
         ]);
 
@@ -157,6 +158,7 @@ final class InventoryBalanceService
         }
 
         $quantityToConsume = round($quantityToConsume, 3);
+        $dbBatchId = $batchId > 0 ? $batchId : null;
         $now = date('Y-m-d H:i:s');
         $orderBy = match ($valuationMethod) {
             self::METHOD_FIFO => 'received_at ASC, id ASC',
@@ -174,7 +176,7 @@ final class InventoryBalanceService
                  WHERE organization_id = ? AND organization_unit_id = ?
                    AND location_id = ? AND product_id = ? AND batch_id = ?
                  FOR UPDATE',
-                [$organizationId, $unitId, $locationId, $productId, $batchId]
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
             )->getRowArray();
 
             if ($balance === null || (float) $balance['quantity_available'] + 0.000001 < $quantityToConsume) {
@@ -189,7 +191,7 @@ final class InventoryBalanceService
                    AND quantity_on_hand > 0
                  ORDER BY {$orderBy}
                  FOR UPDATE",
-                [$organizationId, $unitId, $locationId, $productId, $batchId]
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
             )->getResultArray();
 
             $remaining = $quantityToConsume;
@@ -278,6 +280,7 @@ final class InventoryBalanceService
 
         $quantity = round($quantityOnHand, 3);
         $cost = round($unitCost, 6);
+        $dbBatchId = $batchId > 0 ? $batchId : null;
         $now = date('Y-m-d H:i:s');
 
         $this->db->transBegin();
@@ -289,7 +292,7 @@ final class InventoryBalanceService
                  WHERE organization_id = ? AND organization_unit_id = ?
                    AND location_id = ? AND product_id = ? AND batch_id = ?
                  FOR UPDATE',
-                [$organizationId, $unitId, $locationId, $productId, $batchId]
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
             )->getRowArray();
 
             if ($balance !== null && (float) $balance['quantity_reserved'] > $quantity + 0.000001) {
@@ -304,7 +307,7 @@ final class InventoryBalanceService
                    AND quantity_on_hand > 0
                  ORDER BY received_at DESC, id DESC
                  FOR UPDATE',
-                [$organizationId, $unitId, $locationId, $productId, $batchId]
+                [$organizationId, $unitId, $locationId, $productId, $dbBatchId]
             )->getResultArray();
 
             $layerQuantity = round(array_sum(array_map(
@@ -336,7 +339,7 @@ final class InventoryBalanceService
                     'organization_unit_id' => $unitId,
                     'location_id' => $locationId,
                     'product_id' => $productId,
-                    'batch_id' => $batchId,
+                    'batch_id' => $dbBatchId,
                     'quantity_on_hand' => $difference,
                     'unit_cost' => $cost,
                     'received_at' => $now,
@@ -393,7 +396,7 @@ final class InventoryBalanceService
                          updated_at = new_data.updated_at';
 
             $result = $this->db->query($sql, [
-                $organizationId, $unitId, $locationId, $productId, $batchId,
+                $organizationId, $unitId, $locationId, $productId, $dbBatchId,
                 $quantity, $quantity, $cost, $now, $now,
             ]);
 
