@@ -2281,10 +2281,7 @@ $allocatedQuantity = 0.0;
                AND ib.quantity_available > 0
                AND pb.status = 'available'
                AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
-             ORDER BY
-                pb.expired_at IS NULL ASC,
-                pb.expired_at ASC,
-                pb.id ASC",
+             ORDER BY {$orderBy}",
             [$productId, $tenant['organization_id'], $tenant['organization_unit_id'], $resolvedLocationId]
         )->getResultArray();
 
