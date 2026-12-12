@@ -20,6 +20,7 @@ use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Core\Services\DocumentNumberService;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Inventory\Services\InventoryPolicyService;
 use RuntimeException;
 use Throwable;
 
@@ -2356,6 +2357,89 @@ class SalesService
                 $saleOrgId,
                 $saleUnitId
             );
+
+        $inventoryPolicy = (new InventoryPolicyService($this->db))->resolve(
+            $saleOrgId,
+            $saleUnitId,
+            $productId
+        );
+
+        if (!$inventoryPolicy['stock_managed']) {
+            return;
+        }
+
+        if ($inventoryPolicy['tracking_method'] === 'none') {
+            $baseBalance = $this->db->query(
+                'SELECT id, quantity_available, unit_cost
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id = 0
+                 FOR UPDATE',
+                [$saleOrgId, $saleUnitId, $locationId, $productId]
+            )->getRowArray();
+
+            if ($baseBalance === null || (float) $baseBalance['quantity_available'] + self::EPSILON < $originalQuantityBase) {
+                throw new RuntimeException('Stok produk tanpa tracking tidak mencukupi.');
+            }
+
+            $consumedLayers = $this->inventoryBalances->consumeInventory(
+                $saleOrgId,
+                $saleUnitId,
+                $locationId,
+                $productId,
+                0,
+                $originalQuantityBase,
+                $inventoryPolicy['costing_method'] === 'weighted_average'
+                    ? InventoryBalanceService::METHOD_FIFO
+                    : strtoupper($inventoryPolicy['costing_method'])
+            );
+
+            $totalLayerCost = array_sum(array_column($consumedLayers, 'total_cost'));
+            $baseUnitCost = $inventoryPolicy['costing_method'] === 'weighted_average'
+                ? (float) $baseBalance['unit_cost']
+                : ($originalQuantityBase > 0 ? $totalLayerCost / $originalQuantityBase : 0.0);
+
+            $updated = $this->db->table('sale_items')
+                ->where('id', (int) $item['id'])
+                ->where('sale_id', $saleId)
+                ->update([
+                    'batch_id' => null,
+                    'unit_cost' => round($baseUnitCost * $conversionFactor, 6),
+                    'updated_at' => $now,
+                ]);
+
+            if (!$updated || $this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Gagal memperbarui item penjualan produk tanpa tracking.');
+            }
+
+            $movementInserted = $this->db->table('stock_movements')->insert([
+                'product_id' => $productId,
+                'organization_id' => $saleOrgId,
+                'organization_unit_id' => $saleUnitId,
+                'location_id' => $locationId,
+                'batch_id' => 0,
+                'movement_date' => $movementDate,
+                'movement_type' => 'out',
+                'reference_type' => 'sale',
+                'reference_id' => $saleId,
+                'quantity_in' => 0,
+                'quantity_out' => $originalQuantityBase,
+                'unit_cost' => round($baseUnitCost, 6),
+                'notes' => 'Pengeluaran penjualan',
+                'created_by' => $userId,
+                'created_at' => $now,
+            ]);
+
+            if (!$movementInserted) {
+                throw new RuntimeException('Gagal mencatat pengeluaran stok penjualan.');
+            }
+
+            return;
+        }
+
+        if ($inventoryPolicy['tracking_method'] === 'serial') {
+            throw new RuntimeException('Pengeluaran produk serial memerlukan pemilihan serial number dan belum tersedia pada alur penjualan ini.');
+        }
 
         // Location-level balances are the source of sellable stock.
         // Batches without a balance at this location are not allocatable.
