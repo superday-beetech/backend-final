@@ -289,11 +289,9 @@ final class InventoryBalanceService
                 self::METHOD_LIFO => 'received_at DESC, id DESC',
                 self::METHOD_MANUAL => 'received_at ASC, id ASC',
             };
-            if (true) {
-                $layerSql .= $policy['requires_expiry']
-                    ? ' AND expired_at IS NOT NULL AND expired_at >= CURDATE()'
-                    : ' AND (expired_at IS NULL OR expired_at >= CURDATE())';
-            }
+            $layerSql .= $policy['requires_expiry']
+                ? ' AND expired_at IS NOT NULL AND expired_at >= CURDATE()'
+                : ' AND (expired_at IS NULL OR expired_at >= CURDATE())';
             $layerSql .= ' ORDER BY ' . $orderBy . ' FOR UPDATE';
 
             $layers = $this->db->query($layerSql, $params)->getResultArray();
