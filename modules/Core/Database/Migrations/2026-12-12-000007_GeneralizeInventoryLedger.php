@@ -77,6 +77,8 @@ final class GeneralizeInventoryLedger extends Migration
                 'stock_opname_id, product_id, batch_key'
             );
         }
+
+        $this->backfillMissingInventoryLayers($apps);
     }
 
     private function ensureInventoryLayers(BaseConnection $apps): void
@@ -149,6 +151,73 @@ final class GeneralizeInventoryLedger extends Migration
                  AFTER costing_method"
             );
         }
+    }
+
+    private function backfillMissingInventoryLayers(BaseConnection $apps): void
+    {
+        if (
+            !$this->tableExists($apps, 'inventory_balances')
+            || !$this->tableExists($apps, 'inventory_layers')
+        ) {
+            return;
+        }
+
+        $inconsistent = $apps->query("
+            SELECT COUNT(*) AS total
+            FROM inventory_balances ib
+            LEFT JOIN (
+                SELECT organization_id, organization_unit_id, location_id,
+                       product_id, batch_id, SUM(quantity_on_hand) AS layer_quantity
+                FROM inventory_layers
+                GROUP BY organization_id, organization_unit_id, location_id, product_id, batch_id
+            ) il
+              ON il.organization_id = ib.organization_id
+             AND il.organization_unit_id = ib.organization_unit_id
+             AND il.location_id = ib.location_id
+             AND il.product_id = ib.product_id
+             AND il.batch_id <=> ib.batch_id
+            WHERE COALESCE(il.layer_quantity, 0) > ib.quantity_on_hand + 0.0005
+        ")->getRowArray();
+
+        if ((int) ($inconsistent['total'] ?? 0) > 0) {
+            throw new RuntimeException(
+                'Inventory migration dihentikan: total valuation layer melebihi saldo inventory pada satu atau lebih identitas.'
+            );
+        }
+
+        $apps->query("
+            INSERT INTO inventory_layers (
+                organization_id, organization_unit_id, location_id,
+                product_id, batch_id, quantity_on_hand, unit_cost,
+                received_at, expired_at, created_at, updated_at
+            )
+            SELECT
+                ib.organization_id,
+                ib.organization_unit_id,
+                ib.location_id,
+                ib.product_id,
+                ib.batch_id,
+                ROUND(ib.quantity_on_hand - COALESCE(il.layer_quantity, 0), 3),
+                ib.unit_cost,
+                COALESCE(ib.created_at, NOW()),
+                pb.expired_at,
+                NOW(),
+                NOW()
+            FROM inventory_balances ib
+            LEFT JOIN (
+                SELECT organization_id, organization_unit_id, location_id,
+                       product_id, batch_id, SUM(quantity_on_hand) AS layer_quantity
+                FROM inventory_layers
+                GROUP BY organization_id, organization_unit_id, location_id, product_id, batch_id
+            ) il
+              ON il.organization_id = ib.organization_id
+             AND il.organization_unit_id = ib.organization_unit_id
+             AND il.location_id = ib.location_id
+             AND il.product_id = ib.product_id
+             AND il.batch_id <=> ib.batch_id
+            LEFT JOIN product_batches pb ON pb.id = ib.batch_id
+            WHERE ib.quantity_on_hand - COALESCE(il.layer_quantity, 0) > 0.0005
+        ");
     }
 
     private function ensureNullableBatchId(BaseConnection $apps, string $table): void
