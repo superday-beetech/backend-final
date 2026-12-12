@@ -138,6 +138,8 @@ final class InventoryBalanceService
         float $quantityToConsume,
         string $valuationMethod = self::METHOD_FIFO
     ): array {
+        $batchId = $this->normalizeBatchId($batchId);
+
         if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO])) {
             throw new InvalidArgumentException('Metode valuasi tidak didukung.');
         }
