@@ -253,7 +253,7 @@ final class InventoryBalanceService
             }
 
             return $consumedLayers;
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
         }
