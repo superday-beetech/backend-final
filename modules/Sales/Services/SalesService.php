@@ -1789,6 +1789,7 @@ class SalesService
                 p.sku,
                 p.barcode,
                 pb.batch_number,
+                pb.serial_number,
                 pb.expired_at,
                 u.name AS unit_name,
                 u.abbreviation AS unit_abbreviation
