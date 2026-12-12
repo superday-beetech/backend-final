@@ -167,8 +167,7 @@ final class InventoryBalanceService
         $this->db->transBegin();
 
         try {
-            // Lock the summary row first. Every issue/transfer path uses this
-            // same lock order before touching valuation layers.
+            // Lock the summary row first, then valuation layers.
             $balance = $this->db->query(
                 'SELECT id, quantity_available
                  FROM inventory_balances
@@ -182,8 +181,6 @@ final class InventoryBalanceService
                 throw new RuntimeException('Stok tersedia tidak mencukupi untuk pengeluaran inventory.');
             }
 
-            // Lock layers while the balance row is locked to prevent concurrent
-            // issues from consuming the same cost layer.
             $layers = $this->db->query(
                 "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
                  FROM inventory_layers
@@ -208,7 +205,7 @@ final class InventoryBalanceService
                 $take = min($remaining, $layerQuantity);
                 $left = round($layerQuantity - $take, 3);
 
-                // Keep exhausted layers for traceability; do not delete cost history.
+                // Keep exhausted layers as valuation history.
                 $updated = $this->db->table('inventory_layers')
                     ->where('id', $layerId)
                     ->where('organization_id', $organizationId)
@@ -256,7 +253,7 @@ final class InventoryBalanceService
             }
 
             return $consumedLayers;
-        } catch (\Throwable $e) {
+        } catch (\\Throwable $e) {
             $this->db->transRollback();
             throw $e;
         }
