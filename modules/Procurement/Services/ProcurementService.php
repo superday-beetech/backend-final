@@ -146,22 +146,23 @@ class ProcurementService
         return $this->transactional(function () use ($data, $tenant, $userId): int {
             $orderNumber = $data['order_number'];
 
+            $context = (new OrganizationContextService())
+                ->getCurrentContext($userId);
+
+            $locationCode = strtoupper(trim(
+                (string) ($context['unit']['code'] ?? '')
+            ));
+            $locationCode = preg_replace('/[^A-Z0-9]/', '', $locationCode) ?? '';
+
+            if ($locationCode !== '') {
+                // Kunci counter untuk menyerialkan PO manual dan otomatis pada scope yang sama.
+                $this->synchronizePurchaseOrderCounter($tenant, $locationCode);
+            }
+
             if ($data['number_mode'] === 'auto') {
-                $context = (new OrganizationContextService())
-                    ->getCurrentContext($userId);
-
-                $locationCode = strtoupper(trim(
-                    (string) ($context['unit']['code'] ?? '')
-                ));
-                $locationCode = preg_replace('/[^A-Z0-9]/', '', $locationCode) ?? '';
-
                 if ($locationCode === '') {
                     throw DomainException::forbidden('Kode unit aktif belum tersedia.');
                 }
-
-                // Counter lama mungkin belum dibuat atau tertinggal dari nomor PO historis.
-                // Sinkronisasi dilakukan di transaksi yang sama sebelum counter dikunci oleh next().
-                $this->synchronizePurchaseOrderCounter($tenant, $locationCode);
 
                 $orderNumber = service('DocumentNumberService')->next(
                     'purchase_order',
@@ -229,8 +230,70 @@ class ProcurementService
             );
         }
 
+        // Pastikan row counter ada, lalu kunci sebelum membaca nomor historis.
+        // Semua create PO (manual maupun otomatis) melewati lock ini.
+        $scope = [
+            'document_type'        => 'purchase_order',
+            'date_key'             => $dateKey,
+            'organization_id'      => $tenant['organization_id'],
+            'organization_unit_id' => $tenant['organization_unit_id'],
+            'location_code'        => '',
+        ];
+
+        $ensure = $this->db->query(
+            'INSERT INTO document_number_counters
+                (
+                    document_type,
+                    date_key,
+                    organization_id,
+                    organization_unit_id,
+                    location_code,
+                    next_number,
+                    created_at,
+                    updated_at
+                )
+             VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+             ON DUPLICATE KEY UPDATE updated_at = updated_at',
+            [
+                $scope['document_type'],
+                $scope['date_key'],
+                $scope['organization_id'],
+                $scope['organization_unit_id'],
+                $scope['location_code'],
+                $timestamp,
+                $timestamp,
+            ]
+        );
+
+        if ($ensure === false) {
+            throw new RuntimeException('Gagal menyiapkan counter Purchase Order.');
+        }
+
+        $counter = $this->db->query(
+            'SELECT next_number
+             FROM document_number_counters
+             WHERE document_type = ?
+               AND date_key = ?
+               AND organization_id = ?
+               AND organization_unit_id = ?
+               AND location_code = ?
+             FOR UPDATE',
+            [
+                $scope['document_type'],
+                $scope['date_key'],
+                $scope['organization_id'],
+                $scope['organization_unit_id'],
+                $scope['location_code'],
+            ]
+        );
+
+        if ($counter === false || $counter->getRowArray() === null) {
+            throw new RuntimeException('Counter Purchase Order gagal dikunci.');
+        }
+
         $numberPrefix = sprintf('%s-%s-%s-', $prefix, $locationCode, $dateKey);
 
+        // Tidak memfilter deleted_at: nomor PO terhapus tetap dianggap pernah dipakai.
         $rows = $this->db->table('purchase_orders')
             ->select('order_number')
             ->where('organization_id', $tenant['organization_id'])
@@ -254,37 +317,26 @@ class ProcurementService
             throw DomainException::conflict('Batas nomor Purchase Order harian telah tercapai.');
         }
 
-        $nextNumber = $maxSequence + 1;
-
-        $result = $this->db->query(
-            'INSERT INTO document_number_counters
-                (
-                    document_type,
-                    date_key,
-                    organization_id,
-                    organization_unit_id,
-                    location_code,
-                    next_number,
-                    created_at,
-                    updated_at
-                )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                next_number = GREATEST(next_number, VALUES(next_number)),
-                updated_at = VALUES(updated_at)',
+        $update = $this->db->query(
+            'UPDATE document_number_counters
+             SET next_number = GREATEST(next_number, ?), updated_at = ?
+             WHERE document_type = ?
+               AND date_key = ?
+               AND organization_id = ?
+               AND organization_unit_id = ?
+               AND location_code = ?',
             [
-                'purchase_order',
-                $dateKey,
-                $tenant['organization_id'],
-                $tenant['organization_unit_id'],
-                '',
-                $nextNumber,
+                $maxSequence + 1,
                 $timestamp,
-                $timestamp,
+                $scope['document_type'],
+                $scope['date_key'],
+                $scope['organization_id'],
+                $scope['organization_unit_id'],
+                $scope['location_code'],
             ]
         );
 
-        if ($result === false) {
+        if ($update === false) {
             throw new RuntimeException('Gagal menyelaraskan counter Purchase Order.');
         }
     }
