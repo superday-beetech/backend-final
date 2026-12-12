@@ -2420,10 +2420,10 @@ class SalesService
                  WHERE organization_id = ? AND organization_unit_id = ?
                    AND location_id = ? AND product_id = ? AND batch_id IS NULL
                    AND quantity_on_hand > 0
-                   AND (expired_at IS NULL OR expired_at >= ?)
+                   AND (expired_at >= ? OR (expired_at IS NULL AND ? = 0))
                  ORDER BY COALESCE(expired_at, "9999-12-31") ASC, received_at ASC, id ASC
                  FOR UPDATE',
-                [$saleOrgId, $saleUnitId, $locationId, $productId, $today]
+                [$saleOrgId, $saleUnitId, $locationId, $productId, $today, (int) $inventoryPolicy['requires_expiry']]
             )->getResultArray();
 
             $validLayerQuantity = 0.0;
@@ -2522,7 +2522,8 @@ class SalesService
                 "SELECT
                     pb.*,
                     $issueKeyExpression AS issue_key,
-                    ib.quantity_available AS location_quantity_available
+                    ib.quantity_available AS location_quantity_available,
+                    ib.unit_cost AS location_unit_cost
                 FROM product_batches pb
                 INNER JOIN inventory_balances ib
                     ON ib.organization_id = pb.organization_id
@@ -2536,7 +2537,7 @@ class SalesService
                   AND pb.status = 'available'
                   AND pb.quantity_remaining > 0
                   AND ib.quantity_available > 0
-                  AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
+                  AND (pb.expired_at >= ? OR (pb.expired_at IS NULL AND ? = 0))
                   AND (
                         $issueKeyExpression > ?
                         OR (
@@ -2547,7 +2548,7 @@ class SalesService
                 ORDER BY issue_key ASC, pb.id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
-                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
+                [$locationId, $productId, $saleOrgId, $saleUnitId, $today, (int) $inventoryPolicy['requires_expiry'], $cursorKey, $cursorKey, $cursorId]
             )->getResultArray();
 
             if ($batches === []) {
@@ -2653,11 +2654,9 @@ class SalesService
                     );
                 }
 
-                $unitCost = $this->numericValue(
-                    $batch['unit_cost'],
-                    'Harga pokok batch'
-                );
-
+                $unitCost = (string) $inventoryPolicy['costing_method'] === 'weighted_average'
+                    ? $this->numericValue($batch['location_unit_cost'], 'Harga pokok rata-rata lokasi')
+                    : $this->numericValue($batch['unit_cost'], 'Harga pokok batch');
                 // Conditional update mencegah stok menjadi negatif.
                 $updated = $this->db->table('product_batches')
                     ->where('id', (int) $batch['id'])
