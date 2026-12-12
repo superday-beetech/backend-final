@@ -1568,6 +1568,15 @@ class InventoryService
                 }
 
                 $unitCost = (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
+                $policy = $this->getProductInventoryPolicy((int) $item['product_id'], $tenant);
+                if (
+                    $difference > 0
+                    && (int) $policy['requires_expiry'] === 1
+                    && ($batch === null || empty($batch['expired_at']))
+                ) {
+                    throw new RuntimeException('Penambahan stok hasil opname memerlukan tanggal kedaluwarsa sesuai kebijakan produk.');
+                }
+
                 $this->inventoryBalances->syncBatchBalance(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
