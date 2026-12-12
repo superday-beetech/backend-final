@@ -22,4 +22,121 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-12-000007_Genera
 $migration = new Modules\Core\Database\Migrations\GeneralizeInventoryLedger();
 $migration->up();
 
-echo "Generic inventory ledger migration completed.\n";
+$apps = Config\Database::connect('apps');
+$location = $apps->query(
+    'SELECT id, organization_id, organization_unit_id
+     FROM inventory_locations
+     WHERE is_active = 1
+     ORDER BY id ASC
+     LIMIT 1'
+)->getRowArray();
+$product = $location === null
+    ? null
+    : $apps->query(
+        'SELECT p.id
+         FROM products p
+         LEFT JOIN inventory_balances ib
+           ON ib.product_id = p.id
+          AND ib.organization_id = ?
+          AND ib.organization_unit_id = ?
+          AND ib.location_id = ?
+          AND ib.batch_id IS NULL
+         WHERE ib.id IS NULL
+         ORDER BY p.id ASC
+         LIMIT 1',
+        [
+            (int) $location['organization_id'],
+            (int) $location['organization_unit_id'],
+            (int) $location['id'],
+        ]
+    )->getRowArray();
+
+if ($location === null || $product === null) {
+    throw new RuntimeException('Inventory smoke test requires one active location and one product without a non-lot balance.');
+}
+
+$inventory = new Modules\Inventory\Services\InventoryBalanceService($apps);
+$organizationId = (int) $location['organization_id'];
+$unitId = (int) $location['organization_unit_id'];
+$locationId = (int) $location['id'];
+$productId = (int) $product['id'];
+
+$inventory->receiveInventory(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    3,
+    10,
+    '2026-01-01 08:00:00'
+);
+$inventory->receiveInventory(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    4,
+    20,
+    '2026-02-01 08:00:00'
+);
+
+$consumed = $inventory->consumeInventory(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    5,
+    Modules\Inventory\Services\InventoryBalanceService::METHOD_FIFO
+);
+$consumedCost = array_sum(array_column($consumed, 'total_cost'));
+
+if (count($consumed) !== 2 || abs($consumedCost - 70) > 0.0005) {
+    throw new RuntimeException('FIFO smoke test failed: expected 3 units at 10 and 2 units at 20.');
+}
+
+$inventory->syncBatchBalance(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    1,
+    30
+);
+
+$balance = $apps->query(
+    'SELECT quantity_on_hand, quantity_available
+     FROM inventory_balances
+     WHERE organization_id = ?
+       AND organization_unit_id = ?
+       AND location_id = ?
+       AND product_id = ?
+       AND batch_id IS NULL',
+    [$organizationId, $unitId, $locationId, $productId]
+)->getRowArray();
+$layerState = $apps->query(
+    'SELECT COALESCE(SUM(quantity_on_hand), 0) AS quantity,
+            COALESCE(SUM(quantity_on_hand * unit_cost), 0) AS value
+     FROM inventory_layers
+     WHERE organization_id = ?
+       AND organization_unit_id = ?
+       AND location_id = ?
+       AND product_id = ?
+       AND batch_id IS NULL',
+    [$organizationId, $unitId, $locationId, $productId]
+)->getRowArray();
+
+if (
+    $balance === null
+    || abs((float) $balance['quantity_on_hand'] - 1) > 0.0005
+    || abs((float) $balance['quantity_available'] - 1) > 0.0005
+    || abs((float) $layerState['quantity'] - 1) > 0.0005
+    || abs((float) $layerState['value'] - 30) > 0.0005
+) {
+    throw new RuntimeException('Inventory balance/cost-layer reconciliation smoke test failed.');
+}
+
+echo "Generic inventory migration and non-lot FIFO/layer reconciliation smoke tests passed.\n";
