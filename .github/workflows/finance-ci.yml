@@ -33,6 +33,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare writable directories
+        run: |
+          mkdir -p writable/cache writable/logs writable/session writable/uploads
+          chmod -R 777 writable
+
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
