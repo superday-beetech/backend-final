@@ -1027,12 +1027,7 @@ class InventoryService
             throw new InvalidArgumentException($label . ' harus berupa bilangan bulat nol atau positif.');
         }
 
-        $number = (int) $value;
-        if ($number < 0) {
-            throw new InvalidArgumentException($label . ' tidak valid.');
-        }
-
-        return $number;
+        return (int) $value;
     }
 
     private function positiveInteger(mixed $value, string $label): int
