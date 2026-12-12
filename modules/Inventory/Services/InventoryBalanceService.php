@@ -268,6 +268,7 @@ final class InventoryBalanceService
         float $quantityOnHand,
         float $unitCost
     ): void {
+        $batchId = $this->normalizeBatchId($batchId);
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertNonNegative($quantityOnHand, $unitCost);
 
