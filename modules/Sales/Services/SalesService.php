@@ -2417,7 +2417,7 @@ class SalesService
                 'organization_id' => $saleOrgId,
                 'organization_unit_id' => $saleUnitId,
                 'location_id' => $locationId,
-                'batch_id' => null,o,
+                'batch_id' => null,
                 'movement_type' => 'out',
                 'reference_type' => 'sale',
                 'reference_id' => $saleId,
