@@ -2444,7 +2444,7 @@ class SalesService
             ? "COALESCE(pb.created_at, '1000-01-01 00:00:00')"
             : "COALESCE(pb.expired_at, '9999-12-31')";
         $cursorKey = $inventoryPolicy['issue_strategy'] === 'fifo'
-            ? '1000-01-01 00:00:00'
+            ? '0000-00-00 00:00:00'
             : '1000-01-01';
 
         // Location-level balances are the source of sellable stock.
