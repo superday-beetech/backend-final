@@ -151,8 +151,8 @@ final class InventoryBalanceService
     }
 
     /**
-     * Consume available stock from one selected batch or across all eligible
-     * batches. Strategy controls physical issue order; costing remains separate.
+     * Consume available stock from one lot identity. NULL batchId explicitly means
+     * the product's non-lot balance. Strategy controls issue order; costing remains separate.
      *
      * @return array<int, array{layer_id:int,batch_id:?int,quantity:float,unit_cost:float,total_cost:float}>
      */
@@ -194,6 +194,8 @@ final class InventoryBalanceService
 
             if ($batchId !== null) {
                 $balanceBuilder->where('batch_id', $batchId);
+            } else {
+                $balanceBuilder->where('batch_id', null);
             }
 
             $balances = $balanceBuilder->orderBy('batch_id', 'ASC')->get()->getResultArray();
@@ -207,6 +209,8 @@ final class InventoryBalanceService
                 if ($batchId !== null) {
                     $lockSql .= ' AND batch_id = ?';
                     $params[] = $batchId;
+                } else {
+                    $lockSql .= ' AND batch_id IS NULL';
                 }
                 $lockSql .= ' ORDER BY batch_id ASC FOR UPDATE';
                 $balances = $this->db->query($lockSql, $params)->getResultArray();
@@ -236,6 +240,8 @@ final class InventoryBalanceService
             if ($batchId !== null) {
                 $layerSql .= ' AND batch_id = ?';
                 $params[] = $batchId;
+            } else {
+                $layerSql .= ' AND batch_id IS NULL';
             }
 
             $orderBy = match ($issueStrategy) {
