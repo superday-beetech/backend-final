@@ -224,10 +224,10 @@ class ProcurementService
 
         $prefix = strtoupper(trim((string) ($type['prefix'] ?? '')));
 
+        // Mode manual tetap boleh dipakai meskipun konfigurasi nomor otomatis belum aktif.
+        // Untuk mode otomatis, DocumentNumberService::next() akan menolak konfigurasi yang hilang.
         if ($prefix === '') {
-            throw new RuntimeException(
-                "Jenis dokumen 'purchase_order' tidak terdaftar atau tidak aktif."
-            );
+            return;
         }
 
         // Pastikan row counter ada, lalu kunci sebelum membaca nomor historis.
