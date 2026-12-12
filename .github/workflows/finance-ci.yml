@@ -16,6 +16,18 @@ permissions:
 jobs:
   php-quality:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,6 +45,16 @@ jobs:
 
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Prepare MySQL schema for inventory migration smoke test
+        run: |
+          mysql --host=127.0.0.1 --user=root --password=root -e "CREATE DATABASE cakra CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; CREATE DATABASE cakra_apps CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          mysql --host=127.0.0.1 --user=root --password=root cakra_apps < modules/Core/Database/Migrations/cakra_apps.sql
+          mysql --host=127.0.0.1 --user=root --password=root cakra -e "CREATE TABLE tbl_settings (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, organization_id BIGINT UNSIGNED NULL, unit_id BIGINT UNSIGNED NULL, input_type VARCHAR(30) NOT NULL, options TEXT NULL, show_editor VARCHAR(10) NULL, label VARCHAR(191) NULL, value TEXT NULL, class VARCHAR(191) NULL, validation TEXT NULL, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME NULL, type VARCHAR(50) NULL, deleted TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;"
+          sed -i "s/'hostname'     => 'localhost'/'hostname'     => '127.0.0.1'/g; s/'password'     => ''/'password'     => 'root'/g" app/Config/Database.php
+
+      - name: Run generic inventory migration against MySQL 8.4 dump
+        run: php scripts/ci/verify-inventory-migration.php
 
       - name: PHP syntax check
         run: find app modules -type f -name '*.php' -print0 | xargs -0 -n1 php -l
