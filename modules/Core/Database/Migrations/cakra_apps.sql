@@ -2424,7 +2424,11 @@ ALTER TABLE `inventory_balances`
 --
 ALTER TABLE `inventory_layers`
   ADD PRIMARY KEY (`id`),
-  ADD KEY `idx_search` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`);
+  ADD KEY `idx_search` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`),
+  ADD KEY `idx_inventory_layers_issue` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`batch_id`,`received_at`,`id`),
+  ADD KEY `idx_inventory_layers_expiry` (`organization_id`,`organization_unit_id`,`location_id`,`product_id`,`expired_at`,`received_at`,`id`),
+  ADD KEY `fk_inventory_layers_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_inventory_layers_batch_tenant` (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`);
 
 --
 -- Indexes for table `inventory_locations`
@@ -3288,6 +3292,13 @@ ALTER TABLE `goods_receipt_items`
   ADD CONSTRAINT `goods_receipt_items_goods_receipt_id_foreign` FOREIGN KEY (`goods_receipt_id`) REFERENCES `goods_receipts` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `goods_receipt_items_product_id_foreign` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `goods_receipt_items_purchase_order_item_id_foreign` FOREIGN KEY (`purchase_order_item_id`) REFERENCES `purchase_order_items` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `inventory_layers`
+--
+ALTER TABLE `inventory_layers`
+  ADD CONSTRAINT `fk_inventory_layers_location_tenant` FOREIGN KEY (`location_id`,`organization_id`,`organization_unit_id`) REFERENCES `inventory_locations` (`id`,`organization_id`,`organization_unit_id`) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  ADD CONSTRAINT `fk_inventory_layers_batch_tenant` FOREIGN KEY (`batch_id`,`product_id`,`organization_id`,`organization_unit_id`) REFERENCES `product_batches` (`id`,`product_id`,`organization_id`,`organization_unit_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 --
 -- Constraints for table `inventory_balances`
