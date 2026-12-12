@@ -99,6 +99,11 @@ final class InventoryBalanceService
 
         $policy = $this->resolvePolicy($organizationId, $unitId, $productId);
         $costingMethod = strtolower(trim($costingMethod ?? $policy['costing_method']));
+        if ($policy['requires_expiry']) {
+            if ($batchId === null || $expiredAt === null || $expiredAt < date('Y-m-d')) {
+                throw new InvalidArgumentException('Produk ini mewajibkan lot/serial dengan tanggal kedaluwarsa yang masih berlaku.');
+            }
+        }
         if (!in_array($costingMethod, ['fifo', 'weighted_average'], true)) {
             throw new InvalidArgumentException('Metode costing inventory tidak didukung.');
         }
@@ -284,8 +289,10 @@ final class InventoryBalanceService
                 self::METHOD_LIFO => 'received_at DESC, id DESC',
                 self::METHOD_MANUAL => 'received_at ASC, id ASC',
             };
-            if ($issueStrategy === self::METHOD_FEFO) {
-                $layerSql .= ' AND (expired_at IS NULL OR expired_at >= CURDATE())';
+            if ($issueStrategy === self::METHOD_FEFO || $policy['requires_expiry']) {
+                $layerSql .= $policy['requires_expiry']
+                    ? ' AND expired_at IS NOT NULL AND expired_at >= CURDATE()'
+                    : ' AND (expired_at IS NULL OR expired_at >= CURDATE())';
             }
             $layerSql .= ' ORDER BY ' . $orderBy . ' FOR UPDATE';
 
