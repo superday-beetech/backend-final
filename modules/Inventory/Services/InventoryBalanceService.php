@@ -289,7 +289,7 @@ final class InventoryBalanceService
                 self::METHOD_LIFO => 'received_at DESC, id DESC',
                 self::METHOD_MANUAL => 'received_at ASC, id ASC',
             };
-            if ($issueStrategy === self::METHOD_FEFO || $policy['requires_expiry']) {
+            if (true) {
                 $layerSql .= $policy['requires_expiry']
                     ? ' AND expired_at IS NOT NULL AND expired_at >= CURDATE()'
                     : ' AND (expired_at IS NULL OR expired_at >= CURDATE())';
