@@ -12,6 +12,8 @@ class StockOpnameItemModel extends MasterModel
 
     protected $allowedFields = [
         'stock_opname_id',
+        'organization_id',
+        'organization_unit_id',
         'product_id',
         'batch_id',
         'system_quantity',
