@@ -2,27 +2,37 @@
 
 declare(strict_types=1);
 
-namespace Modules\Inventory\Services;
+namespace Modules\\Inventory\\Services;
 
-use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\\Database\\BaseConnection;
 use InvalidArgumentException;
 use RuntimeException;
+use Throwable;
 
 /**
- * Location-level inventory operations supporting FIFO, FEFO, and LIFO.
+ * Generic location inventory ledger.
  *
- * - inventory_balances: Authoritative for total quantity & reservation per location/batch.
- * - inventory_layers: Authoritative for cost valuation (FIFO/FEFO/LIFO).
- * - batch_id = 0: Represents a product configured without lot/batch tracking.
+ * inventory_balances is the authoritative quantity/reservation projection.
+ * inventory_layers is the cost/receipt layer ledger used for FIFO/FEFO issue
+ * allocation. A NULL batch_id represents products without lot tracking.
  */
 final class InventoryBalanceService
 {
     public const METHOD_FIFO = 'FIFO';
     public const METHOD_FEFO = 'FEFO';
+    public const METHOD_MANUAL = 'MANUAL';
     public const METHOD_LIFO = 'LIFO';
+
+    private InventoryPolicyService $policies;
 
     public function __construct(private BaseConnection $db)
     {
+        $this->policies = new InventoryPolicyService($db);
+    }
+
+    public function resolvePolicy(int $organizationId, int $unitId, int $productId): array
+    {
+        return $this->policies->resolve($organizationId, $unitId, $productId);
     }
 
     public function resolveDefaultLocationId(int $organizationId, int $unitId): int
@@ -62,237 +72,427 @@ final class InventoryBalanceService
     }
 
     /**
-     * 1. PENERIMAAN BARANG (RECEIVE)
-     * Membuat layer baru (untuk costing) DAN mengupdate saldo ringkasan.
+     * Receive stock and create one immutable receipt/cost layer.
+     * Pass NULL for batchId when the product uses no lot tracking.
      */
     public function receiveInventory(
         int $organizationId,
         int $unitId,
         int $locationId,
         int $productId,
-        int $batchId, // 0 jika tanpa batch
+        ?int $batchId,
         float $quantity,
         float $unitCost,
         string $receivedAt,
-        ?string $expiredAt = null
+        ?string $expiredAt = null,
+        ?string $costingMethod = null
     ): void {
+        $batchId = $this->normalizeBatchId($batchId);
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
-        $this->assertNonNegative($quantity, $unitCost);
+        $this->assertPositiveQuantity($quantity);
+        $this->assertNonNegativeCost($unitCost);
+        $this->assertDateTime($receivedAt);
+
+        if ($expiredAt !== null && !$this->isValidDate($expiredAt)) {
+            throw new InvalidArgumentException('Tanggal kedaluwarsa tidak valid.');
+        }
+
+        $policy = $this->resolvePolicy($organizationId, $unitId, $productId);
+        $costingMethod = strtolower(trim($costingMethod ?? $policy['costing_method']));
+        if ($expiredAt !== null && $expiredAt < date('Y-m-d')) {
+            throw new InvalidArgumentException('Stok kedaluwarsa tidak dapat diterima sebagai stok tersedia.');
+        }
+        if ($policy['requires_expiry'] && ($batchId === null || $expiredAt === null)) {
+            throw new InvalidArgumentException('Produk ini mewajibkan lot/serial dengan tanggal kedaluwarsa.');
+        }
+        if (!in_array($costingMethod, ['fifo', 'weighted_average'], true)) {
+            throw new InvalidArgumentException('Metode costing inventory tidak didukung.');
+        }
+
+        $this->assertBatchIdentity($organizationId, $unitId, $productId, $batchId);
 
         $quantity = round($quantity, 3);
-        $cost = round($unitCost, 6);
+        $unitCost = round($unitCost, 6);
         $now = date('Y-m-d H:i:s');
 
-        $this->db->transStart();
+        $this->db->transBegin();
 
-        // A. Insert ke inventory_layers (Sumber kebenaran untuk FIFO/FEFO/LIFO)
-        $layerSql = 'INSERT INTO inventory_layers
-                     (organization_id, organization_unit_id, location_id, product_id,
-                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+        try {
+            $this->db->query(
+                'INSERT INTO inventory_layers
+                    (organization_id, organization_unit_id, location_id, product_id,
+                     batch_id, quantity_on_hand, unit_cost, received_at, expired_at,
+                     created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $organizationId, $unitId, $locationId, $productId,
+                    $batchId, $quantity, $unitCost, $receivedAt, $expiredAt, $now, $now,
+                ]
+            );
 
-        $this->db->query($layerSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $cost, $receivedAt, $expiredAt, $now, $now
-        ]);
+            $costExpression = $costingMethod === 'weighted_average'
+                ? 'unit_cost = CASE
+                    WHEN (quantity_on_hand + new_data.quantity_on_hand) > 0
+                    THEN ((quantity_on_hand * unit_cost)
+                        + (new_data.quantity_on_hand * new_data.unit_cost))
+                        / (quantity_on_hand + new_data.quantity_on_hand)
+                    ELSE new_data.unit_cost END'
+                : 'unit_cost = CASE WHEN quantity_on_hand <= 0
+                    THEN new_data.unit_cost ELSE unit_cost END';
 
-        // B. Upsert ke inventory_balances (Sumber kebenaran untuk ketersediaan & reservasi cepat)
-        $balanceSql = 'INSERT INTO inventory_balances
-                          (organization_id, organization_unit_id, location_id, product_id,
-                           batch_id, quantity_on_hand, quantity_reserved, quantity_available,
-                           unit_cost, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
-                       ON DUPLICATE KEY UPDATE
-                           quantity_on_hand = quantity_on_hand + new_data.quantity_on_hand,
-                           quantity_available = quantity_available + new_data.quantity_available,
-                           updated_at = new_data.updated_at';
+            $this->db->query(
+                'INSERT INTO inventory_balances
+                    (organization_id, organization_unit_id, location_id, product_id,
+                     batch_id, quantity_on_hand, quantity_reserved, quantity_available,
+                     unit_cost, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
+                 ON DUPLICATE KEY UPDATE
+                    ' . $costExpression . ',
+                    quantity_on_hand = quantity_on_hand + new_data.quantity_on_hand,
+                    quantity_available = quantity_available + new_data.quantity_available,
+                    updated_at = new_data.updated_at',
+                [
+                    $organizationId, $unitId, $locationId, $productId,
+                    $batchId, $quantity, $quantity, $unitCost, $now, $now,
+                ]
+            );
 
-        // Catatan: unit_cost di balance TIDAK di-update saat receive untuk menjaga integritas
-        // jika Anda menggunakan Average Cost di level summary, atau biarkan saja sebagai referensi terakhir.
-
-        $this->db->query($balanceSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $quantity, $cost, $now, $now
-        ]);
-
-        $this->db->transComplete();
-
-        if ($this->db->transStatus() === false) {
-            throw new RuntimeException('Gagal memproses penerimaan inventory.');
+            $this->assertTransaction();
+            $this->db->transCommit();
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
     }
 
     /**
-     * 2. PENGELUARAN BARANG (CONSUME) - Mendukung FIFO, FEFO, LIFO
+     * Consume available stock from one lot identity. NULL batchId explicitly means
+     * the product's non-lot balance. Strategy controls issue order; costing remains separate.
      *
-     * @return array Detail layer yang terpakai untuk pencatatan HPP/COGS yang akurat.
-     *               Contoh: [['layer_id' => 1, 'qty' => 5, 'cost' => 10000], ...]
+     * @return array<int, array{layer_id:int,batch_id:?int,quantity:float,unit_cost:float,total_cost:float}>
      */
     public function consumeInventory(
         int $organizationId,
         int $unitId,
         int $locationId,
         int $productId,
-        int $batchId,
+        ?int $batchId,
         float $quantityToConsume,
-        string $valuationMethod = self::METHOD_FIFO
+        ?string $issueStrategy = null
     ): array {
-        if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO])) {
-            throw new InvalidArgumentException('Metode valuasi tidak didukung.');
+        $batchId = $this->normalizeBatchId($batchId);
+        $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
+        $this->assertPositiveQuantity($quantityToConsume);
+
+        $policy = $this->resolvePolicy($organizationId, $unitId, $productId);
+        $issueStrategy = strtoupper(trim($issueStrategy ?? $policy['issue_strategy']));
+        if (!in_array($issueStrategy, [
+            self::METHOD_FIFO,
+            self::METHOD_FEFO,
+            self::METHOD_MANUAL,
+            self::METHOD_LIFO,
+        ], true)) {
+            throw new InvalidArgumentException('Strategi pengeluaran inventory tidak didukung.');
         }
-        if ($quantityToConsume <= 0) {
-            throw new InvalidArgumentException('Kuantitas pengeluaran harus lebih dari nol.');
+        if ($issueStrategy === self::METHOD_MANUAL && $batchId === null) {
+            throw new InvalidArgumentException('Strategi manual wajib menentukan batch/lot.');
         }
 
         $quantityToConsume = round($quantityToConsume, 3);
-        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
 
-        // 1. Tentukan urutan pengambilan berdasarkan metode
-        $orderBy = match ($valuationMethod) {
-            self::METHOD_FIFO => 'received_at ASC, id ASC',
-            self::METHOD_FEFO => 'expired_at ASC, received_at ASC, id ASC', // Expired terdekat dulu
-            self::METHOD_LIFO => 'received_at DESC, id DESC',
-        };
+        try {
+            $balanceBuilder = $this->db->table('inventory_balances')
+                ->where('organization_id', $organizationId)
+                ->where('organization_unit_id', $unitId)
+                ->where('location_id', $locationId)
+                ->where('product_id', $productId);
 
-        // 2. Ambil layer yang tersedia
-        $layers = $this->db->query(
-            "SELECT id, quantity_on_hand, unit_cost
-             FROM inventory_layers
-             WHERE organization_id = ?
-               AND organization_unit_id = ?
-               AND location_id = ?
-               AND product_id = ?
-               AND batch_id = ?
-               AND quantity_on_hand > 0
-             ORDER BY {$orderBy}",
-            [$organizationId, $unitId, $locationId, $productId, $batchId]
-        )->getResultArray();
-
-        if (empty($layers)) {
-            throw new RuntimeException('Tidak ada lapisan inventory yang tersedia.');
-        }
-
-        $remainingToConsume = $quantityToConsume;
-        $consumedLayers = [];
-
-        $this->db->transStart();
-
-        foreach ($layers as $layer) {
-            if ($remainingToConsume <= 0.0001) {
-                break;
+            if ($batchId !== null) {
+                $balanceBuilder->where('batch_id', $batchId);
+            } else {
+                $balanceBuilder->where('batch_id', null);
             }
 
-            $layerId = (int) $layer['id'];
-            $layerQty = (float) $layer['quantity_on_hand'];
-            $layerCost = (float) $layer['unit_cost'];
+            $balances = $balanceBuilder->orderBy('batch_id', 'ASC')->get()->getResultArray();
+            // Lock the same balance rows in deterministic order before touching layers.
+            if ($balances !== []) {
+                $lockSql = 'SELECT id, batch_id, quantity_on_hand, quantity_reserved, quantity_available
+                    FROM inventory_balances
+                    WHERE organization_id = ? AND organization_unit_id = ?
+                      AND location_id = ? AND product_id = ?';
+                $params = [$organizationId, $unitId, $locationId, $productId];
+                if ($batchId !== null) {
+                    $lockSql .= ' AND batch_id = ?';
+                    $params[] = $batchId;
+                } else {
+                    $lockSql .= ' AND batch_id IS NULL';
+                }
+                $lockSql .= ' ORDER BY batch_id ASC FOR UPDATE';
+                $balances = $this->db->query($lockSql, $params)->getResultArray();
+            }
 
-            $takeQty = min($remainingToConsume, $layerQty);
-            $newLayerQty = $layerQty - $takeQty;
+            $availableByBatch = [];
+            $totalAvailable = 0.0;
+            foreach ($balances as $balance) {
+                $key = (string) ($balance['batch_id'] ?? 'none');
+                $availableByBatch[$key] = (float) $balance['quantity_available'];
+                $totalAvailable += (float) $balance['quantity_available'];
+            }
 
-            // 3. Update atau Hapus layer
-            if ($newLayerQty <= 0.0001) {
-                $this->db->query('DELETE FROM inventory_layers WHERE id = ?', [$layerId]);
-            } else {
-                $this->db->query(
-                    'UPDATE inventory_layers SET quantity_on_hand = ?, updated_at = ? WHERE id = ?',
-                    [round($newLayerQty, 3), $now, $layerId]
+            if ($totalAvailable + 0.0005 < $quantityToConsume) {
+                throw new RuntimeException(
+                    'Stok tersedia tidak mencukupi. Tersedia: '
+                    . number_format($totalAvailable, 3, '.', '')
+                    . ', diminta: ' . number_format($quantityToConsume, 3, '.', '') . '.'
                 );
             }
 
-            $consumedLayers[] = [
-                'layer_id' => $layerId,
-                'quantity' => $takeQty,
-                'unit_cost' => $layerCost,
-                'total_cost' => $takeQty * $layerCost
-            ];
+            $weightedAverageCost = null;
 
-            $remainingToConsume -= $takeQty;
-        }
+            if ($policy['costing_method'] === 'weighted_average') {
+                $this->db->query(
+                    'SELECT id FROM inventory_balances
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ?
+                     ORDER BY batch_id ASC FOR UPDATE',
+                    [$organizationId, $unitId, $locationId, $productId]
+                )->getResultArray();
 
-        // 4. Kurangi saldo ringkasan (inventory_balances)
-        if ($remainingToConsume > 0.0001) {
+                $average = $this->db->query(
+                    'SELECT
+                        CASE WHEN SUM(quantity_on_hand) > 0
+                            THEN SUM(quantity_on_hand * unit_cost) / SUM(quantity_on_hand)
+                            ELSE 0 END AS average_unit_cost
+                     FROM inventory_balances
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ?',
+                    [$organizationId, $unitId, $locationId, $productId]
+                )->getRowArray();
+                $weightedAverageCost = (float) ($average['average_unit_cost'] ?? 0);
+            }
+
+            $layerSql = 'SELECT id, batch_id, quantity_on_hand, unit_cost, received_at, expired_at
+                FROM inventory_layers
+                WHERE organization_id = ? AND organization_unit_id = ?
+                  AND location_id = ? AND product_id = ? AND quantity_on_hand > 0';
+            $params = [$organizationId, $unitId, $locationId, $productId];
+            if ($batchId !== null) {
+                $layerSql .= ' AND batch_id = ?';
+                $params[] = $batchId;
+            } else {
+                $layerSql .= ' AND batch_id IS NULL';
+            }
+
+            $orderBy = match ($issueStrategy) {
+                self::METHOD_FIFO => 'received_at ASC, id ASC',
+                self::METHOD_FEFO => 'expired_at IS NULL ASC, expired_at ASC, received_at ASC, id ASC',
+                self::METHOD_LIFO => 'received_at DESC, id DESC',
+                self::METHOD_MANUAL => 'received_at ASC, id ASC',
+            };
+            $layerSql .= $policy['requires_expiry']
+                ? ' AND expired_at IS NOT NULL AND expired_at >= CURDATE()'
+                : ' AND (expired_at IS NULL OR expired_at >= CURDATE())';
+            $layerSql .= ' ORDER BY ' . $orderBy . ' FOR UPDATE';
+
+            $layers = $this->db->query($layerSql, $params)->getResultArray();
+            $remaining = $quantityToConsume;
+            $consumed = [];
+            $now = date('Y-m-d H:i:s');
+
+            foreach ($layers as $layer) {
+                if ($remaining <= 0.0005) {
+                    break;
+                }
+
+                $layerBatchId = $layer['batch_id'] === null ? null : (int) $layer['batch_id'];
+                $key = (string) ($layerBatchId ?? 'none');
+                $available = (float) ($availableByBatch[$key] ?? 0);
+                if ($available <= 0.0005) {
+                    continue;
+                }
+
+                $layerQuantity = (float) $layer['quantity_on_hand'];
+                $take = round(min($remaining, $layerQuantity, $available), 3);
+                if ($take <= 0) {
+                    continue;
+                }
+
+                $updatedLayer = $this->db->query(
+                    'UPDATE inventory_layers
+                     SET quantity_on_hand = quantity_on_hand - ?, updated_at = ?
+                     WHERE id = ? AND quantity_on_hand >= ?',
+                    [$take, $now, (int) $layer['id'], $take]
+                );
+                if ($updatedLayer === false || $this->db->affectedRows() !== 1) {
+                    throw new RuntimeException('Layer inventory berubah saat proses pengeluaran. Silakan ulangi.');
+                }
+
+                $updatedBalance = $this->db->query(
+                    'UPDATE inventory_balances
+                     SET quantity_on_hand = quantity_on_hand - ?,
+                         quantity_available = quantity_available - ?,
+                         updated_at = ?
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ?
+                       AND batch_id <=> ? AND quantity_available >= ?',
+                    [
+                        $take, $take, $now, $organizationId, $unitId,
+                        $locationId, $productId, $layerBatchId, $take,
+                    ]
+                );
+                if ($updatedBalance === false || $this->db->affectedRows() !== 1) {
+                    throw new RuntimeException('Saldo inventory berubah saat proses pengeluaran. Silakan ulangi.');
+                }
+
+                $unitCost = $weightedAverageCost !== null
+                    ? $weightedAverageCost
+                    : (float) $layer['unit_cost'];
+                $consumed[] = [
+                    'layer_id' => (int) $layer['id'],
+                    'batch_id' => $layerBatchId,
+                    'quantity' => $take,
+                    'unit_cost' => $unitCost,
+                    'layer_unit_cost' => (float) $layer['unit_cost'],
+                    'total_cost' => round($take * $unitCost, 6),
+                    'received_at' => (string) $layer['received_at'],
+                    'expired_at' => $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null,
+                ];
+
+                $availableByBatch[$key] = $available - $take;
+                $remaining = round($remaining - $take, 3);
+            }
+
+            if ($remaining > 0.0005) {
+                throw new RuntimeException(
+                    'Layer persediaan tidak seimbang dengan saldo tersedia. Kekurangan layer: '
+                    . number_format($remaining, 3, '.', '') . '.'
+                );
+            }
+
+            $this->assertTransaction();
+            $this->db->transCommit();
+
+            return $consumed;
+        } catch (Throwable $e) {
             $this->db->transRollback();
-            throw new RuntimeException("Stok tidak mencukupi. Kekurangan: {$remainingToConsume}");
+            throw $e;
         }
-
-        $balanceUpdateSql = 'UPDATE inventory_balances
-                             SET quantity_on_hand = quantity_on_hand - ?,
-                                 quantity_available = quantity_available - ?,
-                                 updated_at = ?
-                             WHERE organization_id = ?
-                               AND organization_unit_id = ?
-                               AND location_id = ?
-                               AND product_id = ?
-                               AND batch_id = ?
-                               AND quantity_available >= ?'; // Mencegah race condition
-
-        $result = $this->db->query($balanceUpdateSql, [
-            $quantityToConsume, $quantityToConsume, $now,
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantityToConsume
-        ]);
-
-        if ($result === false || $this->db->affectedRows() !== 1) {
-            $this->db->transRollback();
-            throw new RuntimeException('Gagal memperbarui saldo ringkasan. Kemungkinan terjadi race condition.');
-        }
-
-        $this->db->transComplete();
-
-        if ($this->db->transStatus() === false) {
-            throw new RuntimeException('Transaksi inventory gagal.');
-        }
-
-        // Kembalikan detail layer agar Controller/Service lain bisa mencatat Jurnal HPP yang 100% akurat
-        return $consumedLayers;
     }
 
     /**
-     * 3. OPNAME / PENYESUAIAN (SYNC)
-     * Mengganti total saldo secara paksa (misal: setelah stock opname fisik).
-     * PERINGATAN: Ini akan menggeser unit_cost di tabel balance, tapi TIDAK menghapus history layer.
+     * Reconcile one balance identity after a stock count. Differences are
+     * represented by adjustment receipt/issue layers, never by silently
+     * overwriting or deleting valuation history.
      */
     public function syncBatchBalance(
         int $organizationId,
         int $unitId,
         int $locationId,
         int $productId,
-        int $batchId,
+        ?int $batchId,
         float $quantityOnHand,
         float $unitCost
     ): void {
+        $batchId = $this->normalizeBatchId($batchId);
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertNonNegative($quantityOnHand, $unitCost);
 
-        $quantity = round($quantityOnHand, 3);
-        $cost = round($unitCost, 6);
-        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            $balance = $this->db->query(
+                'SELECT quantity_on_hand, quantity_reserved
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                 FOR UPDATE',
+                [$organizationId, $unitId, $locationId, $productId, $batchId]
+            )->getRowArray();
 
-        $sql = 'INSERT INTO inventory_balances
-                    (organization_id, organization_unit_id, location_id, product_id,
-                     batch_id, quantity_on_hand, quantity_reserved, quantity_available,
-                     unit_cost, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
-                 ON DUPLICATE KEY UPDATE
-                     quantity_on_hand = new_data.quantity_on_hand,
-                     quantity_available = new_data.quantity_on_hand - quantity_reserved,
-                     unit_cost = new_data.unit_cost,
-                     updated_at = new_data.updated_at';
+            $current = (float) ($balance['quantity_on_hand'] ?? 0);
+            $reserved = (float) ($balance['quantity_reserved'] ?? 0);
+            $target = round($quantityOnHand, 3);
+            $difference = round($target - $current, 3);
 
-        $result = $this->db->query($sql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $quantity, $cost, $now, $now,
-        ]);
+            if ($target + 0.0005 < $reserved) {
+                throw new RuntimeException('Jumlah fisik tidak boleh lebih kecil dari stok yang sedang direservasi.');
+            }
 
-        if ($result === false) {
-            throw new RuntimeException('Gagal menyelaraskan saldo inventory per lokasi.');
+            if ($difference > 0.0005) {
+                $this->receiveInventory(
+                    $organizationId, $unitId, $locationId, $productId,
+                    $batchId, $difference, $unitCost, date('Y-m-d H:i:s')
+                );
+            } elseif ($difference < -0.0005) {
+                $this->consumeInventory(
+                    $organizationId, $unitId, $locationId, $productId,
+                    $batchId, abs($difference), self::METHOD_FIFO
+                );
+            } elseif ($balance === null) {
+                $now = date('Y-m-d H:i:s');
+                $this->db->query(
+                    'INSERT INTO inventory_balances
+                        (organization_id, organization_unit_id, location_id, product_id,
+                         batch_id, quantity_on_hand, quantity_reserved, quantity_available,
+                         unit_cost, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE updated_at = VALUES(updated_at)',
+                    [$organizationId, $unitId, $locationId, $productId, $batchId, $unitCost, $now, $now]
+                );
+            }
+
+            $this->assertTransaction();
+            $this->db->transCommit();
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
     }
 
-    private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, int $batchId): void
+    private function assertBatchIdentity(
+        int $organizationId,
+        int $unitId,
+        int $productId,
+        ?int $batchId
+    ): void {
+        if ($batchId === null) {
+            return;
+        }
+
+        $batch = $this->db->table('product_batches')
+            ->select('id')
+            ->where('id', $batchId)
+            ->where('product_id', $productId)
+            ->where('organization_id', $organizationId)
+            ->where('organization_unit_id', $unitId)
+            ->get()->getRowArray();
+
+        if ($batch === null) {
+            throw new RuntimeException('Batch/lot tidak ditemukan pada organisasi dan unit aktif.');
+        }
+    }
+
+    private function normalizeBatchId(?int $batchId): ?int
     {
-        if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || $batchId < 0) {
+        return $batchId !== null && $batchId > 0 ? $batchId : null;
+    }
+
+    private function assertIdentity(
+        int $orgId,
+        int $unitId,
+        int $locId,
+        int $prodId,
+        ?int $batchId
+    ): void {
+        if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || ($batchId !== null && $batchId < 1)) {
             throw new InvalidArgumentException('Identitas saldo inventory tidak valid.');
+        }
+    }
+
+    private function assertPositiveQuantity(float $quantity): void
+    {
+        if (!is_finite($quantity) || $quantity <= 0) {
+            throw new InvalidArgumentException('Kuantitas inventory harus lebih besar dari nol.');
         }
     }
 
@@ -300,6 +500,34 @@ final class InventoryBalanceService
     {
         if (!is_finite($quantity) || $quantity < 0 || !is_finite($unitCost) || $unitCost < 0) {
             throw new InvalidArgumentException('Kuantitas atau biaya saldo inventory tidak valid.');
+        }
+    }
+
+    private function assertNonNegativeCost(float $unitCost): void
+    {
+        if (!is_finite($unitCost) || $unitCost < 0) {
+            throw new InvalidArgumentException('Biaya inventory tidak valid.');
+        }
+    }
+
+    private function assertDateTime(string $value): void
+    {
+        $date = strtotime($value);
+        if ($date === false) {
+            throw new InvalidArgumentException('Tanggal penerimaan inventory tidak valid.');
+        }
+    }
+
+    private function isValidDate(string $value): bool
+    {
+        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        return $date !== false && $date->format('Y-m-d') === $value;
+    }
+
+    private function assertTransaction(): void
+    {
+        if ($this->db->transStatus() === false) {
+            throw new RuntimeException('Transaksi inventory gagal.');
         }
     }
 }
