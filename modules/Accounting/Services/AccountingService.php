@@ -751,7 +751,7 @@ final class AccountingService
             ->get()
             ->getResultArray();
 
-        $policyService = new Modules\Inventory\Services\InventoryPolicyService($this->db);
+        $policyService = new \\Modules\\Inventory\\Services\\InventoryPolicyService($this->db);
         foreach ($receipts as $receipt) {
             $receiptId = (int) $receipt['id'];
             if ($this->hasJournal('goods_receipt', $receiptId, 'goods_receipt_post', $tenant)) {
