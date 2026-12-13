@@ -34,10 +34,19 @@ final class AccountingService
         $this->db = Database::connect($group->con);
     }
 
+    public function currentUserId(): int
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) {
+            throw new RuntimeException('User tidak terautentikasi.');
+        }
+        return $userId;
+    }
+
     /** @return array{organization_id:int,organization_unit_id:int} */
     public function currentTenant(): array
     {
-        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        $userId = $this->currentUserId();
         if ($userId < 1) {
             throw new RuntimeException('User tidak terautentikasi.');
         }
