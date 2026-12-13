@@ -210,7 +210,7 @@ class StockOpnameService
                 );
             }
 
-            // Snapshot saldo lokasi mencakup produk tanpa lot (batch_id = 0)
+            // Snapshot saldo lokasi mencakup produk tanpa lot (batch_id = NULL)
             // maupun produk yang memakai lot. Lock dilakukan pada baris saldo.
             $batches = $this->db->query(
                 "SELECT ib.product_id, ib.batch_id,
@@ -663,7 +663,8 @@ class StockOpnameService
                     (int) $item['product_id'],
                     $batchId > 0 ? $batchId : null,
                     $countedQuantity,
-                    $unitCost
+                    $unitCost,
+                    $batch['expired_at'] ?? null
                 );
 
                 // product_batches.quantity_remaining hanya agregat untuk item lot.
