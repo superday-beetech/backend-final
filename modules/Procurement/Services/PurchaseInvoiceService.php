@@ -629,20 +629,26 @@ final class PurchaseInvoiceService
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->get()->getRowArray();
             $accounting = new AccountingService($this->db);
+            $paymentJournalExists = $this->db->table('journal_entries')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('source_type', 'supplier_payment')
+                ->where('source_id', $paymentId)
+                ->where('journal_code', 'supplier_payment_post')
+                ->countAllResults() > 0;
+            $invoiceJournalExists = $this->db->table('journal_entries')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('source_type', 'purchase_invoice')
+                ->where('source_id', $invoiceId)
+                ->where('journal_code', 'purchase_invoice_post')
+                ->countAllResults() > 0;
 
-            // Ensure older, pre-ledger supplier payments first enter the advance
-            // subledger before any amount is reclassified to Accounts Payable.
-            $accounting->postSupplierPayment(
-                $paymentId,
-                (string) $payment['payment_number'],
-                (string) $payment['payment_date'],
-                (int) $payment['supplier_id'],
-                (string) $payment['amount'],
-                (string) $payment['payment_method'],
-                false,
-                $userId,
-                $tenant
-            );
+            if (!$paymentJournalExists || !$invoiceJournalExists) {
+                throw DomainException::conflict(
+                    'Jurnal pembayaran atau invoice belum tersedia. Jalankan Sinkronkan Transaksi Lama pada modul Accounting terlebih dahulu.'
+                );
+            }
 
             if ($existingAllocation) {
                 $allocationId = (int) $existingAllocation['id'];
