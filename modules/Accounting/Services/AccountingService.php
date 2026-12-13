@@ -620,9 +620,9 @@ final class AccountingService
                     COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.credit ELSE 0 END), 0) AS opening_credit,
                     COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.debit ELSE 0 END), 0) AS period_debit,
                     COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.credit ELSE 0 END), 0) AS period_credit,
-                    COALESCE(SUM(jl.debit - jl.credit), 0) AS closing_net,
-                    GREATEST(COALESCE(SUM(jl.debit - jl.credit), 0), 0) AS closing_debit,
-                    GREATEST(COALESCE(SUM(jl.credit - jl.debit), 0), 0) AS closing_credit
+                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit - jl.credit ELSE 0 END), 0) AS closing_net,
+                    GREATEST(COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit - jl.credit ELSE 0 END), 0), 0) AS closing_debit,
+                    GREATEST(COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit - jl.debit ELSE 0 END), 0), 0) AS closing_credit
              FROM chart_of_accounts a
              LEFT JOIN journal_lines jl
                ON jl.account_id = a.id
