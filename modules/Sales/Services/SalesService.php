@@ -20,6 +20,7 @@ use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Core\Services\DocumentNumberService;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Inventory\Services\InventoryPolicyService;
 use RuntimeException;
 use Throwable;
 
@@ -71,6 +72,7 @@ class SalesService
     private bool $transactionStarted = false;
     private array $branchCache = [];
     private InventoryBalanceService $inventoryBalances;
+    private InventoryPolicyService $inventoryPolicies;
 
     public function __construct(
         ?BaseConnection $db = null,
@@ -97,6 +99,7 @@ class SalesService
 
         $this->db = $db;
         $this->inventoryBalances = new InventoryBalanceService($this->db);
+        $this->inventoryPolicies = new InventoryPolicyService($this->db);
 
         $this->clock = $clock
             ?? static fn (): DateTimeImmutable => new DateTimeImmutable('now');
@@ -2357,6 +2360,98 @@ class SalesService
                 $saleUnitId
             );
 
+        // Resolve generic inventory policy before choosing the allocation path.
+        $inventoryPolicy = $this->inventoryPolicies->resolve(
+            $saleOrgId,
+            $saleUnitId,
+            $productId
+        );
+
+        if (!$inventoryPolicy['stock_managed']) {
+            return;
+        }
+
+        if ($inventoryPolicy['tracking_method'] === 'none') {
+            $balance = $this->db->query(
+                'SELECT quantity_available, unit_cost
+                 FROM inventory_balances
+                 WHERE organization_id = ?
+                   AND organization_unit_id = ?
+                   AND location_id = ?
+                   AND product_id = ?
+                   AND batch_key = 0
+                 FOR UPDATE',
+                [$saleOrgId, $saleUnitId, $locationId, $productId]
+            )->getRowArray();
+
+            if (
+                $balance === null
+                || (float) $balance['quantity_available'] + self::EPSILON < $originalQuantityBase
+            ) {
+                throw new InsufficientStockException($productId);
+            }
+
+            $issueMethod = $inventoryPolicy['issue_strategy'] === 'fefo'
+                ? InventoryBalanceService::METHOD_FEFO
+                : InventoryBalanceService::METHOD_FIFO;
+
+            $consumedLayers = $this->inventoryBalances->consumeInventory(
+                $saleOrgId,
+                $saleUnitId,
+                $locationId,
+                $productId,
+                null,
+                $originalQuantityBase,
+                $issueMethod
+            );
+
+            $layerCost = 0.0;
+            foreach ($consumedLayers as $layer) {
+                $layerCost += (float) $layer['total_cost'];
+            }
+
+            $unitCostBase = $inventoryPolicy['costing_method'] === 'weighted_average'
+                ? (float) $balance['unit_cost']
+                : ($originalQuantityBase > 0 ? $layerCost / $originalQuantityBase : 0.0);
+
+            $updated = $this->db->table('sale_items')
+                ->where('id', (int) $item['id'])
+                ->where('sale_id', $saleId)
+                ->update([
+                    'batch_id' => null,
+                    'unit_cost' => round($unitCostBase * $conversionFactor, 6),
+                    'updated_at' => $now,
+                ]);
+
+            if (!$updated || $this->db->affectedRows() !== 1) {
+                throw new RuntimeException('Gagal menyimpan HPP item tanpa tracking.');
+            }
+
+            $movementInserted = $this->db->table('stock_movements')->insert([
+                'product_id' => $productId,
+                'organization_id' => $saleOrgId,
+                'organization_unit_id' => $saleUnitId,
+                'location_id' => $locationId,
+                'batch_id' => null,
+                'movement_date' => $movementDate,
+                'movement_type' => 'out',
+                'reference_type' => 'sale',
+                'reference_id' => $saleId,
+                'quantity_in' => 0,
+                'quantity_out' => $originalQuantityBase,
+                'unit_cost' => round($unitCostBase, 6),
+                'notes' => 'Penjualan POS ' . $sale['sale_number'],
+                'created_by' => $userId,
+                'created_at' => $now,
+            ]);
+
+            if (!$movementInserted) {
+                throw new RuntimeException('Gagal mencatat mutasi penjualan produk tanpa tracking.');
+            }
+
+            return;
+        }
+
         // Location-level balances are the source of sellable stock.
         // Batches without a balance at this location are not allocatable.
 
@@ -2495,6 +2590,16 @@ class SalesService
                     throw new RuntimeException(
                         'Nilai hasil alokasi penjualan tidak valid.'
                     );
+                }
+
+                if (
+                    $inventoryPolicy['tracking_method'] === 'serial'
+                    && (
+                        empty($batch['serial_number'])
+                        || abs($allocatedBase - 1.0) > self::EPSILON
+                    )
+                ) {
+                    throw new RuntimeException('Penjualan serial harus mengalokasikan tepat satu unit untuk setiap nomor serial.');
                 }
 
                 $unitCost = $this->numericValue(
