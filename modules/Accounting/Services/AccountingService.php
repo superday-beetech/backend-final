@@ -768,16 +768,16 @@ final class AccountingService
                     ->get()
                     ->getResultArray();
 
-                $amounts = ['inventory_asset' => '0.00', 'purchase_expense' => '0.00'];
+                $amounts = ['inventory_asset' => '0.0000', 'purchase_expense' => '0.0000'];
                 foreach ($items as $item) {
                     $policy = $policyService->resolve(
                         (int) $tenant['organization_id'],
                         (int) $tenant['organization_unit_id'],
                         (int) $item['product_id']
                     );
-                    $amount = bcmul((string) $item['quantity_received'], (string) $item['unit_cost'], self::MONEY_SCALE);
+                    $amount = bcmul((string) $item['quantity_received'], (string) $item['unit_cost'], 4);
                     $key = $policy['stock_managed'] ? 'inventory_asset' : 'purchase_expense';
-                    $amounts[$key] = bcadd($amounts[$key], $amount, self::MONEY_SCALE);
+                    $amounts[$key] = bcadd($amounts[$key], $amount, 4);
                 }
 
                 return $this->postGoodsReceipt(
@@ -954,7 +954,7 @@ final class AccountingService
             );
         }
 
-        return bcadd($grniAmount, '0', self::MONEY_SCALE);
+        return $this->money($grniAmount);
     }
 
     public function getChartOfAccounts(): array
@@ -1413,7 +1413,27 @@ final class AccountingService
             throw DomainException::validation('Nilai akuntansi harus berupa angka yang valid.');
         }
 
-        return bcadd((string) $value, '0', self::MONEY_SCALE);
+        $raw = trim((string) $value);
+        if (preg_match('/^([+-]?)(\\d*)(?:\\.(\\d+))?$/', $raw, $matches) !== 1) {
+            $raw = sprintf('%.8F', (float) $value);
+            preg_match('/^([+-]?)(\\d*)(?:\\.(\\d+))?$/', $raw, $matches);
+        }
+
+        $negative = ($matches[1] ?? '') === '-';
+        $whole = ($matches[2] ?? '') !== '' ? $matches[2] : '0';
+        $fraction = $matches[3] ?? '';
+        $cents = str_pad(substr($fraction, 0, self::MONEY_SCALE), self::MONEY_SCALE, '0');
+        $rounded = bcadd($whole . '.' . $cents, '0', self::MONEY_SCALE);
+
+        if (isset($fraction[self::MONEY_SCALE]) && (int) $fraction[self::MONEY_SCALE] >= 5) {
+            $rounded = bcadd($rounded, '0.01', self::MONEY_SCALE);
+        }
+
+        if ($negative && bccomp($rounded, '0.00', self::MONEY_SCALE) !== 0) {
+            return bcmul($rounded, '-1', self::MONEY_SCALE);
+        }
+
+        return $rounded;
     }
 
     private function isAllowedMappingKey(string $key): bool
