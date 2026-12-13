@@ -1800,8 +1800,8 @@ class InventoryService
             // 7. Buat batch dan stock movement dalam satuan dasar.
             $createdBatches = [];
             $accountingAmounts = [
-                'inventory_asset' => '0.00',
-                'purchase_expense' => '0.00',
+                'inventory_asset' => '0.0000',
+                'purchase_expense' => '0.0000',
             ];
 
             foreach ($items as $item) {
@@ -1854,13 +1854,13 @@ class InventoryService
                 $receiptLineValue = bcmul(
                     (string) $item['quantity_received'],
                     (string) $item['unit_cost'],
-                    2
+                    4
                 );
                 $accountingKey = $policy['stock_managed'] ? 'inventory_asset' : 'purchase_expense';
                 $accountingAmounts[$accountingKey] = bcadd(
                     $accountingAmounts[$accountingKey],
                     $receiptLineValue,
-                    2
+                    4
                 );
 
                 // Harga pokok per satuan dasar.
