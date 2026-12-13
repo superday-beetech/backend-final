@@ -3244,6 +3244,116 @@ ALTER TABLE `supplier_payments`
 ALTER TABLE `supplier_payment_allocations`
   ADD CONSTRAINT `fk_spa_purchase_invoice` FOREIGN KEY (`purchase_invoice_id`) REFERENCES `purchase_invoices` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_spa_supplier_payment` FOREIGN KEY (`supplier_payment_id`) REFERENCES `supplier_payments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Accounting core: chart of accounts, mappings, periods and double-entry ledger
+--
+CREATE TABLE IF NOT EXISTS `chart_of_accounts` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `normal_balance` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `parent_id` bigint UNSIGNED DEFAULT NULL,
+  `is_system` tinyint(1) NOT NULL DEFAULT 0,
+  `allow_posting` tinyint(1) NOT NULL DEFAULT 1,
+  `is_active` tinyint(1) NOT NULL DEFAULT 1,
+  `description` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_coa_organization_code` (`organization_id`,`code`),
+  KEY `idx_coa_parent` (`organization_id`,`parent_id`),
+  KEY `idx_coa_type` (`organization_id`,`account_type`,`is_active`),
+  CONSTRAINT `fk_coa_parent` FOREIGN KEY (`parent_id`) REFERENCES `chart_of_accounts` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `accounting_account_mappings` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL DEFAULT 0,
+  `mapping_key` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_id` bigint UNSIGNED NOT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_accounting_mapping_scope` (`organization_id`,`organization_unit_id`,`mapping_key`),
+  KEY `idx_accounting_mapping_account` (`account_id`),
+  CONSTRAINT `fk_accounting_mapping_account` FOREIGN KEY (`account_id`) REFERENCES `chart_of_accounts` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `accounting_periods` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `period_year` smallint UNSIGNED NOT NULL,
+  `period_month` tinyint UNSIGNED NOT NULL,
+  `start_date` date NOT NULL,
+  `end_date` date NOT NULL,
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
+  `closed_at` datetime DEFAULT NULL,
+  `closed_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_accounting_period` (`organization_id`,`organization_unit_id`,`period_year`,`period_month`),
+  KEY `idx_accounting_period_status` (`organization_id`,`organization_unit_id`,`status`,`start_date`,`end_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `journal_entries` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `journal_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `journal_date` date NOT NULL,
+  `period_id` bigint UNSIGNED NOT NULL,
+  `description` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_id` bigint UNSIGNED NOT NULL,
+  `source_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `journal_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'posted',
+  `total_debit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_credit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `reversed_from_id` bigint UNSIGNED DEFAULT NULL,
+  `posted_at` datetime NOT NULL,
+  `posted_by` bigint UNSIGNED NOT NULL,
+  `created_at` datetime NOT NULL,
+  `created_by` bigint UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_journal_number` (`organization_id`,`organization_unit_id`,`journal_number`),
+  UNIQUE KEY `uq_journal_source_event` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`journal_code`),
+  KEY `idx_journal_date` (`organization_id`,`organization_unit_id`,`journal_date`,`status`),
+  KEY `idx_journal_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`),
+  KEY `idx_journal_period` (`period_id`),
+  CONSTRAINT `fk_journal_period` FOREIGN KEY (`period_id`) REFERENCES `accounting_periods` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_journal_reversal` FOREIGN KEY (`reversed_from_id`) REFERENCES `journal_entries` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `journal_lines` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `journal_entry_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `line_number` smallint UNSIGNED NOT NULL,
+  `account_id` bigint UNSIGNED NOT NULL,
+  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `debit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `credit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `partner_type` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `partner_id` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_journal_line_number` (`journal_entry_id`,`line_number`),
+  KEY `idx_journal_lines_account` (`organization_id`,`organization_unit_id`,`account_id`,`journal_entry_id`),
+  KEY `idx_journal_lines_partner` (`organization_id`,`organization_unit_id`,`partner_type`,`partner_id`),
+  CONSTRAINT `fk_journal_line_entry` FOREIGN KEY (`journal_entry_id`) REFERENCES `journal_entries` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_journal_line_account` FOREIGN KEY (`account_id`) REFERENCES `chart_of_accounts` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
