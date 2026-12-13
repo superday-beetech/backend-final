@@ -79,6 +79,9 @@ class AuthGroups extends ShieldAuthGroups
         'users.edit'          => 'Can edit existing non-admin users',
         'users.delete'        => 'Can delete existing non-admin users',
         'beta.access'         => 'Can access beta-level features',
+        'accounting.view'     => 'Can view accounting reports and journals',
+        'accounting.manage'   => 'Can manage chart of accounts and account mappings',
+        'accounting.close-period' => 'Can close accounting periods',
     ];
 
     /**
@@ -94,6 +97,7 @@ class AuthGroups extends ShieldAuthGroups
             'admin.*',
             'users.*',
             'beta.*',
+            'accounting.*',
         ],
         'admin' => [
             'admin.access',
@@ -101,6 +105,9 @@ class AuthGroups extends ShieldAuthGroups
             'users.edit',
             'users.delete',
             'beta.access',
+            'accounting.view',
+            'accounting.manage',
+            'accounting.close-period',
         ],
         'developer' => [
             'admin.access',
