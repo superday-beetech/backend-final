@@ -2273,16 +2273,14 @@ class SalesService
     }
 
     // =========================================================
-    // FEFO STOCK ALLOCATION
+    // GENERIC STOCK ALLOCATION
     // =========================================================
 
     /**
-     * Alokasi stok FEFO per item. Batch dikunci bertahap (per potongan)
-     * sesuai urutan FEFO dan berhenti begitu kuantitas terpenuhi, sehingga
-     * produk dengan banyak batch tidak terkunci seluruhnya.
-     *
-     * Urutan FEFO: kedaluwarsa paling dekat lebih dulu, batch tanpa
-     * kedaluwarsa paling akhir, lalu id terkecil.
+     * Alokasi stok mengikuti kebijakan inventory: tanpa tracking memakai
+     * saldo/layer NULL, sedangkan lot/serial mengikuti FIFO atau FEFO.
+     * Batch dikunci bertahap agar produk dengan banyak lot tidak mengunci
+     * seluruh identitas sekaligus.
      */
     private function allocateStock(
         array $sale,
