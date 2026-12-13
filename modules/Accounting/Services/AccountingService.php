@@ -675,8 +675,8 @@ final class AccountingService
 
         return $this->db->query(
             'SELECT a.id AS account_id, a.code, a.name, a.account_type, a.normal_balance,
-                    COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.debit ELSE 0 END), 0) AS opening_debit,
-                    COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.credit ELSE 0 END), 0) AS opening_credit,
+                    GREATEST(COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.debit - jl.credit ELSE 0 END), 0), 0) AS opening_debit,
+                    GREATEST(COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.credit - jl.debit ELSE 0 END), 0), 0) AS opening_credit,
                     COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.debit ELSE 0 END), 0) AS period_debit,
                     COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.credit ELSE 0 END), 0) AS period_credit,
                     COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit - jl.credit ELSE 0 END), 0) AS closing_net,
