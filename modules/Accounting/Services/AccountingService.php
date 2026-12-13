@@ -612,14 +612,17 @@ final class AccountingService
     public function getTrialBalance(string $dateFrom, string $dateTo): array
     {
         $tenant = $this->currentTenant();
-
         $this->assertDateRange($dateFrom, $dateTo);
 
         return $this->db->query(
             'SELECT a.id AS account_id, a.code, a.name, a.account_type, a.normal_balance,
-                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit ELSE 0 END), 0) AS total_debit,
-                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit ELSE 0 END), 0) AS total_credit,
-                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit - jl.credit ELSE 0 END), 0) AS net_debit
+                    COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.debit ELSE 0 END), 0) AS opening_debit,
+                    COALESCE(SUM(CASE WHEN je.journal_date < ? THEN jl.credit ELSE 0 END), 0) AS opening_credit,
+                    COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.debit ELSE 0 END), 0) AS period_debit,
+                    COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.credit ELSE 0 END), 0) AS period_credit,
+                    COALESCE(SUM(jl.debit - jl.credit), 0) AS closing_net,
+                    GREATEST(COALESCE(SUM(jl.debit - jl.credit), 0), 0) AS closing_debit,
+                    GREATEST(COALESCE(SUM(jl.credit - jl.debit), 0), 0) AS closing_credit
              FROM chart_of_accounts a
              LEFT JOIN journal_lines jl
                ON jl.account_id = a.id
@@ -630,38 +633,59 @@ final class AccountingService
               AND je.organization_id = jl.organization_id
               AND je.organization_unit_id = jl.organization_unit_id
               AND je.status = "posted"
-              AND je.journal_date BETWEEN ? AND ?
+              AND je.journal_date <= ?
              WHERE a.organization_id = ?
              GROUP BY a.id, a.code, a.name, a.account_type, a.normal_balance
              ORDER BY a.code',
             [
-                $tenant['organization_unit_id'],
                 $dateFrom,
+                $dateFrom,
+                $dateFrom,
+                $dateTo,
+                $dateFrom,
+                $dateTo,
+                $tenant['organization_unit_id'],
                 $dateTo,
                 $tenant['organization_id'],
             ]
         )->getResultArray();
     }
 
+    /**
+     * Returns opening and running balances for one account within a date range.
+     */
     public function getGeneralLedger(int $accountId, string $dateFrom, string $dateTo): array
     {
         $tenant = $this->currentTenant();
         $this->assertDateRange($dateFrom, $dateTo);
         $this->assertPostingAccount($accountId, $tenant);
 
-        return $this->db->query(
+        $openingRow = $this->db->query(
+            'SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS opening_balance
+             FROM journal_lines jl
+             INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+             WHERE jl.account_id = ?
+               AND jl.organization_id = ?
+               AND jl.organization_unit_id = ?
+               AND je.status = "posted"
+               AND je.journal_date < ?',
+            [$accountId, $tenant['organization_id'], $tenant['organization_unit_id'], $dateFrom]
+        )->getRowArray();
+
+        $openingBalance = bcadd((string) ($openingRow['opening_balance'] ?? '0'), '0', self::MONEY_SCALE);
+        $runningBalance = $openingBalance;
+
+        $items = $this->db->query(
             'SELECT je.journal_date, je.journal_number, je.description AS journal_description,
                     jl.line_number, jl.description, jl.debit, jl.credit,
                     jl.partner_type, jl.partner_id
              FROM journal_lines jl
              INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-             INNER JOIN chart_of_accounts a ON a.id = jl.account_id
              WHERE jl.account_id = ?
                AND jl.organization_id = ?
                AND jl.organization_unit_id = ?
                AND je.status = "posted"
                AND je.journal_date BETWEEN ? AND ?
-               AND a.organization_id = ?
              ORDER BY je.journal_date, je.id, jl.line_number',
             [
                 $accountId,
@@ -669,9 +693,27 @@ final class AccountingService
                 $tenant['organization_unit_id'],
                 $dateFrom,
                 $dateTo,
-                $tenant['organization_id'],
             ]
         )->getResultArray();
+
+        foreach ($items as &$item) {
+            $runningBalance = bcadd(
+                $runningBalance,
+                bcsub((string) $item['debit'], (string) $item['credit'], self::MONEY_SCALE),
+                self::MONEY_SCALE
+            );
+            $item['running_balance'] = $runningBalance;
+        }
+        unset($item);
+
+        return [
+            'account_id' => $accountId,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'opening_balance' => $openingBalance,
+            'closing_balance' => $runningBalance,
+            'items' => $items,
+        ];
     }
 
     private function postJournal(
