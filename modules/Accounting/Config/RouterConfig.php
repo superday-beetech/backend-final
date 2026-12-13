@@ -10,6 +10,7 @@ return [
         'AccountingApiController::accountMappings' => ['accounting.view'],
         'AccountingApiController::updateAccountMapping' => ['accounting.manage'],
         'AccountingApiController::closePeriod' => ['accounting.close-period'],
+        'AccountingApiController::backfillPurchaseCycle' => ['accounting.manage'],
         'AccountingApiController::journalEntries' => ['accounting.view'],
         'AccountingApiController::journalDetail' => ['accounting.view'],
         'AccountingApiController::trialBalance' => ['accounting.view'],
