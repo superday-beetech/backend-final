@@ -7,6 +7,7 @@ namespace Modules\Finance\Services;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 
@@ -121,6 +122,18 @@ class FinanceService
                 'payment_method' => trim((string) $data['payment_method']),
                 'created_by' => $userId,
             ]);
+
+            (new AccountingService($this->db))->postSupplierPayment(
+                $paymentId,
+                $paymentNumber,
+                (string) $data['payment_date'],
+                $supplierId,
+                number_format($amount, 2, '.', ''),
+                trim((string) $data['payment_method']),
+                false,
+                $userId,
+                $tenant
+            );
 
             $this->completeTransaction();
             return $paymentId;
@@ -252,6 +265,18 @@ class FinanceService
             if ($allocationId < 1 || $this->db->transStatus() === false) {
                 throw new RuntimeException('Gagal mengalokasikan pembayaran ke invoice.');
             }
+
+            (new AccountingService($this->db))->postSupplierPayment(
+                $paymentId,
+                $paymentNumber,
+                $paymentDate,
+                $supplierId,
+                $amount,
+                $paymentMethod,
+                true,
+                $userId,
+                $tenant
+            );
 
             $this->db->transCommit();
             return [
