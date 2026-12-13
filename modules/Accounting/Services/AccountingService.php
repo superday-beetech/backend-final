@@ -792,10 +792,11 @@ final class AccountingService
         }
 
         $invoices = $this->db->table('purchase_invoices')
-            ->select('id, invoice_number, invoice_date, supplier_id, subtotal, discount_amount, tax_amount, other_charges, total_amount')
+            ->select('id, invoice_number, invoice_date, supplier_id, subtotal, discount_amount, tax_amount, other_charges, total_amount, status, posted_at')
             ->where('organization_id', $tenant['organization_id'])
             ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('status', 'posted')
+            ->whereIn('status', ['posted', 'void'])
+            ->where('posted_at IS NOT NULL', null, false)
             ->orderBy('invoice_date', 'ASC')
             ->orderBy('id', 'ASC')
             ->get()
@@ -803,12 +804,24 @@ final class AccountingService
 
         foreach ($invoices as $invoice) {
             $invoiceId = (int) $invoice['id'];
-            if ($this->hasJournal('purchase_invoice', $invoiceId, 'purchase_invoice_post', $tenant)) {
+            $hasOriginal = $this->hasJournal('purchase_invoice', $invoiceId, 'purchase_invoice_post', $tenant);
+            $hasReversal = $this->hasJournal('purchase_invoice', $invoiceId, 'purchase_invoice_void', $tenant);
+            if ($hasOriginal && ($invoice['status'] !== 'void' || $hasReversal)) {
                 $summary['skipped']++;
                 continue;
             }
 
-            $process('purchase_invoices_posted', $invoiceId, function () use ($invoice, $invoiceId, $tenant, $userId): bool {
+            $process('purchase_invoices_posted', $invoiceId, function () use ($invoice, $invoiceId, $tenant, $userId, $hasOriginal): bool {
+                if ($hasOriginal) {
+                    $this->reversePurchaseInvoice(
+                        $invoiceId,
+                        (string) $invoice['invoice_number'],
+                        $userId,
+                        $tenant
+                    );
+                    return true;
+                }
+
                 $grniAmount = $this->invoiceGrniAmount($invoiceId, $tenant);
                 $lineTax = $this->db->table('purchase_invoice_items')
                     ->selectSum('tax_amount', 'total_line_tax')
@@ -838,6 +851,15 @@ final class AccountingService
                     $userId,
                     $tenant
                 );
+
+                if ($invoice['status'] === 'void') {
+                    $this->reversePurchaseInvoice(
+                        $invoiceId,
+                        (string) $invoice['invoice_number'],
+                        $userId,
+                        $tenant
+                    );
+                }
 
                 return true;
             });
