@@ -351,6 +351,65 @@ final class AccountingService
         );
     }
 
+    /**
+     * Reclassify an already-paid supplier advance when it is allocated to an invoice.
+     * The cumulative allocation amount forms an idempotency version for the
+     * existing one-row-per-payment/invoice allocation model.
+     */
+    public function postSupplierPaymentAllocation(
+        int $allocationId,
+        string $paymentNumber,
+        string $allocationDate,
+        int $supplierId,
+        string $amount,
+        string $cumulativeAllocatedAmount,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+
+        $amount = $this->money($amount);
+        $cumulative = $this->money($cumulativeAllocatedAmount);
+        if (
+            bccomp($amount, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($cumulative, $amount, self::MONEY_SCALE) < 0
+        ) {
+            throw new RuntimeException('Nilai alokasi supplier tidak valid untuk akuntansi.');
+        }
+
+        $version = substr(hash('sha256', $cumulative), 0, 12);
+        $journalCode = 'supplier_payment_allocation_' . $version;
+
+        return $this->postJournal(
+            'supplier_payment_allocation',
+            $allocationId,
+            $journalCode,
+            $paymentNumber,
+            $allocationDate,
+            'Alokasi uang muka supplier ' . $paymentNumber . ' ke invoice',
+            [
+                $this->line(
+                    $this->accountId('accounts_payable', $tenant),
+                    $amount,
+                    '0.00',
+                    'Pengakuan pelunasan utang supplier',
+                    'supplier',
+                    $supplierId
+                ),
+                $this->line(
+                    $this->accountId('supplier_advance', $tenant),
+                    '0.00',
+                    $amount,
+                    'Reklasifikasi uang muka supplier',
+                    'supplier',
+                    $supplierId
+                ),
+            ],
+            $userId,
+            $tenant
+        );
+    }
+
     public function reversePurchaseInvoice(int $invoiceId, string $invoiceNumber, int $userId, array $tenant): ?int
     {
         $original = $this->db->table('journal_entries')
