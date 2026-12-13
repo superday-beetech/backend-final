@@ -2403,16 +2403,6 @@ class SalesService
         $firstAllocation = true;
         $now = $this->nowString();
 
-        if ($inventoryPolicy['issue_strategy'] === 'manual') {
-            throw new RuntimeException('Alokasi manual lot/serial belum tersedia pada checkout POS; gunakan strategi FIFO atau FEFO.');
-        }
-
-        $isFefo = $inventoryPolicy['issue_strategy'] === 'fefo';
-        $allocationKeySql = $isFefo
-            ? "COALESCE(pb.expired_at, '9999-12-31')"
-            : "COALESCE(pb.created_at, '1000-01-01 00:00:00')";
-        $cursorKey = $isFefo ? '1000-01-01' : '1000-01-01 00:00:00';
-        $cursorId = 0;
         $saleUnitId = (int) ($sale['organization_unit_id'] ?? 0);
         $saleOrgId = (int) ($sale['organization_id'] ?? 0);
 
@@ -2523,6 +2513,17 @@ class SalesService
 
             return;
         }
+
+        if ($inventoryPolicy['issue_strategy'] === 'manual') {
+            throw new RuntimeException('Alokasi manual lot/serial belum tersedia pada checkout POS; gunakan strategi FIFO atau FEFO.');
+        }
+
+        $isFefo = $inventoryPolicy['issue_strategy'] === 'fefo';
+        $allocationKeySql = $isFefo
+            ? "COALESCE(pb.expired_at, '9999-12-31')"
+            : "COALESCE(pb.created_at, '1000-01-01 00:00:00')";
+        $cursorKey = $isFefo ? '1000-01-01' : '1000-01-01 00:00:00';
+        $cursorId = 0;
 
         // Location-level balances are the source of sellable stock.
         // Batches without a balance at this location are not allocatable.
