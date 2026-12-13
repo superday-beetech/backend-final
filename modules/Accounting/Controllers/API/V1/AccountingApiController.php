@@ -94,6 +94,22 @@ final class AccountingApiController extends ApiController
         }
     }
 
+    /** POST /api/v1/accounting/backfill-purchase-cycle */
+    public function backfillPurchaseCycle(): ResponseInterface
+    {
+        try {
+            return $this->apiOk(
+                $this->service->backfillPurchaseCycle(
+                    $this->service->currentUserId(),
+                    $this->service->currentTenant()
+                ),
+                'Backfill jurnal transaksi procurement selesai.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal melakukan backfill jurnal procurement.');
+        }
+    }
+
     /** POST /api/v1/accounting/close-period */
     public function closePeriod(): ResponseInterface
     {
