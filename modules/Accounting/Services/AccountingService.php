@@ -189,12 +189,15 @@ final class AccountingService
     }
 
     /** Record subsequent settlement of a posted sale's receivable. */
-    public function postCustomerPayment(int $paymentId, string $paymentNumber, string $paymentDate, int $customerId, string $amount, string $paymentMethod, int $userId, array $tenant): int
+    public function postCustomerPayment(int $paymentId, int $saleId, string $paymentNumber, string $paymentDate, int $customerId, string $amount, string $paymentMethod, int $userId, array $tenant): int
     {
         $this->ensureDefaultSetup($tenant);
         $amount = $this->money($amount);
-        if (bccomp($amount, '0.00', 2) <= 0 || $customerId < 1) {
+        if (bccomp($amount, '0.00', 2) <= 0 || $customerId < 1 || $saleId < 1) {
             throw DomainException::validation('Pembayaran pelanggan tidak valid untuk jurnal.');
+        }
+        if (!$this->hasJournal('sale', $saleId, 'sale_post', $tenant)) {
+            throw DomainException::conflict('Jurnal penjualan asal belum tersedia. Backfill jurnal penjualan sebelum mencatat pelunasan piutang.');
         }
         $methodKey = $this->normalizeCashMethod($paymentMethod);
         return $this->postJournal(
