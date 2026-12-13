@@ -70,7 +70,7 @@ final class InventoryBalanceService
         int $unitId,
         int $locationId,
         int $productId,
-        int $batchId, // 0 jika tanpa batch
+        ?int $batchId, // NULL untuk produk tanpa lot/serial
         float $quantity,
         float $unitCost,
         string $receivedAt,
@@ -133,7 +133,7 @@ final class InventoryBalanceService
         int $unitId,
         int $locationId,
         int $productId,
-        int $batchId,
+        ?int $batchId,
         float $quantityToConsume,
         string $valuationMethod = self::METHOD_FIFO
     ): array {
@@ -162,7 +162,7 @@ final class InventoryBalanceService
                AND organization_unit_id = ?
                AND location_id = ?
                AND product_id = ?
-               AND batch_id = ?
+               AND batch_id <=> ?
                AND quantity_on_hand > 0
              ORDER BY {$orderBy}",
             [$organizationId, $unitId, $locationId, $productId, $batchId]
@@ -223,7 +223,7 @@ final class InventoryBalanceService
                                AND organization_unit_id = ?
                                AND location_id = ?
                                AND product_id = ?
-                               AND batch_id = ?
+                               AND batch_id <=> ?
                                AND quantity_available >= ?'; // Mencegah race condition
 
         $result = $this->db->query($balanceUpdateSql, [
@@ -257,7 +257,7 @@ final class InventoryBalanceService
         int $unitId,
         int $locationId,
         int $productId,
-        int $batchId,
+        ?int $batchId,
         float $quantityOnHand,
         float $unitCost
     ): void {
@@ -291,7 +291,7 @@ final class InventoryBalanceService
 
     private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, int $batchId): void
     {
-        if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || $batchId < 0) {
+        if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || ($batchId !== null && $batchId < 1)) {
             throw new InvalidArgumentException('Identitas saldo inventory tidak valid.');
         }
     }
