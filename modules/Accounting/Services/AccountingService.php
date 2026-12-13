@@ -548,8 +548,8 @@ final class AccountingService
 
     private function assertDateRange(string $dateFrom, string $dateTo): void
     {
-        $from = \\DateTimeImmutable::createFromFormat('!Y-m-d', $dateFrom);
-        $to = \\DateTimeImmutable::createFromFormat('!Y-m-d', $dateTo);
+        $from = \DateTimeImmutable::createFromFormat('!Y-m-d', $dateFrom);
+        $to = \DateTimeImmutable::createFromFormat('!Y-m-d', $dateTo);
         if (
             !$from || !$to
             || $from->format('Y-m-d') !== $dateFrom
