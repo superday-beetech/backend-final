@@ -974,7 +974,7 @@ CREATE TABLE `product_batches` (
   `source_id` bigint UNSIGNED DEFAULT NULL,
   `source_line_id` bigint UNSIGNED DEFAULT NULL,
   `batch_number` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `serial_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `serial_number` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `expired_at` date DEFAULT NULL,
   `received_quantity` decimal(18,3) NOT NULL DEFAULT '0.000',
   `quantity_remaining` decimal(18,3) NOT NULL DEFAULT '0.000',
