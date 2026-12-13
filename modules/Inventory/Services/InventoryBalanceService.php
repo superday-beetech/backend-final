@@ -85,17 +85,6 @@ final class InventoryBalanceService
 
         $this->db->transStart();
 
-        // A. Insert ke inventory_layers (Sumber kebenaran untuk FIFO/FEFO/LIFO)
-        $layerSql = 'INSERT INTO inventory_layers
-                     (organization_id, organization_unit_id, location_id, product_id,
-                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-
-        $this->db->query($layerSql, [
-            $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $cost, $receivedAt, $expiredAt, $now, $now
-        ]);
-
         // B. Upsert ke inventory_balances (Sumber kebenaran untuk ketersediaan & reservasi cepat)
         $balanceSql = 'INSERT INTO inventory_balances
                           (organization_id, organization_unit_id, location_id, product_id,
@@ -118,6 +107,17 @@ final class InventoryBalanceService
         $this->db->query($balanceSql, [
             $organizationId, $unitId, $locationId, $productId, $batchId,
             $quantity, $quantity, $cost, $now, $now
+        ]);
+
+        // Keep the global lock order consistent: summary balance first, then valuation layers.
+        $layerSql = 'INSERT INTO inventory_layers
+                     (organization_id, organization_unit_id, location_id, product_id,
+                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+        $this->db->query($layerSql, [
+            $organizationId, $unitId, $locationId, $productId, $batchId,
+            $quantity, $cost, $receivedAt, $expiredAt, $now, $now
         ]);
 
         $this->db->transComplete();
@@ -161,9 +161,29 @@ final class InventoryBalanceService
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
-        // Lock valuation layers before reading their quantities. Without this,
-        // concurrent issues can both consume the same stale layer quantity.
+        // Lock the summary balance first, then valuation layers. This matches
+        // receipt and stock-opname lock ordering and prevents stale concurrent issues.
         $this->db->transStart();
+
+        $balance = $this->db->query(
+            'SELECT id, quantity_available
+             FROM inventory_balances
+             WHERE organization_id = ?
+               AND organization_unit_id = ?
+               AND location_id = ?
+               AND product_id = ?
+               AND batch_id <=> ?
+             FOR UPDATE',
+            [$organizationId, $unitId, $locationId, $productId, $batchId]
+        )->getRowArray();
+
+        if (
+            $balance === null
+            || (float) $balance['quantity_available'] + 0.000001 < $quantityToConsume
+        ) {
+            $this->db->transRollback();
+            throw new RuntimeException('Stok tersedia tidak mencukupi untuk pengeluaran inventory.');
+        }
 
         $layers = $this->db->query(
             "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
