@@ -324,7 +324,7 @@ class InventoryQueryService
                     $tenant['organization_unit_id'],
                     (int) ($locationId ?? 0)
                 ))
-                ->where('batch_id', 0)
+                ->where('batch_id', null)
                 ->where('quantity_available >', 0)
                 ->get()
                 ->getRowArray();
@@ -335,7 +335,7 @@ class InventoryQueryService
             }
 
             return [[
-                'batch_id' => 0,
+                'batch_id' => null,
                 'location_id' => (int) ($untracked['location_id'] ?? 0),
                 'lot_id' => null,
                 'lot_code' => null,
