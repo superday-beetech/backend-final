@@ -3266,9 +3266,10 @@ CREATE TABLE IF NOT EXISTS `chart_of_accounts` (
   `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_coa_organization_code` (`organization_id`,`code`),
+  UNIQUE KEY `uq_coa_id_org` (`id`,`organization_id`),
   KEY `idx_coa_parent` (`organization_id`,`parent_id`),
   KEY `idx_coa_type` (`organization_id`,`account_type`,`is_active`),
-  CONSTRAINT `fk_coa_parent` FOREIGN KEY (`parent_id`) REFERENCES `chart_of_accounts` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+  CONSTRAINT `fk_coa_parent_tenant` FOREIGN KEY (`parent_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `accounting_account_mappings` (
@@ -3282,7 +3283,7 @@ CREATE TABLE IF NOT EXISTS `accounting_account_mappings` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_accounting_mapping_scope` (`organization_id`,`organization_unit_id`,`mapping_key`),
   KEY `idx_accounting_mapping_account` (`account_id`),
-  CONSTRAINT `fk_accounting_mapping_account` FOREIGN KEY (`account_id`) REFERENCES `chart_of_accounts` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+  CONSTRAINT `fk_accounting_mapping_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `accounting_periods` (
@@ -3300,6 +3301,7 @@ CREATE TABLE IF NOT EXISTS `accounting_periods` (
   `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_accounting_period` (`organization_id`,`organization_unit_id`,`period_year`,`period_month`),
+  UNIQUE KEY `uq_accounting_period_id_tenant` (`id`,`organization_id`,`organization_unit_id`),
   KEY `idx_accounting_period_status` (`organization_id`,`organization_unit_id`,`status`,`start_date`,`end_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -3325,12 +3327,13 @@ CREATE TABLE IF NOT EXISTS `journal_entries` (
   `created_by` bigint UNSIGNED NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_journal_number` (`organization_id`,`organization_unit_id`,`journal_number`),
+  UNIQUE KEY `uq_journal_id_tenant` (`id`,`organization_id`,`organization_unit_id`),
   UNIQUE KEY `uq_journal_source_event` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`journal_code`),
   KEY `idx_journal_date` (`organization_id`,`organization_unit_id`,`journal_date`,`status`),
   KEY `idx_journal_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`),
   KEY `idx_journal_period` (`period_id`),
-  CONSTRAINT `fk_journal_period` FOREIGN KEY (`period_id`) REFERENCES `accounting_periods` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT `fk_journal_reversal` FOREIGN KEY (`reversed_from_id`) REFERENCES `journal_entries` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+  CONSTRAINT `fk_journal_period_tenant` FOREIGN KEY (`period_id`,`organization_id`,`organization_unit_id`) REFERENCES `accounting_periods` (`id`,`organization_id`,`organization_unit_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_journal_reversal_tenant` FOREIGN KEY (`reversed_from_id`,`organization_id`,`organization_unit_id`) REFERENCES `journal_entries` (`id`,`organization_id`,`organization_unit_id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `journal_lines` (
@@ -3350,8 +3353,8 @@ CREATE TABLE IF NOT EXISTS `journal_lines` (
   UNIQUE KEY `uq_journal_line_number` (`journal_entry_id`,`line_number`),
   KEY `idx_journal_lines_account` (`organization_id`,`organization_unit_id`,`account_id`,`journal_entry_id`),
   KEY `idx_journal_lines_partner` (`organization_id`,`organization_unit_id`,`partner_type`,`partner_id`),
-  CONSTRAINT `fk_journal_line_entry` FOREIGN KEY (`journal_entry_id`) REFERENCES `journal_entries` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT `fk_journal_line_account` FOREIGN KEY (`account_id`) REFERENCES `chart_of_accounts` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
+  CONSTRAINT `fk_journal_line_entry_tenant` FOREIGN KEY (`journal_entry_id`,`organization_id`,`organization_unit_id`) REFERENCES `journal_entries` (`id`,`organization_id`,`organization_unit_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+  CONSTRAINT `fk_journal_line_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 COMMIT;
