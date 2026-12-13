@@ -1389,12 +1389,25 @@ class SalesService
             );
         }
 
-        $costRow = $this->db->query(
-            'SELECT COALESCE(SUM(quantity * unit_cost), 0) AS cogs_amount
-             FROM sale_items WHERE sale_id = ?',
+        $costRows = $this->db->query(
+            'SELECT product_id, COALESCE(SUM(quantity * unit_cost), 0) AS cogs_amount
+             FROM sale_items
+             WHERE sale_id = ?
+             GROUP BY product_id',
             [$saleId]
-        )->getRowArray();
-        $cogsAmount = number_format((float) ($costRow['cogs_amount'] ?? 0), 2, '.', '');
+        )->getResultArray();
+        $cogsTotal = 0.0;
+        foreach ($costRows as $costRow) {
+            $costPolicy = $this->inventoryPolicies->resolve(
+                (int) $sale['organization_id'],
+                (int) $sale['organization_unit_id'],
+                (int) $costRow['product_id']
+            );
+            if ($costPolicy['stock_managed']) {
+                $cogsTotal += (float) $costRow['cogs_amount'];
+            }
+        }
+        $cogsAmount = number_format($cogsTotal, 2, '.', '');
 
         (new AccountingService($this->db))->postSale(
             $saleId,
@@ -2521,7 +2534,7 @@ class SalesService
                     pb.*,
                     {$allocationKeySql} AS allocation_key,
                     ib.quantity_available AS location_quantity_available,
-                    ib.unit_cost AS location_unit_cost
+                    COALESCE(ib.unit_cost, pb.unit_cost, 0) AS location_unit_cost
                 FROM product_batches pb
                 INNER JOIN inventory_balances ib
                     ON ib.organization_id = pb.organization_id
