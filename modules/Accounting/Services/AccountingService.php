@@ -7,6 +7,7 @@ namespace Modules\Accounting\Services;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Core\Exceptions\DomainException;
 use RuntimeException;
 use Throwable;
 
@@ -38,7 +39,7 @@ final class AccountingService
     {
         $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
         if ($userId < 1) {
-            throw new RuntimeException('User tidak terautentikasi.');
+            throw DomainException::unauthorized('User tidak terautentikasi.');
         }
         return $userId;
     }
@@ -56,7 +57,7 @@ final class AccountingService
         $unitId = (int) ($context['unit']['id'] ?? 0);
 
         if ($organizationId < 1 || $unitId < 1) {
-            throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
+            throw DomainException::validation('Konteks organisasi dan unit aktif wajib dipilih.');
         }
 
         return [
@@ -73,7 +74,7 @@ final class AccountingService
     {
         $organizationId = (int) ($tenant['organization_id'] ?? 0);
         if ($organizationId < 1) {
-            throw new RuntimeException('Organisasi akuntansi tidak valid.');
+            throw DomainException::validation('Organisasi akuntansi tidak valid.');
         }
 
         $accounts = [
@@ -129,7 +130,7 @@ final class AccountingService
                 ->getRowArray();
 
             if (!$account) {
-                throw new RuntimeException('Akun default ' . $accountCode . ' tidak tersedia.');
+                throw DomainException::conflict('Akun default ' . $accountCode . ' tidak tersedia.');
             }
 
             $this->db->query(
@@ -229,12 +230,12 @@ final class AccountingService
 
         $netGoods = bcsub($subtotal, $discount, self::MONEY_SCALE);
         if (bccomp($netGoods, '0.00', self::MONEY_SCALE) < 0) {
-            throw new RuntimeException('Nilai bersih barang invoice tidak boleh negatif.');
+            throw DomainException::validation('Nilai bersih barang invoice tidak boleh negatif.');
         }
 
         $totalPayable = bcadd(bcadd($netGoods, $otherCharges, self::MONEY_SCALE), $tax, self::MONEY_SCALE);
         if (bccomp($totalPayable, $invoiceTotal, self::MONEY_SCALE) !== 0) {
-            throw new RuntimeException('Total invoice tidak konsisten dengan subtotal, diskon, pajak, dan biaya tambahan.');
+            throw DomainException::conflict('Total invoice tidak konsisten dengan subtotal, diskon, pajak, dan biaya tambahan.');
         }
         $variance = bcsub($netGoods, $grniAmount, self::MONEY_SCALE);
 
@@ -283,7 +284,7 @@ final class AccountingService
         }
 
         if (bccomp($totalPayable, '0.00', self::MONEY_SCALE) <= 0) {
-            throw new RuntimeException('Nilai utang invoice harus lebih besar dari nol.');
+            throw DomainException::validation('Nilai utang invoice harus lebih besar dari nol.');
         }
 
         $lines[] = $this->line(
@@ -327,14 +328,14 @@ final class AccountingService
 
         $amount = $this->money($amount);
         if (bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
-            throw new RuntimeException('Nominal pembayaran akuntansi harus lebih besar dari nol.');
+            throw DomainException::validation('Nominal pembayaran akuntansi harus lebih besar dari nol.');
         }
 
         $methodKey = strtolower(trim($paymentMethod));
         $methodKey = preg_replace('/[^a-z0-9_-]+/', '_', $methodKey) ?? '';
         $methodKey = trim($methodKey, '_-');
         if ($methodKey === '' || strlen($methodKey) > 40) {
-            throw new RuntimeException('Metode pembayaran tidak dapat dipetakan ke akun kas/bank.');
+            throw DomainException::validation('Metode pembayaran tidak dapat dipetakan ke akun kas/bank.');
         }
 
         $cashAccountId = $this->accountId('cash_account:' . $methodKey, $tenant);
@@ -394,7 +395,7 @@ final class AccountingService
             bccomp($amount, '0.00', self::MONEY_SCALE) <= 0
             || bccomp($cumulative, $amount, self::MONEY_SCALE) < 0
         ) {
-            throw new RuntimeException('Nilai alokasi supplier tidak valid untuk akuntansi.');
+            throw DomainException::validation('Nilai alokasi supplier tidak valid untuk akuntansi.');
         }
 
         $version = substr(hash('sha256', $cumulative), 0, 12);
@@ -508,7 +509,7 @@ final class AccountingService
             || !in_array($type, $allowedTypes, true)
             || !in_array($normalBalance, ['debit', 'credit'], true)
         ) {
-            throw new RuntimeException('Kode, nama, kelompok, atau saldo normal akun tidak valid.');
+            throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid.');
         }
 
         $parentId = !empty($data['parent_id']) ? (int) $data['parent_id'] : null;
@@ -519,7 +520,7 @@ final class AccountingService
                 ->get()
                 ->getRowArray();
             if (!$parent) {
-                throw new RuntimeException('Akun induk tidak ditemukan pada organisasi aktif.');
+                throw DomainException::notFound('Akun induk tidak ditemukan pada organisasi aktif.');
             }
         }
 
@@ -556,7 +557,7 @@ final class AccountingService
             || $to->format('Y-m-d') !== $dateTo
             || $dateFrom > $dateTo
         ) {
-            throw new RuntimeException('Rentang tanggal laporan akuntansi tidak valid.');
+            throw DomainException::validation('Rentang tanggal laporan akuntansi tidak valid.');
         }
     }
 
@@ -568,7 +569,7 @@ final class AccountingService
     {
         $tenant = $this->currentTenant();
         if ($year < 2000 || $year > 2200 || $month < 1 || $month > 12 || $userId < 1) {
-            throw new RuntimeException('Periode akuntansi tidak valid.');
+            throw DomainException::validation('Periode akuntansi tidak valid.');
         }
 
         $this->db->transBegin();
@@ -582,10 +583,10 @@ final class AccountingService
             )->getRowArray();
 
             if (!$period) {
-                throw new RuntimeException('Periode belum memiliki aktivitas akuntansi.');
+                throw DomainException::notFound('Periode belum memiliki aktivitas akuntansi.');
             }
             if ($period['status'] !== 'open') {
-                throw new RuntimeException('Periode akuntansi sudah ditutup.');
+                throw DomainException::conflict('Periode akuntansi sudah ditutup.');
             }
 
             $unbalanced = $this->db->query(
@@ -616,7 +617,7 @@ final class AccountingService
             )->getRowArray();
 
             if ((int) ($unbalanced['total'] ?? 0) > 0) {
-                throw new RuntimeException('Periode tidak dapat ditutup karena ditemukan jurnal yang tidak seimbang atau detail jurnal tidak cocok.');
+                throw DomainException::conflict('Periode tidak dapat ditutup karena ditemukan jurnal yang tidak seimbang atau detail jurnal tidak cocok.');
             }
 
             $this->db->table('accounting_periods')
@@ -682,7 +683,7 @@ final class AccountingService
         $this->ensureDefaultSetup($tenant);
 
         if (!$this->isAllowedMappingKey($mappingKey) || $accountId < 1) {
-            throw new RuntimeException('Pemetaan akun tidak valid.');
+            throw DomainException::validation('Pemetaan akun tidak valid.');
         }
 
         $account = $this->db->table('chart_of_accounts')
@@ -694,7 +695,7 @@ final class AccountingService
             ->getRowArray();
 
         if (!$account) {
-            throw new RuntimeException('Akun tidak ditemukan atau tidak dapat menerima posting pada organisasi aktif.');
+            throw DomainException::notFound('Akun tidak ditemukan atau tidak dapat menerima posting pada organisasi aktif.');
         }
 
         $scopeUnitId = $unitSpecific ? $tenant['organization_unit_id'] : 0;
@@ -759,7 +760,7 @@ final class AccountingService
             ->getRowArray();
 
         if (!$journal) {
-            throw new RuntimeException('Jurnal tidak ditemukan pada unit aktif.');
+            throw DomainException::notFound('Jurnal tidak ditemukan pada unit aktif.');
         }
 
         $journal['lines'] = $this->db->table('journal_lines jl')
@@ -921,7 +922,7 @@ final class AccountingService
                 || (bccomp($debit, '0.00', self::MONEY_SCALE) > 0 && bccomp($credit, '0.00', self::MONEY_SCALE) > 0)
                 || (bccomp($debit, '0.00', self::MONEY_SCALE) === 0 && bccomp($credit, '0.00', self::MONEY_SCALE) === 0)
             ) {
-                throw new RuntimeException('Baris jurnal harus memiliki debit atau kredit positif, tidak keduanya.');
+                throw DomainException::validation('Baris jurnal harus memiliki debit atau kredit positif, tidak keduanya.');
             }
 
             $this->assertPostingAccount((int) $line['account_id'], $tenant);
@@ -938,7 +939,7 @@ final class AccountingService
         }
 
         if ($normalizedLines === [] || bccomp($totalDebit, $totalCredit, self::MONEY_SCALE) !== 0) {
-            throw new RuntimeException('Jurnal tidak seimbang. Total debit dan kredit harus sama.');
+            throw DomainException::conflict('Jurnal tidak seimbang. Total debit dan kredit harus sama.');
         }
 
         $this->db->table('journal_entries')->insert([
@@ -1001,7 +1002,7 @@ final class AccountingService
     {
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($date, 0, 10));
         if (!$parsed || $parsed->format('Y-m-d') !== substr($date, 0, 10)) {
-            throw new RuntimeException('Tanggal jurnal tidak valid.');
+            throw DomainException::validation('Tanggal jurnal tidak valid.');
         }
 
         $year = (int) $parsed->format('Y');
@@ -1025,7 +1026,7 @@ final class AccountingService
         )->getRowArray();
 
         if (!$period || $period['status'] !== 'open') {
-            throw new RuntimeException('Periode akuntansi tidak tersedia atau sudah ditutup.');
+            throw DomainException::conflict('Periode akuntansi tidak tersedia atau sudah ditutup.');
         }
 
         return (int) $period['id'];
@@ -1043,7 +1044,7 @@ final class AccountingService
         )->getRowArray();
 
         if (!$row) {
-            throw new RuntimeException('Pemetaan akun belum tersedia: ' . $mappingKey . '. Atur pemetaan pada modul Accounting.');
+            throw DomainException::conflict('Pemetaan akun belum tersedia: ' . $mappingKey . '. Atur pemetaan pada modul Accounting.');
         }
 
         return (int) $row['account_id'];
@@ -1061,7 +1062,7 @@ final class AccountingService
             ->getRowArray();
 
         if (!$account) {
-            throw new RuntimeException('Akun jurnal tidak aktif, tidak dapat menerima posting, atau bukan milik organisasi aktif.');
+            throw DomainException::validation('Akun jurnal tidak aktif, tidak dapat menerima posting, atau bukan milik organisasi aktif.');
         }
     }
 
@@ -1086,7 +1087,7 @@ final class AccountingService
     private function money(mixed $value): string
     {
         if (!is_numeric($value) || !is_finite((float) $value)) {
-            throw new RuntimeException('Nilai akuntansi harus berupa angka yang valid.');
+            throw DomainException::validation('Nilai akuntansi harus berupa angka yang valid.');
         }
 
         return bcadd((string) $value, '0', self::MONEY_SCALE);
