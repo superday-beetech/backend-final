@@ -197,7 +197,7 @@ class InventoryTransferService
                         ->where('organization_unit_id', $tenant['organization_unit_id'])
                         ->where('location_id', $fromId)
                         ->where('product_id', $productId)
-                        ->where('batch_id', 0)
+                        ->where('batch_id', null)
                         ->get()->getRowArray();
                     $unitCost = (float) ($balance['unit_cost'] ?? 0);
                 } elseif ($policy['tracking_method'] === 'lot') {
@@ -289,7 +289,7 @@ class InventoryTransferService
             }
 
             foreach ($items as $item) {
-                $batchId = (int) $item['batch_id'];
+                $batchId = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
                 $productId = (int) $item['product_id'];
                 $quantity = round((float) $item['quantity'], 3);
                 $policy = $this->inventoryPolicies->resolve(
@@ -360,7 +360,7 @@ class InventoryTransferService
                         $tenant['organization_unit_id'],
                         $fromId,
                         $productId,
-                        $batchId,
+                        $batchId ?? 0,
                     ]
                 )->getRowArray();
 
