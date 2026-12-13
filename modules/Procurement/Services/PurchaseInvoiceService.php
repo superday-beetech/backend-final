@@ -535,7 +535,7 @@ final class PurchaseInvoiceService
                 $totalTaxAmount,
                 (string) $invoice['other_charges'],
                 (string) $invoice['total_amount'],
-                bcadd($grniAmount, '0', 2),
+                $grniAmount,
                 $userId,
                 $tenant
             );
