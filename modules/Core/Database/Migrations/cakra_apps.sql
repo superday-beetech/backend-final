@@ -2225,7 +2225,7 @@ ALTER TABLE `product_batches`
   ADD UNIQUE KEY `uq_product_batches_tenant_unit_lot_code` (`organization_id`,`organization_unit_id`,`lot_code`),
   ADD UNIQUE KEY `uq_product_batches_identity` (`id`,`organization_id`,`organization_unit_id`),
   ADD UNIQUE KEY `uq_product_batches_identity_product` (`id`,`product_id`,`organization_id`,`organization_unit_id`),
-  ADD UNIQUE KEY `uq_product_batches_tenant_product_serial` (`organization_id`,`product_id`,`serial_number`),
+  ADD UNIQUE KEY `uq_product_batches_tenant_serial` (`organization_id`,`organization_unit_id`,`serial_number`),
   ADD KEY `goods_receipt_item_id` (`goods_receipt_item_id`),
   ADD KEY `batch_number` (`batch_number`),
   ADD KEY `expired_at` (`expired_at`),
