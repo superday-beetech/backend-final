@@ -349,8 +349,7 @@ class GoodsReceiptPostingService
                     $movementId = $this->stockMovementModel->insert([
                         'product_id' => $productId,
                         'organization_id' => $tenant['organization_id'],
-                        'organization_unit_id' => $batchUnitId,
-                        // 'organization_unit_id' => $tenant['organization_unit_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
                         'location_id' => $locationId,
                         'batch_id' => null,
                         'movement_type' => 'in',
@@ -373,7 +372,7 @@ class GoodsReceiptPostingService
                         $tenant['organization_unit_id'],
                         $locationId,
                         $productId,
-                        0,
+                        null,
                         $quantityBase,
                         $baseUnitCost,
                         $receipt['received_date'],
