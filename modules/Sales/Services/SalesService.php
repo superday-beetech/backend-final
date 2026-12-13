@@ -1436,13 +1436,49 @@ class SalesService
     private function assertPostingIntegrity(int $saleId, array $sale): void
     {
         $items = $this->db->query(
-            'SELECT COALESCE(SUM(subtotal), 0)         AS subtotal_sum,
-                    COALESCE(SUM(quantity_base), 0)    AS base_sum,
-                    COALESCE(SUM(batch_id IS NULL), 0) AS unallocated
+            'SELECT COALESCE(SUM(subtotal), 0) AS subtotal_sum
              FROM sale_items
              WHERE sale_id = ?',
             [$saleId]
         )->getRowArray();
+
+        $allocationItems = $this->db->query(
+            'SELECT product_id, batch_id, quantity_base
+             FROM sale_items
+             WHERE sale_id = ?
+             ORDER BY product_id ASC, id ASC',
+            [$saleId]
+        )->getResultArray();
+
+        $expectedStockQuantity = 0.0;
+        $invalidTrackingReferences = 0;
+
+        foreach ($allocationItems as $allocationItem) {
+            $policy = $this->inventoryPolicies->resolve(
+                (int) $sale['organization_id'],
+                (int) $sale['organization_unit_id'],
+                (int) $allocationItem['product_id']
+            );
+
+            $hasBatch = $allocationItem['batch_id'] !== null
+                && (int) $allocationItem['batch_id'] > 0;
+
+            if (!$policy['stock_managed']) {
+                if ($hasBatch) {
+                    $invalidTrackingReferences++;
+                }
+                continue;
+            }
+
+            $expectedStockQuantity += (float) $allocationItem['quantity_base'];
+
+            if (
+                ($policy['tracking_method'] === 'none' && $hasBatch)
+                || ($policy['tracking_method'] !== 'none' && !$hasBatch)
+            ) {
+                $invalidTrackingReferences++;
+            }
+        }
 
         $moved = $this->db->query(
             "SELECT COALESCE(SUM(quantity_out), 0) AS out_sum
@@ -1457,8 +1493,8 @@ class SalesService
 
         $problems = [];
 
-        if ((int) ($items['unallocated'] ?? 0) > 0) {
-            $problems[] = 'ada item tanpa batch';
+        if ($invalidTrackingReferences > 0) {
+            $problems[] = 'referensi lot/serial tidak sesuai kebijakan tracking produk';
         }
 
         if (
@@ -1468,9 +1504,9 @@ class SalesService
         }
 
         if (
-            abs((float) $items['base_sum'] - (float) $moved['out_sum']) > 0.001
+            abs($expectedStockQuantity - (float) $moved['out_sum']) > 0.001
         ) {
-            $problems[] = 'kuantitas item tidak sama dengan pergerakan stok';
+            $problems[] = 'kuantitas item persediaan tidak sama dengan pergerakan stok';
         }
 
         if ($problems !== []) {
