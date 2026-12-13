@@ -2335,11 +2335,15 @@ class SalesService
         $firstAllocation = true;
         $now = $this->nowString();
 
-        // Kursor FEFO: (kunci kedaluwarsa, id). Batch tanpa expired_at
-        // memakai kunci '9999-12-31' sehingga berada paling akhir.
-        // Jika expired_at bertipe DATETIME, ganti literal menjadi
-        // '1000-01-01 00:00:00' dan '9999-12-31 23:59:59'.
-        $cursorKey = '1000-01-01';
+        if ($inventoryPolicy['issue_strategy'] === 'manual') {
+            throw new RuntimeException('Alokasi manual lot/serial belum tersedia pada checkout POS; gunakan strategi FIFO atau FEFO.');
+        }
+
+        $isFefo = $inventoryPolicy['issue_strategy'] === 'fefo';
+        $allocationKeySql = $isFefo
+            ? "COALESCE(pb.expired_at, '9999-12-31')"
+            : "COALESCE(pb.created_at, '1000-01-01 00:00:00')";
+        $cursorKey = $isFefo ? '1000-01-01' : '1000-01-01 00:00:00';
         $cursorId = 0;
         $saleUnitId = (int) ($sale['organization_unit_id'] ?? 0);
         $saleOrgId = (int) ($sale['organization_id'] ?? 0);
@@ -2460,7 +2464,7 @@ class SalesService
             $batches = $this->db->query(
                 "SELECT
                     pb.*,
-                    COALESCE(pb.expired_at, '9999-12-31') AS fefo_key,
+                    {$allocationKeySql} AS allocation_key,
                     ib.quantity_available AS location_quantity_available
                 FROM product_batches pb
                 INNER JOIN inventory_balances ib
@@ -2477,13 +2481,13 @@ class SalesService
                   AND ib.quantity_available > 0
                   AND (pb.expired_at IS NULL OR pb.expired_at >= ?)
                   AND (
-                        COALESCE(pb.expired_at, '9999-12-31') > ?
+                        {$allocationKeySql} > ?
                         OR (
-                            COALESCE(pb.expired_at, '9999-12-31') = ?
+                            {$allocationKeySql} = ?
                             AND pb.id > ?
                         )
                   )
-                ORDER BY fefo_key ASC, pb.id ASC
+                ORDER BY allocation_key ASC, pb.id ASC
                 LIMIT " . self::BATCH_LOCK_CHUNK . "
                 FOR UPDATE",
                 [$locationId, $productId, $saleOrgId, $saleUnitId, $today, $cursorKey, $cursorKey, $cursorId]
@@ -2496,7 +2500,7 @@ class SalesService
             foreach ($batches as $batch) {
                 // Kursor selalu maju, termasuk untuk batch yang dilewati,
                 // sehingga potongan berikutnya tidak membaca ulang batch ini.
-                $cursorKey = (string) $batch['fefo_key'];
+                $cursorKey = (string) $batch['allocation_key'];
                 $cursorId = (int) $batch['id'];
 
                 if ($remainingQuantity <= self::EPSILON) {
