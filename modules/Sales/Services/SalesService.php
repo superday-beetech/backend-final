@@ -2520,7 +2520,8 @@ class SalesService
                 "SELECT
                     pb.*,
                     {$allocationKeySql} AS allocation_key,
-                    ib.quantity_available AS location_quantity_available
+                    ib.quantity_available AS location_quantity_available,
+                    ib.unit_cost AS location_unit_cost
                 FROM product_batches pb
                 INNER JOIN inventory_balances ib
                     ON ib.organization_id = pb.organization_id
@@ -2696,16 +2697,28 @@ class SalesService
                      $allocatedBase
                  ); */
 
-                $this->inventoryBalances->consumeInventory(
+                $issueMethod = $inventoryPolicy['issue_strategy'] === 'fefo'
+                    ? InventoryBalanceService::METHOD_FEFO
+                    : InventoryBalanceService::METHOD_FIFO;
+                $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $saleOrgId,
                     $saleUnitId,
                     $locationId,
                     $productId,
                     (int) $batch['id'],
                     $allocatedBase,
-                    InventoryBalanceService::METHOD_FEFO
+                    $issueMethod
                 );
-                // (Opsional) Gunakan $consumedLayers untuk mencatat HPP di jurnal akuntansi Anda
+                $consumedCost = 0.0;
+                foreach ($consumedLayers as $consumedLayer) {
+                    $consumedCost += (float) ($consumedLayer['total_cost'] ?? 0);
+                }
+                $unitCost = $inventoryPolicy['costing_method'] === 'weighted_average'
+                    ? (float) $batch['location_unit_cost']
+                    : ($allocatedBase > 0 ? $consumedCost / $allocatedBase : 0.0);
+                if (!is_finite($unitCost) || $unitCost < 0) {
+                    throw new RuntimeException('HPP hasil konsumsi lapisan persediaan tidak valid.');
+                }
 
                 $allocatedItem = [
                     'sale_id'           => $saleId,
