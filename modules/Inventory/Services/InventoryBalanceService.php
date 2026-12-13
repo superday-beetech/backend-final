@@ -154,7 +154,10 @@ final class InventoryBalanceService
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
-        // 2. Ambil layer yang tersedia
+        // Lock valuation layers before reading their quantities. Without this,
+        // concurrent issues can both consume the same stale layer quantity.
+        $this->db->transStart();
+
         $layers = $this->db->query(
             "SELECT id, quantity_on_hand, unit_cost
              FROM inventory_layers
@@ -164,18 +167,18 @@ final class InventoryBalanceService
                AND product_id = ?
                AND batch_id <=> ?
                AND quantity_on_hand > 0
-             ORDER BY {$orderBy}",
+             ORDER BY {$orderBy}
+             FOR UPDATE",
             [$organizationId, $unitId, $locationId, $productId, $batchId]
         )->getResultArray();
 
         if (empty($layers)) {
+            $this->db->transRollback();
             throw new RuntimeException('Tidak ada lapisan inventory yang tersedia.');
         }
 
         $remainingToConsume = $quantityToConsume;
         $consumedLayers = [];
-
-        $this->db->transStart();
 
         foreach ($layers as $layer) {
             if ($remainingToConsume <= 0.0001) {
