@@ -415,7 +415,7 @@ class GoodsReceiptPostingService
 
                         $exists = $this->db->table('product_batches')
                             ->where('organization_id', $tenant['organization_id'])
-                            ->where('product_id', $productId)
+                            ->where('organization_unit_id', $tenant['organization_unit_id'])
                             ->where('serial_number', $serialNumber)
                             ->countAllResults();
                         if ($exists > 0) {
