@@ -13,7 +13,7 @@ use RuntimeException;
  *
  * - inventory_balances: Authoritative for total quantity & reservation per location/batch.
  * - inventory_layers: Authoritative for cost valuation (FIFO/FEFO/LIFO).
- * - batch_id = 0: Represents a product configured without lot/batch tracking.
+ * - batch_id = NULL: Represents a product configured without lot/batch tracking.
  */
 final class InventoryBalanceService
 {
@@ -289,7 +289,7 @@ final class InventoryBalanceService
         }
     }
 
-    private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, int $batchId): void
+    private function assertIdentity(int $orgId, int $unitId, int $locId, int $prodId, ?int $batchId): void
     {
         if ($orgId < 1 || $unitId < 1 || $locId < 1 || $prodId < 1 || ($batchId !== null && $batchId < 1)) {
             throw new InvalidArgumentException('Identitas saldo inventory tidak valid.');
