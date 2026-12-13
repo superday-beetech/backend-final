@@ -94,6 +94,28 @@ final class AccountingApiController extends ApiController
         }
     }
 
+    /** POST /api/v1/accounting/close-period */
+    public function closePeriod(): ResponseInterface
+    {
+        try {
+            $data = $this->getRequestData();
+            if (!is_array($data)) {
+                return $this->apiFail('Payload JSON tidak valid.', 400);
+            }
+
+            return $this->apiOk(
+                $this->service->closePeriod(
+                    (int) ($data['year'] ?? 0),
+                    (int) ($data['month'] ?? 0),
+                    $this->service->currentUserId()
+                ),
+                'Periode akuntansi berhasil ditutup.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal menutup periode akuntansi.');
+        }
+    }
+
     /** GET /api/v1/accounting/journal-entries */
     public function journalEntries(): ResponseInterface
     {
