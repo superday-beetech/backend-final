@@ -20,6 +20,7 @@ class ProductBatchModel extends MasterModel
         'source_line_id',
         'lot_code',
         'batch_number',
+        'serial_number',
         'expired_at',
         'received_quantity',
         'quantity_remaining',
