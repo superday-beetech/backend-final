@@ -661,7 +661,7 @@ class StockOpnameService
                     $tenant['organization_unit_id'],
                     $locationId,
                     (int) $item['product_id'],
-                    $batchId,
+                    $batchId > 0 ? $batchId : null,
                     $countedQuantity,
                     $unitCost
                 );
