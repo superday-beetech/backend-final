@@ -48,9 +48,6 @@ final class AccountingService
     public function currentTenant(): array
     {
         $userId = $this->currentUserId();
-        if ($userId < 1) {
-            throw new RuntimeException('User tidak terautentikasi.');
-        }
 
         $context = (new OrganizationContextService())->getCurrentContext($userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
@@ -512,6 +509,21 @@ final class AccountingService
             throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid.');
         }
 
+        $existing = $this->db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('code', $code)
+            ->get()
+            ->getRowArray();
+        if ($existing) {
+            throw DomainException::conflict('Kode akun sudah digunakan pada organisasi aktif.');
+        }
+
+        $description = isset($data['description']) ? trim((string) $data['description']) : null;
+        if ($description !== null && strlen($description) > 500) {
+            throw DomainException::validation('Keterangan akun maksimal 500 karakter.');
+        }
+
         $parentId = !empty($data['parent_id']) ? (int) $data['parent_id'] : null;
         if ($parentId !== null) {
             $parent = $this->db->table('chart_of_accounts')
@@ -534,7 +546,7 @@ final class AccountingService
             'is_system' => 0,
             'allow_posting' => array_key_exists('allow_posting', $data) ? (int) (bool) $data['allow_posting'] : 1,
             'is_active' => 1,
-            'description' => isset($data['description']) ? trim((string) $data['description']) : null,
+            'description' => $description,
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
