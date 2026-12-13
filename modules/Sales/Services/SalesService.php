@@ -3251,6 +3251,28 @@ class SalesService
             if (!$paymentInserted) {
                 throw new RuntimeException('Gagal mencatat pembayaran pelanggan.');
             }
+
+            $paymentId = (int) $this->db->insertID();
+            if ($paymentId < 1) {
+                throw new RuntimeException('ID pembayaran pelanggan POS tidak valid.');
+            }
+
+            $allocationInserted = $this->db->table('customer_payment_allocations')->insert([
+                'customer_payment_id' => $paymentId,
+                'sale_id' => (int) $sale['id'],
+                'distribution_order_id' => null,
+                'allocated_amount' => $amount,
+                'allocation_date' => $this->today(),
+                'notes' => 'Alokasi pembayaran POS ' . $sale['sale_number'],
+                'created_by' => $userId,
+                'organization_id' => $organizationId,
+                'organization_unit_id' => $unitId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            if (!$allocationInserted) {
+                throw new RuntimeException('Gagal mengalokasikan pembayaran POS ke penjualan.');
+            }
         }
 
         $transactionNumber = $this->documentNumbers->next(
