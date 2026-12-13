@@ -39,7 +39,7 @@ final class AddInventorySerialIdentity extends Migration
             $apps->query(
                 'ALTER TABLE ' . self::TABLE
                 . ' ADD COLUMN ' . self::COLUMN
-                . ' VARCHAR(100) NULL AFTER batch_number'
+                . ' VARCHAR(120) NULL AFTER batch_number'
             );
         }
 
