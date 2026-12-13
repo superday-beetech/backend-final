@@ -427,6 +427,19 @@ class FinanceService
                 'created_by'         => $userId,
             ]);
 
+            if ($saleId !== null) {
+                (new AccountingService($this->db))->postCustomerPayment(
+                    $paymentId,
+                    (string) $data['payment_number'],
+                    (string) $data['payment_date'],
+                    $customerId,
+                    number_format($amount, 2, '.', ''),
+                    (string) $data['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            }
+
             $this->completeTransaction();
 
             return $paymentId;
