@@ -1434,13 +1434,50 @@ class SalesService
     private function assertPostingIntegrity(int $saleId, array $sale): void
     {
         $items = $this->db->query(
-            'SELECT COALESCE(SUM(subtotal), 0)         AS subtotal_sum,
-                    COALESCE(SUM(quantity_base), 0)    AS base_sum,
-                    COALESCE(SUM(batch_id IS NULL), 0) AS unallocated
+            'SELECT COALESCE(SUM(subtotal), 0) AS subtotal_sum
              FROM sale_items
              WHERE sale_id = ?',
             [$saleId]
         )->getRowArray();
+
+        $allocationItems = $this->db->query(
+            'SELECT product_id, batch_id, quantity_base
+             FROM sale_items
+             WHERE sale_id = ?
+             ORDER BY product_id ASC, id ASC',
+            [$saleId]
+        )->getResultArray();
+
+        $expectedStockQuantity = 0.0;
+        $invalidTrackingReferences = 0;
+        $inventoryPolicies = new InventoryPolicyService($this->db);
+
+        foreach ($allocationItems as $allocationItem) {
+            $policy = $inventoryPolicies->resolve(
+                (int) $sale['organization_id'],
+                (int) $sale['organization_unit_id'],
+                (int) $allocationItem['product_id']
+            );
+
+            $hasBatch = $allocationItem['batch_id'] !== null
+                && (int) $allocationItem['batch_id'] > 0;
+
+            if (!$policy['stock_managed']) {
+                if ($hasBatch) {
+                    $invalidTrackingReferences++;
+                }
+                continue;
+            }
+
+            $expectedStockQuantity += (float) $allocationItem['quantity_base'];
+
+            if (
+                ($policy['tracking_method'] === 'none' && $hasBatch)
+                || ($policy['tracking_method'] !== 'none' && !$hasBatch)
+            ) {
+                $invalidTrackingReferences++;
+            }
+        }
 
         $moved = $this->db->query(
             "SELECT COALESCE(SUM(quantity_out), 0) AS out_sum
@@ -1455,31 +1492,25 @@ class SalesService
 
         $problems = [];
 
-        if ((int) ($items['unallocated'] ?? 0) > 0) {
-            $problems[] = 'ada item tanpa batch';
+        if ($invalidTrackingReferences > 0) {
+            $problems[] = 'referensi lot/serial tidak sesuai kebijakan tracking produk';
         }
 
-        if (
-            abs((float) $items['subtotal_sum'] - (float) $sale['subtotal']) > 0.01
-        ) {
+        if (abs((float) $items['subtotal_sum'] - (float) $sale['subtotal']) > 0.01) {
             $problems[] = 'subtotal item tidak sama dengan subtotal transaksi';
         }
 
-        if (
-            abs((float) $items['base_sum'] - (float) $moved['out_sum']) > 0.001
-        ) {
-            $problems[] = 'kuantitas item tidak sama dengan pergerakan stok';
+        if (abs($expectedStockQuantity - (float) $moved['out_sum']) > 0.001) {
+            $problems[] = 'kuantitas item persediaan tidak sama dengan pergerakan stok';
         }
 
         if ($problems !== []) {
             $this->logEvent('posting.integrity_failed', [
-                'sale_id'  => $saleId,
+                'sale_id' => $saleId,
                 'problems' => $problems,
             ], 'error');
 
-            throw new RuntimeException(
-                'Verifikasi integritas transaksi gagal. Transaksi dibatalkan.'
-            );
+            throw new RuntimeException('Verifikasi integritas transaksi gagal. Transaksi dibatalkan.');
         }
     }
 
@@ -2370,7 +2401,7 @@ class SalesService
                 'SELECT id, quantity_available, unit_cost
                  FROM inventory_balances
                  WHERE organization_id = ? AND organization_unit_id = ?
-                   AND location_id = ? AND product_id = ? AND batch_id = 0
+                   AND location_id = ? AND product_id = ? AND batch_key = 0
                  FOR UPDATE',
                 [$saleOrgId, $saleUnitId, $locationId, $productId]
             )->getRowArray();
