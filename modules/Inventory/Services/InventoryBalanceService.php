@@ -137,11 +137,13 @@ final class InventoryBalanceService
         float $quantityToConsume,
         string $valuationMethod = self::METHOD_FIFO
     ): array {
-        if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO])) {
+        $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
+
+        if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO], true)) {
             throw new InvalidArgumentException('Metode valuasi tidak didukung.');
         }
-        if ($quantityToConsume <= 0) {
-            throw new InvalidArgumentException('Kuantitas pengeluaran harus lebih dari nol.');
+        if (!is_finite($quantityToConsume) || $quantityToConsume <= 0) {
+            throw new InvalidArgumentException('Kuantitas pengeluaran harus berupa angka valid dan lebih dari nol.');
         }
 
         $quantityToConsume = round($quantityToConsume, 3);
@@ -150,7 +152,7 @@ final class InventoryBalanceService
         // 1. Tentukan urutan pengambilan berdasarkan metode
         $orderBy = match ($valuationMethod) {
             self::METHOD_FIFO => 'received_at ASC, id ASC',
-            self::METHOD_FEFO => 'expired_at ASC, received_at ASC, id ASC', // Expired terdekat dulu
+            self::METHOD_FEFO => '(expired_at IS NULL) ASC, expired_at ASC, received_at ASC, id ASC', // Expiry terdekat; tanpa expiry paling akhir
             self::METHOD_LIFO => 'received_at DESC, id DESC',
         };
 
