@@ -204,7 +204,9 @@ final class InventoryBalanceService
                 'layer_id' => $layerId,
                 'quantity' => $takeQty,
                 'unit_cost' => $layerCost,
-                'total_cost' => $takeQty * $layerCost
+                'total_cost' => $takeQty * $layerCost,
+                'received_at' => (string) $layer['received_at'],
+                'expired_at' => $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null,
             ];
 
             $remainingToConsume -= $takeQty;
