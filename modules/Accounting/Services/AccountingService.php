@@ -86,29 +86,12 @@ final class AccountingService
         ];
 
         foreach ($accounts as [$code, $name, $type, $normalBalance]) {
-            $existing = $this->db->table('chart_of_accounts')
-                ->select('id')
-                ->where('organization_id', $organizationId)
-                ->where('code', $code)
-                ->get()
-                ->getRowArray();
-
-            if ($existing) {
-                continue;
-            }
-
-            $this->db->table('chart_of_accounts')->insert([
-                'organization_id' => $organizationId,
-                'code' => $code,
-                'name' => $name,
-                'account_type' => $type,
-                'normal_balance' => $normalBalance,
-                'is_system' => 1,
-                'allow_posting' => 1,
-                'is_active' => 1,
-                'created_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
+            $this->db->query(
+                'INSERT IGNORE INTO chart_of_accounts
+                    (organization_id, code, name, account_type, normal_balance, is_system, allow_posting, is_active, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, 1, 1, 1, NOW(), NOW())',
+                [$organizationId, $code, $name, $type, $normalBalance]
+            );
         }
 
         $mappingDefaults = [
@@ -328,7 +311,9 @@ final class AccountingService
         }
 
         $methodKey = strtolower(trim($paymentMethod));
-        if ($methodKey === '' || preg_match('/^[a-z0-9_-]{1,40}$/', $methodKey) !== 1) {
+        $methodKey = preg_replace('/[^a-z0-9_-]+/', '_', $methodKey) ?? '';
+        $methodKey = trim($methodKey, '_-');
+        if ($methodKey === '' || strlen($methodKey) > 40) {
             throw new RuntimeException('Metode pembayaran tidak dapat dipetakan ke akun kas/bank.');
         }
 
@@ -425,6 +410,75 @@ final class AccountingService
             $tenant,
             (int) $original['id']
         );
+    }
+
+    public function createAccount(array $data): int
+    {
+        $tenant = $this->currentTenant();
+        $this->ensureDefaultSetup($tenant);
+
+        $code = strtoupper(trim((string) ($data['code'] ?? '')));
+        $name = trim((string) ($data['name'] ?? ''));
+        $type = strtolower(trim((string) ($data['account_type'] ?? '')));
+        $normalBalance = strtolower(trim((string) ($data['normal_balance'] ?? '')));
+        $allowedTypes = ['asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'expense'];
+        if (
+            preg_match('/^[A-Z0-9._-]{2,30}$/', $code) !== 1
+            || $name === ''
+            || strlen($name) > 150
+            || !in_array($type, $allowedTypes, true)
+            || !in_array($normalBalance, ['debit', 'credit'], true)
+        ) {
+            throw new RuntimeException('Kode, nama, kelompok, atau saldo normal akun tidak valid.');
+        }
+
+        $parentId = !empty($data['parent_id']) ? (int) $data['parent_id'] : null;
+        if ($parentId !== null) {
+            $parent = $this->db->table('chart_of_accounts')
+                ->where('id', $parentId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->get()
+                ->getRowArray();
+            if (!$parent) {
+                throw new RuntimeException('Akun induk tidak ditemukan pada organisasi aktif.');
+            }
+        }
+
+        $this->db->table('chart_of_accounts')->insert([
+            'organization_id' => $tenant['organization_id'],
+            'code' => $code,
+            'name' => $name,
+            'account_type' => $type,
+            'normal_balance' => $normalBalance,
+            'parent_id' => $parentId,
+            'is_system' => 0,
+            'allow_posting' => array_key_exists('allow_posting', $data) ? (int) (bool) $data['allow_posting'] : 1,
+            'is_active' => 1,
+            'description' => isset($data['description']) ? trim((string) $data['description']) : null,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $id = (int) $this->db->insertID();
+        if ($id < 1) {
+            throw new RuntimeException('Gagal membuat akun baru.');
+        }
+
+        return $id;
+    }
+
+    private function assertDateRange(string $dateFrom, string $dateTo): void
+    {
+        $from = \\DateTimeImmutable::createFromFormat('!Y-m-d', $dateFrom);
+        $to = \\DateTimeImmutable::createFromFormat('!Y-m-d', $dateTo);
+        if (
+            !$from || !$to
+            || $from->format('Y-m-d') !== $dateFrom
+            || $to->format('Y-m-d') !== $dateTo
+            || $dateFrom > $dateTo
+        ) {
+            throw new RuntimeException('Rentang tanggal laporan akuntansi tidak valid.');
+        }
     }
 
     public function getChartOfAccounts(): array
@@ -559,11 +613,13 @@ final class AccountingService
     {
         $tenant = $this->currentTenant();
 
+        $this->assertDateRange($dateFrom, $dateTo);
+
         return $this->db->query(
             'SELECT a.id AS account_id, a.code, a.name, a.account_type, a.normal_balance,
-                    COALESCE(SUM(jl.debit), 0) AS total_debit,
-                    COALESCE(SUM(jl.credit), 0) AS total_credit,
-                    COALESCE(SUM(jl.debit - jl.credit), 0) AS net_debit
+                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit ELSE 0 END), 0) AS total_debit,
+                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit ELSE 0 END), 0) AS total_credit,
+                    COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit - jl.credit ELSE 0 END), 0) AS net_debit
              FROM chart_of_accounts a
              LEFT JOIN journal_lines jl
                ON jl.account_id = a.id
@@ -571,6 +627,8 @@ final class AccountingService
               AND jl.organization_unit_id = ?
              LEFT JOIN journal_entries je
                ON je.id = jl.journal_entry_id
+              AND je.organization_id = jl.organization_id
+              AND je.organization_unit_id = jl.organization_unit_id
               AND je.status = "posted"
               AND je.journal_date BETWEEN ? AND ?
              WHERE a.organization_id = ?
@@ -588,6 +646,9 @@ final class AccountingService
     public function getGeneralLedger(int $accountId, string $dateFrom, string $dateTo): array
     {
         $tenant = $this->currentTenant();
+        $this->assertDateRange($dateFrom, $dateTo);
+        $this->assertPostingAccount($accountId, $tenant);
+
         return $this->db->query(
             'SELECT je.journal_date, je.journal_number, je.description AS journal_description,
                     jl.line_number, jl.description, jl.debit, jl.credit,
@@ -675,7 +736,7 @@ final class AccountingService
         $this->db->table('journal_entries')->insert([
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
-            'journal_number' => 'PENDING',
+            'journal_number' => 'TMP-' . bin2hex(random_bytes(8)),
             'journal_date' => $journalDate,
             'period_id' => $periodId,
             'description' => $description,
