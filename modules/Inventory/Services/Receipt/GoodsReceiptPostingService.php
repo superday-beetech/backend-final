@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Inventory\Services\Receipt;
 
 use Config\Database;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
@@ -248,6 +249,10 @@ class GoodsReceiptPostingService
 
             // 7. Buat batch dan stock movement dalam satuan dasar.
             $createdBatches = [];
+            $accountingAmounts = [
+                'inventory_asset' => '0.0000',
+                'purchase_expense' => '0.0000',
+            ];
 
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
@@ -304,6 +309,22 @@ class GoodsReceiptPostingService
                 $baseUnitCost = round(
                     $unitCost / $conversionFactor,
                     6
+                );
+
+                // Accrue the actual received value once per receipt line.
+                // Quantity and unit cost are both expressed in the receipt unit.
+                $lineAmount = bcmul(
+                    (string) $item['quantity_received'],
+                    (string) $item['unit_cost'],
+                    4
+                );
+                $accountingKey = $policy['stock_managed']
+                    ? 'inventory_asset'
+                    : 'purchase_expense';
+                $accountingAmounts[$accountingKey] = bcadd(
+                    $accountingAmounts[$accountingKey],
+                    $lineAmount,
+                    4
                 );
 
                 // Policy-driven receipt behavior: non-stock products do not create
@@ -662,7 +683,17 @@ class GoodsReceiptPostingService
                 );
             }
 
-            // 10. Commit transaction.
+            // 10. Post the accounting accrual on the same DB connection and transaction.
+            (new AccountingService($this->db))->postGoodsReceipt(
+                $receiptId,
+                (string) $receipt['receipt_number'],
+                (string) $receipt['received_date'],
+                $accountingAmounts,
+                $userId,
+                $tenant
+            );
+
+            // 11. Commit transaction.
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException(
                     'Transaksi inventory gagal.'
