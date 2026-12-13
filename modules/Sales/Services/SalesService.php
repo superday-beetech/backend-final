@@ -19,6 +19,7 @@ use Modules\Core\Exceptions\InsufficientStockException;
 use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Core\Services\DocumentNumberService;
+use Modules\Accounting\Services\AccountingService;
 use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
 use RuntimeException;
@@ -1388,6 +1389,26 @@ class SalesService
             );
         }
 
+        $costRow = $this->db->query(
+            'SELECT COALESCE(SUM(quantity * unit_cost), 0) AS cogs_amount
+             FROM sale_items WHERE sale_id = ?',
+            [$saleId]
+        )->getRowArray();
+        $cogsAmount = number_format((float) ($costRow['cogs_amount'] ?? 0), 2, '.', '');
+
+        (new AccountingService($this->db))->postSale(
+            $saleId,
+            (string) $sale['sale_number'],
+            (string) $sale['sale_date'],
+            !empty($sale['customer_id']) ? (int) $sale['customer_id'] : null,
+            number_format($totalAmount, 2, '.', ''),
+            number_format((float) ($sale['tax_amount'] ?? 0), 2, '.', ''),
+            number_format($paidAmount, 2, '.', ''),
+            $cogsAmount,
+            $paymentMethod,
+            $userId,
+            ['organization_id' => (int) $sale['organization_id'], 'organization_unit_id' => (int) $sale['organization_unit_id']]
+        );
 
         return true;
     }
