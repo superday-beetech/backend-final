@@ -551,6 +551,93 @@ final class AccountingService
         }
     }
 
+    /**
+     * Close a monthly period after verifying that every posted journal still
+     * reconciles to its detail lines. Posting methods lock the same period row.
+     */
+    public function closePeriod(int $year, int $month, int $userId): array
+    {
+        $tenant = $this->currentTenant();
+        if ($year < 2000 || $year > 2200 || $month < 1 || $month > 12 || $userId < 1) {
+            throw new RuntimeException('Periode akuntansi tidak valid.');
+        }
+
+        $this->db->transBegin();
+        try {
+            $period = $this->db->query(
+                'SELECT * FROM accounting_periods
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND period_year = ? AND period_month = ?
+                 FOR UPDATE',
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $year, $month]
+            )->getRowArray();
+
+            if (!$period) {
+                throw new RuntimeException('Periode belum memiliki aktivitas akuntansi.');
+            }
+            if ($period['status'] !== 'open') {
+                throw new RuntimeException('Periode akuntansi sudah ditutup.');
+            }
+
+            $unbalanced = $this->db->query(
+                'SELECT COUNT(*) AS total
+                 FROM journal_entries je
+                 LEFT JOIN (
+                    SELECT journal_entry_id, SUM(debit) AS debit_total, SUM(credit) AS credit_total
+                    FROM journal_lines
+                    WHERE organization_id = ? AND organization_unit_id = ?
+                    GROUP BY journal_entry_id
+                 ) jl ON jl.journal_entry_id = je.id
+                 WHERE je.organization_id = ?
+                   AND je.organization_unit_id = ?
+                   AND je.period_id = ?
+                   AND je.status = "posted"
+                   AND (
+                     je.total_debit <> je.total_credit
+                     OR je.total_debit <> COALESCE(jl.debit_total, 0)
+                     OR je.total_credit <> COALESCE(jl.credit_total, 0)
+                   )',
+                [
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    (int) $period['id'],
+                ]
+            )->getRowArray();
+
+            if ((int) ($unbalanced['total'] ?? 0) > 0) {
+                throw new RuntimeException('Periode tidak dapat ditutup karena ditemukan jurnal yang tidak seimbang atau detail jurnal tidak cocok.');
+            }
+
+            $this->db->table('accounting_periods')
+                ->where('id', (int) $period['id'])
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->update([
+                    'status' => 'closed',
+                    'closed_at' => date('Y-m-d H:i:s'),
+                    'closed_by' => $userId,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menutup periode akuntansi.');
+            }
+
+            return [
+                'id' => (int) $period['id'],
+                'year' => $year,
+                'month' => $month,
+                'status' => 'closed',
+                'closed_at' => date('Y-m-d H:i:s'),
+            ];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
     public function getChartOfAccounts(): array
     {
         $tenant = $this->currentTenant();
