@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Inventory\Services;
 
+use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
 
 /**
@@ -11,6 +12,10 @@ use InvalidArgumentException;
  */
 final class InventoryScopeService
 {
+    public function __construct(private BaseConnection $db)
+    {
+    }
+
     /**
      * Restrict a query builder to batches owned by the organization and either
      * shared across its units or explicitly owned by the active unit.
