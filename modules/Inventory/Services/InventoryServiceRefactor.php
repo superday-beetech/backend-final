@@ -20,7 +20,7 @@ use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Accounting\Services\AccountingService;
 
-class InventoryService
+class InventoryServiceRefactor
 {
     protected $db;
 
