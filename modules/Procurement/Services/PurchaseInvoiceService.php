@@ -241,6 +241,7 @@ final class PurchaseInvoiceService
             $prepared = [];
             $allGrItemIds = [];
             $subtotal = '0.00';
+            $lineTaxTotal = '0.00';
             foreach ($items as $i => $line) {
                 if (!is_array($line)) {
                     throw DomainException::validation('Format item invoice tidak valid.');
@@ -264,6 +265,7 @@ final class PurchaseInvoiceService
                 }
                 $lineTotal = bcadd($lineSubtotal, $tax, 2);
                 $subtotal = bcadd($subtotal, $lineSubtotal, 2);
+                $lineTaxTotal = bcadd($lineTaxTotal, $tax, 2);
 
                 $poItemId = !empty($line['purchase_order_item_id']) ? (int) $line['purchase_order_item_id'] : null;
                 if ($poId !== null) {
@@ -382,7 +384,8 @@ final class PurchaseInvoiceService
             if (bccomp($discountHeader, $subtotal, 2) > 0) {
                 throw DomainException::validation('Diskon invoice melebihi subtotal.');
             }
-            $total = bcadd(bcsub(bcadd($subtotal, $taxHeader, 2), $discountHeader, 2), $other, 2);
+            $totalTax = bcadd($lineTaxTotal, $taxHeader, 2);
+            $total = bcadd(bcsub(bcadd($subtotal, $totalTax, 2), $discountHeader, 2), $other, 2);
             if (bccomp($total, '0', 2) <= 0) {
                 throw DomainException::validation('Total invoice harus lebih besar dari nol.');
             }
@@ -508,6 +511,20 @@ final class PurchaseInvoiceService
                 $grniAmount = bcadd($grniAmount, $allocatedValue, 8);
             }
 
+            $lineTaxRow = $this->db->query(
+                'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax
+                 FROM purchase_invoice_items
+                 WHERE purchase_invoice_id = ?
+                   AND organization_id = ?
+                   AND organization_unit_id = ?',
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            $totalTaxAmount = bcadd(
+                (string) $invoice['tax_amount'],
+                (string) ($lineTaxRow['total_line_tax'] ?? '0'),
+                2
+            );
+
             (new AccountingService($this->db))->postPurchaseInvoice(
                 $invoiceId,
                 (string) $invoice['invoice_number'],
@@ -515,7 +532,7 @@ final class PurchaseInvoiceService
                 (int) $invoice['supplier_id'],
                 (string) $invoice['subtotal'],
                 (string) $invoice['discount_amount'],
-                (string) $invoice['tax_amount'],
+                $totalTaxAmount,
                 (string) $invoice['other_charges'],
                 (string) $invoice['total_amount'],
                 bcadd($grniAmount, '0', 2),
