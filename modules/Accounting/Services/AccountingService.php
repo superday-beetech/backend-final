@@ -102,6 +102,7 @@ final class AccountingService
             'input_tax' => '1300',
             'purchase_price_variance' => '5100',
             'purchase_expense' => '6000',
+            'purchase_other_charges' => '6000',
             'cash_account:cash' => '1010',
             'cash_account:transfer' => '1020',
             'cash_account:debit' => '1020',
@@ -215,17 +216,13 @@ final class AccountingService
         $otherCharges = $this->money($otherCharges);
         $grniAmount = $this->money($grniAmount);
 
-        $netPurchase = bcadd(
-            bcsub($subtotal, $discount, self::MONEY_SCALE),
-            $otherCharges,
-            self::MONEY_SCALE
-        );
-        if (bccomp($netPurchase, '0.00', self::MONEY_SCALE) < 0) {
-            throw new RuntimeException('Nilai bersih invoice tidak boleh negatif.');
+        $netGoods = bcsub($subtotal, $discount, self::MONEY_SCALE);
+        if (bccomp($netGoods, '0.00', self::MONEY_SCALE) < 0) {
+            throw new RuntimeException('Nilai bersih barang invoice tidak boleh negatif.');
         }
 
-        $totalPayable = bcadd($netPurchase, $tax, self::MONEY_SCALE);
-        $variance = bcsub($netPurchase, $grniAmount, self::MONEY_SCALE);
+        $totalPayable = bcadd(bcadd($netGoods, $otherCharges, self::MONEY_SCALE), $tax, self::MONEY_SCALE);
+        $variance = bcsub($netGoods, $grniAmount, self::MONEY_SCALE);
 
         $lines = [];
         if (bccomp($grniAmount, '0.00', self::MONEY_SCALE) > 0) {
@@ -250,6 +247,15 @@ final class AccountingService
                 '0.00',
                 bcmul($variance, '-1', self::MONEY_SCALE),
                 'Selisih harga invoice terhadap penerimaan'
+            );
+        }
+
+        if (bccomp($otherCharges, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('purchase_other_charges', $tenant),
+                $otherCharges,
+                '0.00',
+                'Biaya tambahan pembelian'
             );
         }
 
@@ -995,6 +1001,7 @@ final class AccountingService
             'input_tax',
             'purchase_price_variance',
             'purchase_expense',
+            'purchase_other_charges',
         ], true) || preg_match('/^cash_account:[a-z0-9_-]{1,40}$/', $key) === 1;
     }
 }
