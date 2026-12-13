@@ -1,0 +1,838 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Accounting\Services;
+
+use Config\Database;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\OrganizationContextService;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Double-entry accounting engine.
+ *
+ * Operational services call posting methods while their own database
+ * transaction is active. This service deliberately does not commit those
+ * transactions, so the source document and its journal remain atomic.
+ */
+final class AccountingService
+{
+    private const MONEY_SCALE = 2;
+
+    private $db;
+
+    public function __construct($db = null)
+    {
+        if ($db !== null) {
+            $this->db = $db;
+            return;
+        }
+
+        $group = config(DatabaseConnect::class);
+        $this->db = Database::connect($group->con);
+    }
+
+    /** @return array{organization_id:int,organization_unit_id:int} */
+    public function currentTenant(): array
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) {
+            throw new RuntimeException('User tidak terautentikasi.');
+        }
+
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+        $unitId = (int) ($context['unit']['id'] ?? 0);
+
+        if ($organizationId < 1 || $unitId < 1) {
+            throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
+        }
+
+        return [
+            'organization_id' => $organizationId,
+            'organization_unit_id' => $unitId,
+        ];
+    }
+
+    /**
+     * Install a usable default chart for an organization without overwriting
+     * accounts or mappings that an administrator has already customized.
+     */
+    public function ensureDefaultSetup(array $tenant): void
+    {
+        $organizationId = (int) ($tenant['organization_id'] ?? 0);
+        if ($organizationId < 1) {
+            throw new RuntimeException('Organisasi akuntansi tidak valid.');
+        }
+
+        $accounts = [
+            ['1010', 'Kas', 'asset', 'debit'],
+            ['1020', 'Bank', 'asset', 'debit'],
+            ['1100', 'Piutang Usaha', 'asset', 'debit'],
+            ['1200', 'Persediaan', 'asset', 'debit'],
+            ['1300', 'Pajak Masukan', 'asset', 'debit'],
+            ['2100', 'Utang Usaha', 'liability', 'credit'],
+            ['2110', 'Barang Diterima Belum Ditagih (GRNI)', 'liability', 'credit'],
+            ['2120', 'Uang Muka Pembelian', 'asset', 'debit'],
+            ['3000', 'Modal', 'equity', 'credit'],
+            ['4000', 'Penjualan', 'revenue', 'credit'],
+            ['4100', 'Retur Penjualan', 'contra_revenue', 'debit'],
+            ['5000', 'Harga Pokok Penjualan', 'expense', 'debit'],
+            ['5100', 'Selisih Harga Pembelian', 'expense', 'debit'],
+            ['6000', 'Pembelian Non-Persediaan', 'expense', 'debit'],
+            ['6100', 'Beban Operasional', 'expense', 'debit'],
+        ];
+
+        foreach ($accounts as [$code, $name, $type, $normalBalance]) {
+            $existing = $this->db->table('chart_of_accounts')
+                ->select('id')
+                ->where('organization_id', $organizationId)
+                ->where('code', $code)
+                ->get()
+                ->getRowArray();
+
+            if ($existing) {
+                continue;
+            }
+
+            $this->db->table('chart_of_accounts')->insert([
+                'organization_id' => $organizationId,
+                'code' => $code,
+                'name' => $name,
+                'account_type' => $type,
+                'normal_balance' => $normalBalance,
+                'is_system' => 1,
+                'allow_posting' => 1,
+                'is_active' => 1,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        $mappingDefaults = [
+            'inventory_asset' => '1200',
+            'grni' => '2110',
+            'accounts_payable' => '2100',
+            'supplier_advance' => '2120',
+            'input_tax' => '1300',
+            'purchase_price_variance' => '5100',
+            'purchase_expense' => '6000',
+            'cash_account:cash' => '1010',
+            'cash_account:transfer' => '1020',
+            'cash_account:debit' => '1020',
+            'cash_account:credit' => '1020',
+        ];
+
+        foreach ($mappingDefaults as $mappingKey => $accountCode) {
+            $account = $this->db->table('chart_of_accounts')
+                ->select('id')
+                ->where('organization_id', $organizationId)
+                ->where('code', $accountCode)
+                ->where('is_active', 1)
+                ->where('allow_posting', 1)
+                ->get()
+                ->getRowArray();
+
+            if (!$account) {
+                throw new RuntimeException('Akun default ' . $accountCode . ' tidak tersedia.');
+            }
+
+            $this->db->query(
+                'INSERT IGNORE INTO accounting_account_mappings
+                    (organization_id, organization_unit_id, mapping_key, account_id, created_at, updated_at)
+                 VALUES (?, 0, ?, ?, NOW(), NOW())',
+                [$organizationId, $mappingKey, (int) $account['id']]
+            );
+        }
+    }
+
+    /**
+     * Goods Receipt posting: debit inventory (or non-stock purchases) and
+     * credit GRNI. Amounts are supplied by InventoryService from the exact
+     * receipt lines being posted.
+     *
+     * @param array<string,string> $debitAmounts mapping key => decimal amount
+     */
+    public function postGoodsReceipt(
+        int $receiptId,
+        string $receiptNumber,
+        string $receiptDate,
+        array $debitAmounts,
+        int $userId,
+        array $tenant
+    ): ?int {
+        $this->ensureDefaultSetup($tenant);
+
+        $lines = [];
+        $total = '0.00';
+
+        foreach (['inventory_asset', 'purchase_expense'] as $mappingKey) {
+            $amount = $this->money($debitAmounts[$mappingKey] ?? '0');
+            if (bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+                continue;
+            }
+
+            $lines[] = $this->line(
+                $this->accountId($mappingKey, $tenant),
+                $amount,
+                '0.00',
+                $mappingKey === 'inventory_asset' ? 'Penerimaan persediaan' : 'Pembelian non-persediaan'
+            );
+            $total = bcadd($total, $amount, self::MONEY_SCALE);
+        }
+
+        if (bccomp($total, '0.00', self::MONEY_SCALE) <= 0) {
+            return null;
+        }
+
+        $lines[] = $this->line(
+            $this->accountId('grni', $tenant),
+            '0.00',
+            $total,
+            'Akrual barang diterima belum ditagih'
+        );
+
+        return $this->postJournal(
+            'goods_receipt',
+            $receiptId,
+            'goods_receipt_post',
+            $receiptNumber,
+            $receiptDate,
+            'Penerimaan barang ' . $receiptNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Purchase Invoice posting clears GRNI, recognizes price differences and
+     * input tax, and credits Accounts Payable.
+     */
+    public function postPurchaseInvoice(
+        int $invoiceId,
+        string $invoiceNumber,
+        string $invoiceDate,
+        int $supplierId,
+        string $subtotal,
+        string $discount,
+        string $tax,
+        string $otherCharges,
+        string $grniAmount,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+
+        $subtotal = $this->money($subtotal);
+        $discount = $this->money($discount);
+        $tax = $this->money($tax);
+        $otherCharges = $this->money($otherCharges);
+        $grniAmount = $this->money($grniAmount);
+
+        $netPurchase = bcadd(
+            bcsub($subtotal, $discount, self::MONEY_SCALE),
+            $otherCharges,
+            self::MONEY_SCALE
+        );
+        if (bccomp($netPurchase, '0.00', self::MONEY_SCALE) < 0) {
+            throw new RuntimeException('Nilai bersih invoice tidak boleh negatif.');
+        }
+
+        $totalPayable = bcadd($netPurchase, $tax, self::MONEY_SCALE);
+        $variance = bcsub($netPurchase, $grniAmount, self::MONEY_SCALE);
+
+        $lines = [];
+        if (bccomp($grniAmount, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('grni', $tenant),
+                $grniAmount,
+                '0.00',
+                'Penyelesaian akrual Goods Receipt'
+            );
+        }
+
+        if (bccomp($variance, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('purchase_price_variance', $tenant),
+                $variance,
+                '0.00',
+                'Selisih harga invoice terhadap penerimaan'
+            );
+        } elseif (bccomp($variance, '0.00', self::MONEY_SCALE) < 0) {
+            $lines[] = $this->line(
+                $this->accountId('purchase_price_variance', $tenant),
+                '0.00',
+                bcmul($variance, '-1', self::MONEY_SCALE),
+                'Selisih harga invoice terhadap penerimaan'
+            );
+        }
+
+        if (bccomp($tax, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('input_tax', $tenant),
+                $tax,
+                '0.00',
+                'Pajak masukan invoice pembelian'
+            );
+        }
+
+        if (bccomp($totalPayable, '0.00', self::MONEY_SCALE) <= 0) {
+            throw new RuntimeException('Nilai utang invoice harus lebih besar dari nol.');
+        }
+
+        $lines[] = $this->line(
+            $this->accountId('accounts_payable', $tenant),
+            '0.00',
+            $totalPayable,
+            'Utang supplier ' . $invoiceNumber,
+            'supplier',
+            $supplierId
+        );
+
+        return $this->postJournal(
+            'purchase_invoice',
+            $invoiceId,
+            'purchase_invoice_post',
+            $invoiceNumber,
+            $invoiceDate,
+            'Pengakuan invoice pembelian ' . $invoiceNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Allocated payments debit AP. Unallocated payments debit supplier
+     * advances. Both credit the mapped cash/bank account.
+     */
+    public function postSupplierPayment(
+        int $paymentId,
+        string $paymentNumber,
+        string $paymentDate,
+        int $supplierId,
+        string $amount,
+        string $paymentMethod,
+        bool $allocatedToInvoice,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+
+        $amount = $this->money($amount);
+        if (bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+            throw new RuntimeException('Nominal pembayaran akuntansi harus lebih besar dari nol.');
+        }
+
+        $methodKey = strtolower(trim($paymentMethod));
+        if ($methodKey === '' || preg_match('/^[a-z0-9_-]{1,40}$/', $methodKey) !== 1) {
+            throw new RuntimeException('Metode pembayaran tidak dapat dipetakan ke akun kas/bank.');
+        }
+
+        $cashAccountId = $this->accountId('cash_account:' . $methodKey, $tenant);
+        $debitKey = $allocatedToInvoice ? 'accounts_payable' : 'supplier_advance';
+        $debitLabel = $allocatedToInvoice ? 'Pelunasan utang supplier' : 'Uang muka supplier';
+
+        $lines = [
+            $this->line(
+                $this->accountId($debitKey, $tenant),
+                $amount,
+                '0.00',
+                $debitLabel,
+                'supplier',
+                $supplierId
+            ),
+            $this->line(
+                $cashAccountId,
+                '0.00',
+                $amount,
+                'Pengeluaran kas/bank metode ' . $paymentMethod
+            ),
+        ];
+
+        return $this->postJournal(
+            'supplier_payment',
+            $paymentId,
+            'supplier_payment_post',
+            $paymentNumber,
+            $paymentDate,
+            'Pembayaran supplier ' . $paymentNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    public function reversePurchaseInvoice(int $invoiceId, string $invoiceNumber, int $userId, array $tenant): ?int
+    {
+        $original = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'purchase_invoice')
+            ->where('source_id', $invoiceId)
+            ->where('journal_code', 'purchase_invoice_post')
+            ->where('status', 'posted')
+            ->get()
+            ->getRowArray();
+
+        if (!$original) {
+            return null;
+        }
+
+        $existingReversal = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'purchase_invoice')
+            ->where('source_id', $invoiceId)
+            ->where('journal_code', 'purchase_invoice_void')
+            ->get()
+            ->getRowArray();
+
+        if ($existingReversal) {
+            return (int) $existingReversal['id'];
+        }
+
+        $originalLines = $this->db->table('journal_lines')
+            ->where('journal_entry_id', (int) $original['id'])
+            ->orderBy('line_number', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $lines = [];
+        foreach ($originalLines as $line) {
+            $lines[] = [
+                'account_id' => (int) $line['account_id'],
+                'debit' => (string) $line['credit'],
+                'credit' => (string) $line['debit'],
+                'description' => 'Pembalikan: ' . (string) ($line['description'] ?? ''),
+                'partner_type' => $line['partner_type'] ?? null,
+                'partner_id' => $line['partner_id'] ?? null,
+            ];
+        }
+
+        return $this->postJournal(
+            'purchase_invoice',
+            $invoiceId,
+            'purchase_invoice_void',
+            'VOID-' . $invoiceNumber,
+            date('Y-m-d'),
+            'Pembalikan invoice pembelian ' . $invoiceNumber,
+            $lines,
+            $userId,
+            $tenant,
+            (int) $original['id']
+        );
+    }
+
+    public function getChartOfAccounts(): array
+    {
+        $tenant = $this->currentTenant();
+        $this->ensureDefaultSetup($tenant);
+
+        return $this->db->table('chart_of_accounts')
+            ->where('organization_id', $tenant['organization_id'])
+            ->orderBy('code', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    public function getAccountMappings(): array
+    {
+        $tenant = $this->currentTenant();
+        $this->ensureDefaultSetup($tenant);
+
+        return $this->db->query(
+            'SELECT m.id, m.mapping_key, m.organization_unit_id, m.account_id,
+                    a.code AS account_code, a.name AS account_name
+             FROM accounting_account_mappings m
+             INNER JOIN chart_of_accounts a ON a.id = m.account_id
+             WHERE m.organization_id = ?
+               AND m.organization_unit_id IN (0, ?)
+             ORDER BY m.mapping_key, m.organization_unit_id',
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+    }
+
+    public function updateAccountMapping(string $mappingKey, int $accountId, bool $unitSpecific = false): void
+    {
+        $tenant = $this->currentTenant();
+        $this->ensureDefaultSetup($tenant);
+
+        if (!$this->isAllowedMappingKey($mappingKey) || $accountId < 1) {
+            throw new RuntimeException('Pemetaan akun tidak valid.');
+        }
+
+        $account = $this->db->table('chart_of_accounts')
+            ->where('id', $accountId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('is_active', 1)
+            ->where('allow_posting', 1)
+            ->get()
+            ->getRowArray();
+
+        if (!$account) {
+            throw new RuntimeException('Akun tidak ditemukan atau tidak dapat menerima posting pada organisasi aktif.');
+        }
+
+        $scopeUnitId = $unitSpecific ? $tenant['organization_unit_id'] : 0;
+        $this->db->query(
+            'INSERT INTO accounting_account_mappings
+                (organization_id, organization_unit_id, mapping_key, account_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, NOW(), NOW())
+             ON DUPLICATE KEY UPDATE account_id = VALUES(account_id), updated_at = NOW()',
+            [$tenant['organization_id'], $scopeUnitId, $mappingKey, $accountId]
+        );
+    }
+
+    public function getJournalEntries(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(10, (int) ($filters['per_page'] ?? 25)));
+        $builder = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id']);
+
+        if (!empty($filters['date_from'])) {
+            $builder->where('journal_date >=', $filters['date_from']);
+        }
+        if (!empty($filters['date_to'])) {
+            $builder->where('journal_date <=', $filters['date_to']);
+        }
+        if (!empty($filters['search'])) {
+            $builder->groupStart()
+                ->like('journal_number', trim((string) $filters['search']))
+                ->orLike('description', trim((string) $filters['search']))
+                ->orLike('source_number', trim((string) $filters['search']))
+            ->groupEnd();
+        }
+
+        $total = (clone $builder)->countAllResults();
+        $items = $builder->orderBy('journal_date', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->limit($perPage, ($page - 1) * $perPage)
+            ->get()
+            ->getResultArray();
+
+        return [
+            'items' => $items,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
+    public function getJournalDetail(int $journalId): array
+    {
+        $tenant = $this->currentTenant();
+        $journal = $this->db->table('journal_entries')
+            ->where('id', $journalId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()
+            ->getRowArray();
+
+        if (!$journal) {
+            throw new RuntimeException('Jurnal tidak ditemukan pada unit aktif.');
+        }
+
+        $journal['lines'] = $this->db->table('journal_lines jl')
+            ->select('jl.*, a.code AS account_code, a.name AS account_name')
+            ->join('chart_of_accounts a', 'a.id = jl.account_id', 'inner')
+            ->where('jl.journal_entry_id', $journalId)
+            ->where('jl.organization_id', $tenant['organization_id'])
+            ->where('jl.organization_unit_id', $tenant['organization_unit_id'])
+            ->orderBy('jl.line_number', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return $journal;
+    }
+
+    public function getTrialBalance(string $dateFrom, string $dateTo): array
+    {
+        $tenant = $this->currentTenant();
+
+        return $this->db->query(
+            'SELECT a.id AS account_id, a.code, a.name, a.account_type, a.normal_balance,
+                    COALESCE(SUM(jl.debit), 0) AS total_debit,
+                    COALESCE(SUM(jl.credit), 0) AS total_credit,
+                    COALESCE(SUM(jl.debit - jl.credit), 0) AS net_debit
+             FROM chart_of_accounts a
+             LEFT JOIN journal_lines jl
+               ON jl.account_id = a.id
+              AND jl.organization_id = a.organization_id
+              AND jl.organization_unit_id = ?
+             LEFT JOIN journal_entries je
+               ON je.id = jl.journal_entry_id
+              AND je.status = "posted"
+              AND je.journal_date BETWEEN ? AND ?
+             WHERE a.organization_id = ?
+             GROUP BY a.id, a.code, a.name, a.account_type, a.normal_balance
+             ORDER BY a.code',
+            [
+                $tenant['organization_unit_id'],
+                $dateFrom,
+                $dateTo,
+                $tenant['organization_id'],
+            ]
+        )->getResultArray();
+    }
+
+    public function getGeneralLedger(int $accountId, string $dateFrom, string $dateTo): array
+    {
+        $tenant = $this->currentTenant();
+        return $this->db->query(
+            'SELECT je.journal_date, je.journal_number, je.description AS journal_description,
+                    jl.line_number, jl.description, jl.debit, jl.credit,
+                    jl.partner_type, jl.partner_id
+             FROM journal_lines jl
+             INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+             INNER JOIN chart_of_accounts a ON a.id = jl.account_id
+             WHERE jl.account_id = ?
+               AND jl.organization_id = ?
+               AND jl.organization_unit_id = ?
+               AND je.status = "posted"
+               AND je.journal_date BETWEEN ? AND ?
+               AND a.organization_id = ?
+             ORDER BY je.journal_date, je.id, jl.line_number',
+            [
+                $accountId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $dateFrom,
+                $dateTo,
+                $tenant['organization_id'],
+            ]
+        )->getResultArray();
+    }
+
+    private function postJournal(
+        string $sourceType,
+        int $sourceId,
+        string $journalCode,
+        string $sourceNumber,
+        string $journalDate,
+        string $description,
+        array $lines,
+        int $userId,
+        array $tenant,
+        ?int $reversedFromId = null
+    ): int {
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('journal_code', $journalCode)
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            return (int) $existing['id'];
+        }
+
+        $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
+        $totalDebit = '0.00';
+        $totalCredit = '0.00';
+        $normalizedLines = [];
+
+        foreach ($lines as $line) {
+            $debit = $this->money($line['debit'] ?? '0');
+            $credit = $this->money($line['credit'] ?? '0');
+            if (
+                bccomp($debit, '0.00', self::MONEY_SCALE) < 0
+                || bccomp($credit, '0.00', self::MONEY_SCALE) < 0
+                || (bccomp($debit, '0.00', self::MONEY_SCALE) > 0 && bccomp($credit, '0.00', self::MONEY_SCALE) > 0)
+                || (bccomp($debit, '0.00', self::MONEY_SCALE) === 0 && bccomp($credit, '0.00', self::MONEY_SCALE) === 0)
+            ) {
+                throw new RuntimeException('Baris jurnal harus memiliki debit atau kredit positif, tidak keduanya.');
+            }
+
+            $this->assertPostingAccount((int) $line['account_id'], $tenant);
+            $totalDebit = bcadd($totalDebit, $debit, self::MONEY_SCALE);
+            $totalCredit = bcadd($totalCredit, $credit, self::MONEY_SCALE);
+            $normalizedLines[] = [
+                'account_id' => (int) $line['account_id'],
+                'description' => $line['description'] ?? null,
+                'debit' => $debit,
+                'credit' => $credit,
+                'partner_type' => $line['partner_type'] ?? null,
+                'partner_id' => $line['partner_id'] ?? null,
+            ];
+        }
+
+        if ($normalizedLines === [] || bccomp($totalDebit, $totalCredit, self::MONEY_SCALE) !== 0) {
+            throw new RuntimeException('Jurnal tidak seimbang. Total debit dan kredit harus sama.');
+        }
+
+        $this->db->table('journal_entries')->insert([
+            'organization_id' => $tenant['organization_id'],
+            'organization_unit_id' => $tenant['organization_unit_id'],
+            'journal_number' => 'PENDING',
+            'journal_date' => $journalDate,
+            'period_id' => $periodId,
+            'description' => $description,
+            'source_type' => $sourceType,
+            'source_id' => $sourceId,
+            'source_number' => $sourceNumber,
+            'journal_code' => $journalCode,
+            'status' => 'posted',
+            'total_debit' => $totalDebit,
+            'total_credit' => $totalCredit,
+            'reversed_from_id' => $reversedFromId,
+            'posted_at' => date('Y-m-d H:i:s'),
+            'posted_by' => $userId,
+            'created_at' => date('Y-m-d H:i:s'),
+            'created_by' => $userId,
+        ]);
+
+        $journalId = (int) $this->db->insertID();
+        if ($journalId < 1) {
+            throw new RuntimeException('Gagal membuat header jurnal.');
+        }
+
+        $journalNumber = sprintf('JRN-%s-%08d', str_replace('-', '', substr($journalDate, 0, 7)), $journalId);
+        $this->db->table('journal_entries')
+            ->where('id', $journalId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->update(['journal_number' => $journalNumber]);
+
+        foreach ($normalizedLines as $index => $line) {
+            $this->db->table('journal_lines')->insert([
+                'journal_entry_id' => $journalId,
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'line_number' => $index + 1,
+                'account_id' => $line['account_id'],
+                'description' => $line['description'],
+                'debit' => $line['debit'],
+                'credit' => $line['credit'],
+                'partner_type' => $line['partner_type'],
+                'partner_id' => $line['partner_id'],
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        if ($this->db->transStatus() === false) {
+            throw new RuntimeException('Gagal menyimpan jurnal akuntansi.');
+        }
+
+        return $journalId;
+    }
+
+    private function lockOrCreatePeriod(string $date, array $tenant): int
+    {
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($date, 0, 10));
+        if (!$parsed || $parsed->format('Y-m-d') !== substr($date, 0, 10)) {
+            throw new RuntimeException('Tanggal jurnal tidak valid.');
+        }
+
+        $year = (int) $parsed->format('Y');
+        $month = (int) $parsed->format('m');
+        $start = $parsed->modify('first day of this month')->format('Y-m-d');
+        $end = $parsed->modify('last day of this month')->format('Y-m-d');
+
+        $this->db->query(
+            'INSERT IGNORE INTO accounting_periods
+                (organization_id, organization_unit_id, period_year, period_month, start_date, end_date, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, "open", NOW(), NOW())',
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $year, $month, $start, $end]
+        );
+
+        $period = $this->db->query(
+            'SELECT id, status FROM accounting_periods
+             WHERE organization_id = ? AND organization_unit_id = ?
+               AND period_year = ? AND period_month = ?
+             FOR UPDATE',
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $year, $month]
+        )->getRowArray();
+
+        if (!$period || $period['status'] !== 'open') {
+            throw new RuntimeException('Periode akuntansi tidak tersedia atau sudah ditutup.');
+        }
+
+        return (int) $period['id'];
+    }
+
+    private function accountId(string $mappingKey, array $tenant): int
+    {
+        $row = $this->db->query(
+            'SELECT account_id FROM accounting_account_mappings
+             WHERE organization_id = ? AND organization_unit_id IN (0, ?)
+               AND mapping_key = ?
+             ORDER BY organization_unit_id DESC
+             LIMIT 1',
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $mappingKey]
+        )->getRowArray();
+
+        if (!$row) {
+            throw new RuntimeException('Pemetaan akun belum tersedia: ' . $mappingKey . '. Atur pemetaan pada modul Accounting.');
+        }
+
+        return (int) $row['account_id'];
+    }
+
+    private function assertPostingAccount(int $accountId, array $tenant): void
+    {
+        $account = $this->db->table('chart_of_accounts')
+            ->select('id')
+            ->where('id', $accountId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('is_active', 1)
+            ->where('allow_posting', 1)
+            ->get()
+            ->getRowArray();
+
+        if (!$account) {
+            throw new RuntimeException('Akun jurnal tidak aktif, tidak dapat menerima posting, atau bukan milik organisasi aktif.');
+        }
+    }
+
+    private function line(
+        int $accountId,
+        string $debit,
+        string $credit,
+        string $description,
+        ?string $partnerType = null,
+        ?int $partnerId = null
+    ): array {
+        return [
+            'account_id' => $accountId,
+            'debit' => $debit,
+            'credit' => $credit,
+            'description' => $description,
+            'partner_type' => $partnerType,
+            'partner_id' => $partnerId,
+        ];
+    }
+
+    private function money(mixed $value): string
+    {
+        if (!is_numeric($value) || !is_finite((float) $value)) {
+            throw new RuntimeException('Nilai akuntansi harus berupa angka yang valid.');
+        }
+
+        return bcadd((string) $value, '0', self::MONEY_SCALE);
+    }
+
+    private function isAllowedMappingKey(string $key): bool
+    {
+        return in_array($key, [
+            'inventory_asset',
+            'grni',
+            'accounts_payable',
+            'supplier_advance',
+            'input_tax',
+            'purchase_price_variance',
+            'purchase_expense',
+        ], true) || preg_match('/^cash_account:[a-z0-9_-]{1,40}$/', $key) === 1;
+    }
+}
