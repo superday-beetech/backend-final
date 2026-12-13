@@ -321,11 +321,45 @@ final class AccountingService
         int $userId,
         array $tenant
     ): int {
+        return $this->postSupplierPaymentSplit(
+            $paymentId,
+            $paymentNumber,
+            $paymentDate,
+            $supplierId,
+            $allocatedToInvoice ? $amount : '0.00',
+            $allocatedToInvoice ? '0.00' : $amount,
+            $paymentMethod,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Supports historical payments that were partially allocated before the
+     * accounting ledger was introduced.
+     */
+    public function postSupplierPaymentSplit(
+        int $paymentId,
+        string $paymentNumber,
+        string $paymentDate,
+        int $supplierId,
+        string $allocatedAmount,
+        string $advanceAmount,
+        string $paymentMethod,
+        int $userId,
+        array $tenant
+    ): int {
         $this->ensureDefaultSetup($tenant);
 
-        $amount = $this->money($amount);
-        if (bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
-            throw DomainException::validation('Nominal pembayaran akuntansi harus lebih besar dari nol.');
+        $allocatedAmount = $this->money($allocatedAmount);
+        $advanceAmount = $this->money($advanceAmount);
+        $totalAmount = bcadd($allocatedAmount, $advanceAmount, self::MONEY_SCALE);
+        if (
+            bccomp($allocatedAmount, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($advanceAmount, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($totalAmount, '0.00', self::MONEY_SCALE) <= 0
+        ) {
+            throw DomainException::validation('Pembagian nominal pembayaran supplier tidak valid.');
         }
 
         $methodKey = strtolower(trim($paymentMethod));
@@ -335,26 +369,33 @@ final class AccountingService
             throw DomainException::validation('Metode pembayaran tidak dapat dipetakan ke akun kas/bank.');
         }
 
-        $cashAccountId = $this->accountId('cash_account:' . $methodKey, $tenant);
-        $debitKey = $allocatedToInvoice ? 'accounts_payable' : 'supplier_advance';
-        $debitLabel = $allocatedToInvoice ? 'Pelunasan utang supplier' : 'Uang muka supplier';
-
-        $lines = [
-            $this->line(
-                $this->accountId($debitKey, $tenant),
-                $amount,
+        $lines = [];
+        if (bccomp($allocatedAmount, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('accounts_payable', $tenant),
+                $allocatedAmount,
                 '0.00',
-                $debitLabel,
+                'Pelunasan utang supplier',
                 'supplier',
                 $supplierId
-            ),
-            $this->line(
-                $cashAccountId,
+            );
+        }
+        if (bccomp($advanceAmount, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('supplier_advance', $tenant),
+                $advanceAmount,
                 '0.00',
-                $amount,
-                'Pengeluaran kas/bank metode ' . $paymentMethod
-            ),
-        ];
+                'Uang muka supplier',
+                'supplier',
+                $supplierId
+            );
+        }
+        $lines[] = $this->line(
+            $this->accountId('cash_account:' . $methodKey, $tenant),
+            '0.00',
+            $totalAmount,
+            'Pengeluaran kas/bank metode ' . $paymentMethod
+        );
 
         return $this->postJournal(
             'supplier_payment',
@@ -658,6 +699,240 @@ final class AccountingService
             $this->db->transRollback();
             throw $e;
         }
+    }
+
+    /**
+     * Idempotently creates journals for already-posted purchasing documents.
+     * Each source document is processed in its own transaction so one invalid
+     * historical row does not roll back the entire backfill.
+     */
+    public function backfillPurchaseCycle(int $userId, array $tenant): array
+    {
+        $this->ensureDefaultSetup($tenant);
+
+        $summary = [
+            'goods_receipts_posted' => 0,
+            'purchase_invoices_posted' => 0,
+            'supplier_payments_posted' => 0,
+            'skipped' => 0,
+            'errors' => [],
+        ];
+
+        $process = function (string $kind, int $sourceId, callable $callback) use (&$summary): void {
+            $this->db->transBegin();
+            try {
+                $posted = $callback();
+                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                    throw new RuntimeException('Transaksi backfill gagal disimpan.');
+                }
+
+                if ($posted) {
+                    $summary[$kind]++;
+                } else {
+                    $summary['skipped']++;
+                }
+            } catch (Throwable $e) {
+                $this->db->transRollback();
+                $summary['errors'][] = [
+                    'source_type' => $kind,
+                    'source_id' => $sourceId,
+                    'message' => $e->getMessage(),
+                ];
+            }
+        };
+
+        $receipts = $this->db->table('goods_receipts')
+            ->select('id, receipt_number, received_date')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'posted')
+            ->orderBy('received_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $policyService = new Modules\Inventory\Services\InventoryPolicyService($this->db);
+        foreach ($receipts as $receipt) {
+            $receiptId = (int) $receipt['id'];
+            if ($this->hasJournal('goods_receipt', $receiptId, 'goods_receipt_post', $tenant)) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            $process('goods_receipts_posted', $receiptId, function () use ($receipt, $receiptId, $tenant, $userId, $policyService): bool {
+                $items = $this->db->table('goods_receipt_items')
+                    ->where('goods_receipt_id', $receiptId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->orderBy('id', 'ASC')
+                    ->get()
+                    ->getResultArray();
+
+                $amounts = ['inventory_asset' => '0.00', 'purchase_expense' => '0.00'];
+                foreach ($items as $item) {
+                    $policy = $policyService->resolve(
+                        (int) $tenant['organization_id'],
+                        (int) $tenant['organization_unit_id'],
+                        (int) $item['product_id']
+                    );
+                    $amount = bcmul((string) $item['quantity_received'], (string) $item['unit_cost'], self::MONEY_SCALE);
+                    $key = $policy['stock_managed'] ? 'inventory_asset' : 'purchase_expense';
+                    $amounts[$key] = bcadd($amounts[$key], $amount, self::MONEY_SCALE);
+                }
+
+                return $this->postGoodsReceipt(
+                    $receiptId,
+                    (string) $receipt['receipt_number'],
+                    (string) $receipt['received_date'],
+                    $amounts,
+                    $userId,
+                    $tenant
+                ) !== null;
+            });
+        }
+
+        $invoices = $this->db->table('purchase_invoices')
+            ->select('id, invoice_number, invoice_date, supplier_id, subtotal, discount_amount, tax_amount, other_charges, total_amount')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'posted')
+            ->orderBy('invoice_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($invoices as $invoice) {
+            $invoiceId = (int) $invoice['id'];
+            if ($this->hasJournal('purchase_invoice', $invoiceId, 'purchase_invoice_post', $tenant)) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            $process('purchase_invoices_posted', $invoiceId, function () use ($invoice, $invoiceId, $tenant, $userId): bool {
+                $grniAmount = $this->invoiceGrniAmount($invoiceId, $tenant);
+                $lineTax = $this->db->table('purchase_invoice_items')
+                    ->selectSum('tax_amount', 'total_line_tax')
+                    ->where('purchase_invoice_id', $invoiceId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->get()
+                    ->getRowArray();
+
+                $taxTotal = bcadd(
+                    (string) $invoice['tax_amount'],
+                    (string) ($lineTax['total_line_tax'] ?? '0'),
+                    self::MONEY_SCALE
+                );
+
+                $this->postPurchaseInvoice(
+                    $invoiceId,
+                    (string) $invoice['invoice_number'],
+                    (string) $invoice['invoice_date'],
+                    (int) $invoice['supplier_id'],
+                    (string) $invoice['subtotal'],
+                    (string) $invoice['discount_amount'],
+                    $taxTotal,
+                    (string) $invoice['other_charges'],
+                    (string) $invoice['total_amount'],
+                    $grniAmount,
+                    $userId,
+                    $tenant
+                );
+
+                return true;
+            });
+        }
+
+        $payments = $this->db->table('supplier_payments')
+            ->select('id, payment_number, payment_date, supplier_id, amount, payment_method')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->orderBy('payment_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($payments as $payment) {
+            $paymentId = (int) $payment['id'];
+            if ($this->hasJournal('supplier_payment', $paymentId, 'supplier_payment_post', $tenant)) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            $process('supplier_payments_posted', $paymentId, function () use ($payment, $paymentId, $tenant, $userId): bool {
+                $allocation = $this->db->table('supplier_payment_allocations')
+                    ->selectSum('allocated_amount', 'allocated_total')
+                    ->where('supplier_payment_id', $paymentId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->get()
+                    ->getRowArray();
+
+                $allocatedAmount = $this->money($allocation['allocated_total'] ?? '0');
+                $advanceAmount = bcsub((string) $payment['amount'], $allocatedAmount, self::MONEY_SCALE);
+                if (bccomp($advanceAmount, '0.00', self::MONEY_SCALE) < 0) {
+                    throw DomainException::conflict('Total alokasi historis melebihi nominal pembayaran supplier.');
+                }
+
+                $this->postSupplierPaymentSplit(
+                    $paymentId,
+                    (string) $payment['payment_number'],
+                    (string) $payment['payment_date'],
+                    (int) $payment['supplier_id'],
+                    $allocatedAmount,
+                    $advanceAmount,
+                    (string) $payment['payment_method'],
+                    $userId,
+                    $tenant
+                );
+
+                return true;
+            });
+        }
+
+        return $summary;
+    }
+
+    private function hasJournal(string $sourceType, int $sourceId, string $journalCode, array $tenant): bool
+    {
+        return $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('journal_code', $journalCode)
+            ->countAllResults() > 0;
+    }
+
+    private function invoiceGrniAmount(int $invoiceId, array $tenant): string
+    {
+        $rows = $this->db->query(
+            'SELECT pia.quantity_base_allocated, gri.unit_cost, gri.conversion_factor
+             FROM purchase_invoice_receipt_allocations pia
+             INNER JOIN purchase_invoice_items pii ON pii.id = pia.purchase_invoice_item_id
+             INNER JOIN goods_receipt_items gri ON gri.id = pia.goods_receipt_item_id
+             WHERE pii.purchase_invoice_id = ?
+               AND pia.organization_id = ?
+               AND pia.organization_unit_id = ?
+             ORDER BY pia.id ASC',
+            [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        $grniAmount = '0.00000000';
+        foreach ($rows as $row) {
+            $factor = bcadd((string) $row['conversion_factor'], '0', 8);
+            if (bccomp($factor, '0', 8) <= 0) {
+                throw DomainException::validation('Faktor konversi Goods Receipt tidak valid untuk akuntansi.');
+            }
+            $baseUnitCost = bcdiv((string) $row['unit_cost'], $factor, 8);
+            $grniAmount = bcadd(
+                $grniAmount,
+                bcmul((string) $row['quantity_base_allocated'], $baseUnitCost, 8),
+                8
+            );
+        }
+
+        return bcadd($grniAmount, '0', self::MONEY_SCALE);
     }
 
     public function getChartOfAccounts(): array
