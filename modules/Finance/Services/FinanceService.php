@@ -401,6 +401,25 @@ class FinanceService
             ]);
             $paymentId = (int) $this->db->insertID();
 
+            if ($saleId !== null || $orderId !== null) {
+                $allocationInserted = $this->db->table('customer_payment_allocations')->insert([
+                    'customer_payment_id' => $paymentId,
+                    'sale_id' => $saleId,
+                    'distribution_order_id' => $orderId,
+                    'allocated_amount' => $amount,
+                    'allocation_date' => $data['payment_date'],
+                    'notes' => $data['notes'] ?? null,
+                    'created_by' => $userId,
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                if (!$allocationInserted) {
+                    throw new RuntimeException('Gagal mencatat alokasi pembayaran pelanggan.');
+                }
+            }
+
             if ($saleId !== null) {
                 $newPaid = round((float) $sale['paid_amount'] + $amount, 2);
                 $this->db->table('sales')
