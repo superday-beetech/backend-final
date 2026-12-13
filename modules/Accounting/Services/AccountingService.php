@@ -204,6 +204,7 @@ final class AccountingService
         string $discount,
         string $tax,
         string $otherCharges,
+        string $invoiceTotal,
         string $grniAmount,
         int $userId,
         array $tenant
@@ -214,6 +215,7 @@ final class AccountingService
         $discount = $this->money($discount);
         $tax = $this->money($tax);
         $otherCharges = $this->money($otherCharges);
+        $invoiceTotal = $this->money($invoiceTotal);
         $grniAmount = $this->money($grniAmount);
 
         $netGoods = bcsub($subtotal, $discount, self::MONEY_SCALE);
@@ -222,6 +224,9 @@ final class AccountingService
         }
 
         $totalPayable = bcadd(bcadd($netGoods, $otherCharges, self::MONEY_SCALE), $tax, self::MONEY_SCALE);
+        if (bccomp($totalPayable, $invoiceTotal, self::MONEY_SCALE) !== 0) {
+            throw new RuntimeException('Total invoice tidak konsisten dengan subtotal, diskon, pajak, dan biaya tambahan.');
+        }
         $variance = bcsub($netGoods, $grniAmount, self::MONEY_SCALE);
 
         $lines = [];
