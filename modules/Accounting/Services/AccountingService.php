@@ -81,6 +81,7 @@ final class AccountingService
             ['1200', 'Persediaan', 'asset', 'debit'],
             ['1300', 'Pajak Masukan', 'asset', 'debit'],
             ['2100', 'Utang Usaha', 'liability', 'credit'],
+            ['2200', 'Utang Pajak Keluaran', 'liability', 'credit'],
             ['2110', 'Barang Diterima Belum Ditagih (GRNI)', 'liability', 'credit'],
             ['2120', 'Uang Muka Pembelian', 'asset', 'debit'],
             ['3000', 'Modal', 'equity', 'credit'],
@@ -105,6 +106,10 @@ final class AccountingService
             'inventory_asset' => '1200',
             'grni' => '2110',
             'accounts_payable' => '2100',
+            'accounts_receivable' => '1100',
+            'sales_revenue' => '4000',
+            'output_tax' => '2200',
+            'cogs' => '5000',
             'supplier_advance' => '2120',
             'input_tax' => '1300',
             'purchase_price_variance' => '5100',
@@ -114,6 +119,8 @@ final class AccountingService
             'cash_account:transfer' => '1020',
             'cash_account:debit' => '1020',
             'cash_account:credit' => '1020',
+            'cash_account:qris' => '1020',
+            'cash_account:other' => '1010',
         ];
 
         foreach ($mappingDefaults as $mappingKey => $accountCode) {
@@ -137,6 +144,84 @@ final class AccountingService
                 [$organizationId, $mappingKey, (int) $account['id']]
             );
         }
+    }
+
+    /**
+     * Post a POS sale and its inventory cost in one balanced journal.
+     */
+    public function postSale(int $saleId, string $saleNumber, string $saleDate, ?int $customerId, string $totalAmount, string $taxAmount, string $paidAmount, string $cogsAmount, ?string $paymentMethod, int $userId, array $tenant): int
+    {
+        $this->ensureDefaultSetup($tenant);
+        $total = $this->money($totalAmount);
+        $tax = $this->money($taxAmount);
+        $paid = $this->money($paidAmount);
+        $cogs = $this->money($cogsAmount);
+        $receivable = bcsub($total, $paid, self::MONEY_SCALE);
+        $netRevenue = bcsub($total, $tax, self::MONEY_SCALE);
+
+        if (bccomp($total, '0.00', 2) <= 0 || bccomp($tax, '0.00', 2) < 0 || bccomp($paid, '0.00', 2) < 0 || bccomp($receivable, '0.00', 2) < 0 || bccomp($netRevenue, '0.00', 2) < 0 || bccomp($cogs, '0.00', 2) < 0) {
+            throw DomainException::validation('Nilai penjualan atau HPP tidak valid untuk jurnal.');
+        }
+        if (bccomp($receivable, '0.00', 2) > 0 && ($customerId ?? 0) < 1) {
+            throw DomainException::validation('Penjualan kredit wajib memiliki pelanggan untuk pengakuan piutang.');
+        }
+
+        $lines = [];
+        if (bccomp($paid, '0.00', 2) > 0) {
+            $methodKey = $this->normalizeCashMethod((string) $paymentMethod);
+            $lines[] = $this->line($this->accountId('cash_account:' . $methodKey, $tenant), $paid, '0.00', 'Penerimaan pembayaran POS ' . $saleNumber);
+        }
+        if (bccomp($receivable, '0.00', 2) > 0) {
+            $lines[] = $this->line($this->accountId('accounts_receivable', $tenant), $receivable, '0.00', 'Piutang penjualan POS ' . $saleNumber, 'customer', $customerId);
+        }
+        if (bccomp($netRevenue, '0.00', 2) > 0) {
+            $lines[] = $this->line($this->accountId('sales_revenue', $tenant), '0.00', $netRevenue, 'Pendapatan penjualan POS ' . $saleNumber);
+        }
+        if (bccomp($tax, '0.00', 2) > 0) {
+            $lines[] = $this->line($this->accountId('output_tax', $tenant), '0.00', $tax, 'Pajak keluaran penjualan POS ' . $saleNumber);
+        }
+        if (bccomp($cogs, '0.00', 2) > 0) {
+            $lines[] = $this->line($this->accountId('cogs', $tenant), $cogs, '0.00', 'HPP penjualan POS ' . $saleNumber);
+            $lines[] = $this->line($this->accountId('inventory_asset', $tenant), '0.00', $cogs, 'Pengurangan persediaan POS ' . $saleNumber);
+        }
+
+        return $this->postJournal('sale', $saleId, 'sale_post', $saleNumber, substr($saleDate, 0, 10), 'Penjualan POS ' . $saleNumber, $lines, $userId, $tenant);
+    }
+
+    /** Record subsequent settlement of a posted sale's receivable. */
+    public function postCustomerPayment(int $paymentId, string $paymentNumber, string $paymentDate, int $customerId, string $amount, string $paymentMethod, int $userId, array $tenant): int
+    {
+        $this->ensureDefaultSetup($tenant);
+        $amount = $this->money($amount);
+        if (bccomp($amount, '0.00', 2) <= 0 || $customerId < 1) {
+            throw DomainException::validation('Pembayaran pelanggan tidak valid untuk jurnal.');
+        }
+        $methodKey = $this->normalizeCashMethod($paymentMethod);
+        return $this->postJournal(
+            'customer_payment',
+            $paymentId,
+            'customer_payment_post',
+            $paymentNumber,
+            $paymentDate,
+            'Pelunasan piutang pelanggan ' . $paymentNumber,
+            [
+                $this->line($this->accountId('cash_account:' . $methodKey, $tenant), $amount, '0.00', 'Penerimaan pembayaran pelanggan', 'customer', $customerId),
+                $this->line($this->accountId('accounts_receivable', $tenant), '0.00', $amount, 'Pengurangan piutang pelanggan', 'customer', $customerId),
+            ],
+            $userId,
+            $tenant
+        );
+    }
+
+    private function normalizeCashMethod(string $method): string
+    {
+        $methodKey = strtolower(trim($method));
+        $methodKey = preg_replace('/[^a-z0-9_-]+/', '_', $methodKey) ?? '';
+        $methodKey = trim($methodKey, '_-');
+        if ($methodKey === '' || strlen($methodKey) > 40) {
+            throw DomainException::validation('Metode pembayaran tidak dapat dipetakan ke akun kas/bank.');
+        }
+        return $methodKey;
     }
 
     /**
@@ -1447,6 +1532,10 @@ final class AccountingService
             'purchase_price_variance',
             'purchase_expense',
             'purchase_other_charges',
+            'accounts_receivable',
+            'sales_revenue',
+            'output_tax',
+            'cogs',
         ], true) || preg_match('/^cash_account:[a-z0-9_-]{1,40}$/', $key) === 1;
     }
 }
