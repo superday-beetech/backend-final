@@ -159,7 +159,7 @@ final class InventoryBalanceService
         $this->db->transStart();
 
         $layers = $this->db->query(
-            "SELECT id, quantity_on_hand, unit_cost
+            "SELECT id, quantity_on_hand, unit_cost, received_at, expired_at
              FROM inventory_layers
              WHERE organization_id = ?
                AND organization_unit_id = ?
@@ -192,15 +192,11 @@ final class InventoryBalanceService
             $takeQty = min($remainingToConsume, $layerQty);
             $newLayerQty = $layerQty - $takeQty;
 
-            // 3. Update atau Hapus layer
-            if ($newLayerQty <= 0.0001) {
-                $this->db->query('DELETE FROM inventory_layers WHERE id = ?', [$layerId]);
-            } else {
-                $this->db->query(
-                    'UPDATE inventory_layers SET quantity_on_hand = ?, updated_at = ? WHERE id = ?',
-                    [round($newLayerQty, 3), $now, $layerId]
-                );
-            }
+            // Keep depleted layers as valuation history; zero-quantity layers are ignored by issue queries.
+            $this->db->query(
+                'UPDATE inventory_layers SET quantity_on_hand = ?, updated_at = ? WHERE id = ?',
+                [max(0, round($newLayerQty, 3)), $now, $layerId]
+            );
 
             $consumedLayers[] = [
                 'layer_id' => $layerId,
@@ -262,7 +258,8 @@ final class InventoryBalanceService
         int $productId,
         ?int $batchId,
         float $quantityOnHand,
-        float $unitCost
+        float $unitCost,
+        ?string $expiredAt = null
     ): void {
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertNonNegative($quantityOnHand, $unitCost);
@@ -289,6 +286,86 @@ final class InventoryBalanceService
 
         if ($result === false) {
             throw new RuntimeException('Gagal menyelaraskan saldo inventory per lokasi.');
+        }
+
+        // The valuation layers must reconcile to the same physical quantity as
+        // inventory_balances; otherwise the next FIFO/FEFO issue can fail or
+        // consume stock that no longer exists after an opname adjustment.
+        $this->syncLayersToQuantity(
+            $organizationId,
+            $unitId,
+            $locationId,
+            $productId,
+            $batchId,
+            $quantity,
+            $cost,
+            $expiredAt,
+            $now
+        );
+    }
+
+    private function syncLayersToQuantity(
+        int $organizationId,
+        int $unitId,
+        int $locationId,
+        int $productId,
+        ?int $batchId,
+        float $targetQuantity,
+        float $unitCost,
+        ?string $expiredAt,
+        string $now
+    ): void {
+        $layers = $this->db->query(
+            'SELECT id, quantity_on_hand
+             FROM inventory_layers
+             WHERE organization_id = ?
+               AND organization_unit_id = ?
+               AND location_id = ?
+               AND product_id = ?
+               AND batch_id <=> ?
+               AND quantity_on_hand > 0
+             ORDER BY received_at ASC, id ASC
+             FOR UPDATE',
+            [$organizationId, $unitId, $locationId, $productId, $batchId]
+        )->getResultArray();
+
+        $layerQuantity = 0.0;
+        foreach ($layers as $layer) {
+            $layerQuantity += (float) $layer['quantity_on_hand'];
+        }
+
+        $difference = round($targetQuantity - $layerQuantity, 3);
+
+        if ($difference < -0.0005) {
+            $remaining = abs($difference);
+            foreach ($layers as $layer) {
+                if ($remaining <= 0.0001) {
+                    break;
+                }
+
+                $current = (float) $layer['quantity_on_hand'];
+                $reduction = min($remaining, $current);
+                $this->db->query(
+                    'UPDATE inventory_layers SET quantity_on_hand = ?, updated_at = ? WHERE id = ?',
+                    [max(0, round($current - $reduction, 3)), $now, (int) $layer['id']]
+                );
+                $remaining -= $reduction;
+            }
+
+            if ($remaining > 0.0005) {
+                throw new RuntimeException('Gagal menyelaraskan layer valuasi setelah stock opname.');
+            }
+        } elseif ($difference > 0.0005) {
+            $this->db->query(
+                'INSERT INTO inventory_layers
+                 (organization_id, organization_unit_id, location_id, product_id,
+                  batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $organizationId, $unitId, $locationId, $productId, $batchId,
+                    $difference, $unitCost, $now, $expiredAt, $now, $now
+                ]
+            );
         }
     }
 
