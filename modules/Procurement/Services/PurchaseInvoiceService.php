@@ -610,23 +610,59 @@ final class PurchaseInvoiceService
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->get()->getRowArray();
+            $accounting = new AccountingService($this->db);
+
+            // Ensure older, pre-ledger supplier payments first enter the advance
+            // subledger before any amount is reclassified to Accounts Payable.
+            $accounting->postSupplierPayment(
+                $paymentId,
+                (string) $payment['payment_number'],
+                (string) $payment['payment_date'],
+                (int) $payment['supplier_id'],
+                (string) $payment['amount'],
+                (string) $payment['payment_method'],
+                false,
+                $userId,
+                $tenant
+            );
+
             if ($existingAllocation) {
-                $this->db->table('supplier_payment_allocations')->where('id', (int) $existingAllocation['id'])->update([
-                    'allocated_amount' => bcadd((string) $existingAllocation['allocated_amount'], $amount, 2),
+                $allocationId = (int) $existingAllocation['id'];
+                $newAllocatedAmount = bcadd((string) $existingAllocation['allocated_amount'], $amount, 2);
+                $this->db->table('supplier_payment_allocations')->where('id', $allocationId)->update([
+                    'allocated_amount' => $newAllocatedAmount,
                     'allocation_date' => $date,
                     'notes' => $this->nullableString($data['notes'] ?? null),
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
-                return (int) $existingAllocation['id'];
+            } else {
+                $this->db->table('supplier_payment_allocations')->insert([
+                    'supplier_payment_id' => $paymentId, 'purchase_invoice_id' => $invoiceId,
+                    'allocated_amount' => $amount, 'allocation_date' => $date,
+                    'notes' => $this->nullableString($data['notes'] ?? null), 'created_by' => $userId,
+                    'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
+                    'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $allocationId = (int) $this->db->insertID();
+                $newAllocatedAmount = $amount;
             }
-            $this->db->table('supplier_payment_allocations')->insert([
-                'supplier_payment_id' => $paymentId, 'purchase_invoice_id' => $invoiceId,
-                'allocated_amount' => $amount, 'allocation_date' => $date,
-                'notes' => $this->nullableString($data['notes'] ?? null), 'created_by' => $userId,
-                'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
-                'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-            return (int) $this->db->insertID();
+
+            if ($allocationId < 1 || $this->db->transStatus() === false) {
+                throw new RuntimeException('Gagal menyimpan alokasi pembayaran supplier.');
+            }
+
+            $accounting->postSupplierPaymentAllocation(
+                $allocationId,
+                (string) $payment['payment_number'],
+                $date,
+                (int) $payment['supplier_id'],
+                $amount,
+                $newAllocatedAmount,
+                $userId,
+                $tenant
+            );
+
+            return $allocationId;
         });
     }
 
