@@ -86,17 +86,6 @@ final class InventoryBalanceService
 
         $this->db->transStart();
 
-        // A. Insert ke inventory_layers (Sumber kebenaran untuk FIFO/FEFO/LIFO)
-        $layerSql = 'INSERT INTO inventory_layers
-                     (organization_id, organization_unit_id, location_id, product_id,
-                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
-
-        $this->db->query($layerSql, [
-            $organizationId, $unitId, $locationId, $productId, $dbBatchId,
-            $quantity, $cost, $receivedAt, $expiredAt, $now, $now
-        ]);
-
         // B. Upsert ke inventory_balances (Sumber kebenaran untuk ketersediaan & reservasi cepat)
         $balanceSql = 'INSERT INTO inventory_balances
                           (organization_id, organization_unit_id, location_id, product_id,
@@ -122,6 +111,17 @@ final class InventoryBalanceService
         $this->db->query($balanceSql, [
             $organizationId, $unitId, $locationId, $productId, $dbBatchId,
             $quantity, $quantity, $cost, $now, $now
+        ]);
+
+        // Maintain the same lock order as issue and stock opname: balance first, then layer.
+        $layerSql = 'INSERT INTO inventory_layers
+                     (organization_id, organization_unit_id, location_id, product_id,
+                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+        $this->db->query($layerSql, [
+            $organizationId, $unitId, $locationId, $productId, $dbBatchId,
+            $quantity, $cost, $receivedAt, $expiredAt, $now, $now
         ]);
 
         $this->db->transComplete();
