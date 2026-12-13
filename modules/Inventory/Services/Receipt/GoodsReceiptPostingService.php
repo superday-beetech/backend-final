@@ -15,7 +15,6 @@ use Modules\Procurement\Models\GoodsReceiptModel;
 use Modules\Procurement\Models\PurchaseOrderModel;
 use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
-use Modules\Inventory\Services\InventoryScopeService;
 use Modules\Inventory\Services\Support\InventoryTenantContext;
 use Modules\Inventory\Services\Support\InventoryValidationHelpers;
 
@@ -32,7 +31,6 @@ class GoodsReceiptPostingService
     private InventoryBalanceService $inventoryBalances;
     private InventoryPolicyService $inventoryPolicies;
     private InventoryTenantContext $tenant;
-    private InventoryScopeService $scope;
 
     public function __construct()
     {
@@ -44,7 +42,6 @@ class GoodsReceiptPostingService
         $this->inventoryBalances = new InventoryBalanceService($this->db);
         $this->inventoryPolicies = new InventoryPolicyService($this->db);
         $this->tenant = new InventoryTenantContext();
-        $this->scope = new InventoryScopeService($this->db);
     }
 
     public function postGoodsReceipt(
@@ -54,11 +51,6 @@ class GoodsReceiptPostingService
         array $serialBreakdown = []
     ): array {
         $tenant = $this->tenant->current();
-
-        $batchUnitId = $this->scope->newBatchUnitId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
 
         $this->db->transBegin();
 
