@@ -449,6 +449,7 @@ class FinanceService
             if ($saleId !== null) {
                 (new AccountingService($this->db))->postCustomerPayment(
                     $paymentId,
+                    $saleId,
                     (string) $data['payment_number'],
                     (string) $data['payment_date'],
                     $customerId,
