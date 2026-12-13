@@ -837,7 +837,15 @@ final class AccountingService
     {
         $tenant = $this->currentTenant();
         $this->assertDateRange($dateFrom, $dateTo);
-        $this->assertPostingAccount($accountId, $tenant);
+
+        $account = $this->db->table('chart_of_accounts')
+            ->where('id', $accountId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->get()
+            ->getRowArray();
+        if (!$account) {
+            throw DomainException::notFound('Akun buku besar tidak ditemukan pada organisasi aktif.');
+        }
 
         $openingRow = $this->db->query(
             'SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS opening_balance
@@ -852,6 +860,9 @@ final class AccountingService
         )->getRowArray();
 
         $openingBalance = bcadd((string) ($openingRow['opening_balance'] ?? '0'), '0', self::MONEY_SCALE);
+        if ($account['normal_balance'] === 'credit') {
+            $openingBalance = bcmul($openingBalance, '-1', self::MONEY_SCALE);
+        }
         $runningBalance = $openingBalance;
 
         $items = $this->db->query(
@@ -876,17 +887,20 @@ final class AccountingService
         )->getResultArray();
 
         foreach ($items as &$item) {
-            $runningBalance = bcadd(
-                $runningBalance,
-                bcsub((string) $item['debit'], (string) $item['credit'], self::MONEY_SCALE),
-                self::MONEY_SCALE
-            );
+            $movement = bcsub((string) $item['debit'], (string) $item['credit'], self::MONEY_SCALE);
+            if ($account['normal_balance'] === 'credit') {
+                $movement = bcmul($movement, '-1', self::MONEY_SCALE);
+            }
+            $runningBalance = bcadd($runningBalance, $movement, self::MONEY_SCALE);
             $item['running_balance'] = $runningBalance;
         }
         unset($item);
 
         return [
             'account_id' => $accountId,
+            'account_code' => $account['code'],
+            'account_name' => $account['name'],
+            'normal_balance' => $account['normal_balance'],
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
             'opening_balance' => $openingBalance,
