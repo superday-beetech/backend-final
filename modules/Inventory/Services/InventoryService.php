@@ -18,6 +18,7 @@ use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Accounting\Services\AccountingService;
 
 class InventoryService
 {
@@ -1798,6 +1799,10 @@ class InventoryService
 
             // 7. Buat batch dan stock movement dalam satuan dasar.
             $createdBatches = [];
+            $accountingAmounts = [
+                'inventory_asset' => '0.00',
+                'purchase_expense' => '0.00',
+            ];
 
             foreach ($items as $item) {
                 $itemId = (int) $item['id'];
@@ -1844,6 +1849,19 @@ class InventoryService
                         "Harga satuan receipt item {$itemId} tidak valid."
                     );
                 }
+
+                // Nilai akrual dihitung dari kuantitas dan harga pada dokumen GR.
+                $receiptLineValue = bcmul(
+                    (string) $item['quantity_received'],
+                    (string) $item['unit_cost'],
+                    2
+                );
+                $accountingKey = $policy['stock_managed'] ? 'inventory_asset' : 'purchase_expense';
+                $accountingAmounts[$accountingKey] = bcadd(
+                    $accountingAmounts[$accountingKey],
+                    $receiptLineValue,
+                    2
+                );
 
                 // Harga pokok per satuan dasar.
                 $baseUnitCost = round(
@@ -2099,7 +2117,17 @@ $allocatedQuantity = 0.0;
                 );
             }
 
-            // 10. Commit transaction.
+            // 10. Posting jurnal akrual dalam transaksi yang sama dengan stok dan status GR.
+            (new AccountingService($this->db))->postGoodsReceipt(
+                $receiptId,
+                (string) $receipt['receipt_number'],
+                (string) $receipt['received_date'],
+                $accountingAmounts,
+                $userId,
+                $tenant
+            );
+
+            // 11. Commit transaction.
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException(
                     'Transaksi inventory gagal.'
