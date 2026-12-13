@@ -459,6 +459,29 @@ final class PurchaseInvoiceService
             }
             $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
 
+            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
+                'receipt_verification_status' => 'verified', 'verified_by' => $userId,
+                'verified_at' => date('Y-m-d H:i:s'), 'status' => 'verified',
+                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        });
+    }
+
+    public function post(int $invoiceId, int $userId): void
+    {
+        $this->transaction(function () use ($invoiceId, $userId): void {
+            $tenant = $this->currentTenant();
+            $invoice = $this->findInvoice($invoiceId, $tenant);
+            if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
+                throw DomainException::conflict('Invoice harus diverifikasi sebelum diposting.');
+            }
+            $this->lockInvoiceDependencies($invoice, $tenant);
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
+                throw DomainException::conflict('Status invoice berubah sebelum posting.');
+            }
+            $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+
             // Derive the GRNI amount from the exact receipt quantities allocated
             // to this invoice, using the receipt's base-unit cost.
             $allocationRows = $this->db->query(
@@ -498,29 +521,6 @@ final class PurchaseInvoiceService
                 $userId,
                 $tenant
             );
-
-            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
-                'receipt_verification_status' => 'verified', 'verified_by' => $userId,
-                'verified_at' => date('Y-m-d H:i:s'), 'status' => 'verified',
-                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-        });
-    }
-
-    public function post(int $invoiceId, int $userId): void
-    {
-        $this->transaction(function () use ($invoiceId, $userId): void {
-            $tenant = $this->currentTenant();
-            $invoice = $this->findInvoice($invoiceId, $tenant);
-            if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
-                throw DomainException::conflict('Invoice harus diverifikasi sebelum diposting.');
-            }
-            $this->lockInvoiceDependencies($invoice, $tenant);
-            $invoice = $this->findInvoice($invoiceId, $tenant, true);
-            if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
-                throw DomainException::conflict('Status invoice berubah sebelum posting.');
-            }
-            $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'status' => 'posted', 'posted_by' => $userId, 'posted_at' => date('Y-m-d H:i:s'),
                 'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
