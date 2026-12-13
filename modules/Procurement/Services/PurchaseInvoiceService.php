@@ -8,6 +8,7 @@ use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Exceptions\DomainException;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 
@@ -457,6 +458,47 @@ final class PurchaseInvoiceService
                 throw DomainException::conflict('Invoice draft telah berubah oleh proses lain.');
             }
             $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+
+            // Derive the GRNI amount from the exact receipt quantities allocated
+            // to this invoice, using the receipt's base-unit cost.
+            $allocationRows = $this->db->query(
+                'SELECT pia.quantity_base_allocated, gri.unit_cost, gri.conversion_factor
+                 FROM purchase_invoice_receipt_allocations pia
+                 INNER JOIN purchase_invoice_items pii ON pii.id = pia.purchase_invoice_item_id
+                 INNER JOIN goods_receipt_items gri ON gri.id = pia.goods_receipt_item_id
+                 WHERE pii.purchase_invoice_id = ?
+                   AND pia.organization_id = ?
+                   AND pia.organization_unit_id = ?
+                 ORDER BY pia.id ASC',
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getResultArray();
+
+            $grniAmount = '0.00000000';
+            foreach ($allocationRows as $allocation) {
+                $factor = bcadd((string) $allocation['conversion_factor'], '0', 8);
+                if (bccomp($factor, '0', 8) <= 0) {
+                    throw DomainException::conflict('Faktor konversi Goods Receipt tidak valid untuk akuntansi.');
+                }
+
+                $baseUnitCost = bcdiv((string) $allocation['unit_cost'], $factor, 8);
+                $allocatedValue = bcmul((string) $allocation['quantity_base_allocated'], $baseUnitCost, 8);
+                $grniAmount = bcadd($grniAmount, $allocatedValue, 8);
+            }
+
+            (new AccountingService($this->db))->postPurchaseInvoice(
+                $invoiceId,
+                (string) $invoice['invoice_number'],
+                (string) $invoice['invoice_date'],
+                (int) $invoice['supplier_id'],
+                (string) $invoice['subtotal'],
+                (string) $invoice['discount_amount'],
+                (string) $invoice['tax_amount'],
+                (string) $invoice['other_charges'],
+                bcadd($grniAmount, '0', 2),
+                $userId,
+                $tenant
+            );
+
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'receipt_verification_status' => 'verified', 'verified_by' => $userId,
                 'verified_at' => date('Y-m-d H:i:s'), 'status' => 'verified',
@@ -507,6 +549,13 @@ final class PurchaseInvoiceService
             if ($invoice['status'] === 'void') {
                 throw DomainException::conflict('Invoice sudah void.');
             }
+            (new AccountingService($this->db))->reversePurchaseInvoice(
+                $invoiceId,
+                (string) $invoice['invoice_number'],
+                $userId,
+                $tenant
+            );
+
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'status' => 'void', 'void_reason' => $reason,
                 'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
