@@ -32,6 +32,8 @@ final class AddContraRevenueAccountType extends Migration
                 sort_order = VALUES(sort_order),
                 is_active = 1"
         );
+
+        $apps->query("UPDATE account_types SET sort_order = 6 WHERE code = 'expense'");
     }
 
     public function down(): void
