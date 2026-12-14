@@ -1384,7 +1384,33 @@ final class AccountingService
             return (int) $existing['id'];
         }
 
+        // Serialize postings in the same organization/unit accounting
+        // period. The source transaction must remain open while this lock is
+        // held; recheck the unique source identity after acquiring the lock.
         $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
+
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('journal_code', $journalCode)
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            $this->assertExistingJournalMatches(
+                $existing,
+                $journalDate,
+                $description,
+                $sourceNumber,
+                $totalDebit,
+                $totalCredit,
+                $normalizedLines,
+                $reversedFromId
+            );
+            return (int) $existing['id'];
+        }
 
         $this->db->table('journal_entries')->insert([
             'organization_id' => $tenant['organization_id'],
