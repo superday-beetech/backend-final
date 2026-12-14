@@ -524,11 +524,13 @@ final class AccountingService
                            AND pj.organization_id = cpa.organization_id
                            AND pj.organization_unit_id = cpa.organization_unit_id
                          WHERE cp.id = cpa.customer_payment_id
+                           AND cp.customer_id = ?
                     )',
                 [
                     $distributionOrderId,
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
+                    $customerId,
                     'customer_payment',
                     'customer_payment_post',
                     'posted',
