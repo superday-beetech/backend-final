@@ -9,6 +9,7 @@ $paths = new Config\Paths();
 $rootPath = realpath(__DIR__ . '/..') . DIRECTORY_SEPARATOR;
 
 defined('ROOTPATH') || define('ROOTPATH', $rootPath);
+defined('FCPATH') || define('FCPATH', ROOTPATH . 'public' . DIRECTORY_SEPARATOR);
 defined('APPPATH') || define('APPPATH', realpath($paths->appDirectory) . DIRECTORY_SEPARATOR);
 defined('SYSTEMPATH') || define('SYSTEMPATH', realpath($paths->systemDirectory) . DIRECTORY_SEPARATOR);
 defined('WRITEPATH') || define('WRITEPATH', realpath($paths->writableDirectory) . DIRECTORY_SEPARATOR);
