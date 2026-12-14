@@ -86,7 +86,18 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::runMigration('2026-12-14-000006_AddAccountingJournalImmutabilityGuards.php', 'Modules\Core\Database\Migrations\AddAccountingJournalImmutabilityGuards');
         self::runMigration('2026-12-14-000007_EnforceChartOfAccountsTypeConsistency.php', 'Modules\Core\Database\Migrations\EnforceChartOfAccountsTypeConsistency');
         self::runMigration('2026-12-14-000008_HardenAccountingJournalAndAccountTypeGuards.php', 'Modules\Core\Database\Migrations\HardenAccountingJournalAndAccountTypeGuards');
-    }
+
+        self::$db->query(
+            "CREATE TABLE IF NOT EXISTS document_number_types (
+                document_type VARCHAR(30) NOT NULL,
+                prefix VARCHAR(10) NOT NULL,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at DATETIME NULL,
+                updated_at DATETIME NULL,
+                PRIMARY KEY (document_type)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        self::runMigration('2026-12-14-000009_CreateCashTransferWorkflow.php', 'Modules\\Core\\Database\\Migrations\\CreateCashTransferWorkflow');    }
 
     protected function setUp(): void
     {
@@ -94,6 +105,8 @@ final class AccountingJournalIntegrationTest extends TestCase
 
         self::$db->query('SET FOREIGN_KEY_CHECKS = 0');
         foreach ([
+            'cash_transfers',
+            'document_number_types',
             'journal_lines',
             'journal_entries',
             'accounting_account_mappings',
@@ -115,6 +128,8 @@ final class AccountingJournalIntegrationTest extends TestCase
     private static function dropAccountingSchema(): void
     {
         foreach ([
+            'cash_transfers',
+            'document_number_types',
             'trg_account_types_guard_delete',
             'trg_account_types_guard_update',
             'trg_coa_account_type_guard_update',
