@@ -172,9 +172,6 @@ class FinanceApiController extends ApiController
 
 
     /**
-     * POST /api/v1/finance/customer-payments
-     */
-    /**
      * POST /api/v1/finance/cash-transfers
      */
     public function createCashTransfers(): ResponseInterface
@@ -200,6 +197,9 @@ class FinanceApiController extends ApiController
         }
     }
 
+    /**
+     * POST /api/v1/finance/customer-payments
+     */
     public function createCustomerPayments(): ResponseInterface
     {
         try {
