@@ -533,24 +533,30 @@ final class AccountingService
         if ($distributionOrderId > 0) {
             $advanceAccount = $this->accountId('customer_advance', $tenant);
             $allocated = $this->db->query(
-                'SELECT COALESCE(SUM(cpa.allocated_amount), 0) AS total
-                   FROM customer_payment_allocations cpa
-                  WHERE cpa.distribution_order_id = ?
-                    AND cpa.organization_id = ?
-                    AND cpa.organization_unit_id = ?
-                    AND EXISTS (
-                        SELECT 1
-                          FROM customer_payments cp
-                          INNER JOIN journal_entries pj
-                            ON pj.source_type = ?
-                           AND pj.source_id = cp.id
-                           AND pj.journal_code = ?
-                           AND pj.status = ?
-                           AND pj.organization_id = cpa.organization_id
-                           AND pj.organization_unit_id = cpa.organization_unit_id
-                         WHERE cp.id = cpa.customer_payment_id
-                           AND cp.customer_id = ?
-                    )',
+                'SELECT COALESCE(SUM(LEAST(alloc.allocated_amount, COALESCE(pa.amount, 0))), 0) AS total
+                   FROM (
+                        SELECT cpa.customer_payment_id, SUM(cpa.allocated_amount) AS allocated_amount
+                          FROM customer_payment_allocations cpa
+                         WHERE cpa.distribution_order_id = ?
+                           AND cpa.organization_id = ?
+                           AND cpa.organization_unit_id = ?
+                         GROUP BY cpa.customer_payment_id
+                   ) alloc
+                   INNER JOIN customer_payments cp ON cp.id = alloc.customer_payment_id
+                   INNER JOIN journal_entries pj
+                     ON pj.source_type = ?
+                    AND pj.source_id = cp.id
+                    AND pj.journal_code = ?
+                    AND pj.status = ?
+                    AND pj.organization_id = ?
+                    AND pj.organization_unit_id = ?
+                   LEFT JOIN (
+                        SELECT journal_entry_id, SUM(credit - debit) AS amount
+                          FROM journal_lines
+                         WHERE account_id = ?
+                         GROUP BY journal_entry_id
+                   ) pa ON pa.journal_entry_id = pj.id
+                  WHERE cp.customer_id = ?',
                 [
                     $distributionOrderId,
                     $tenant['organization_id'],
@@ -558,6 +564,9 @@ final class AccountingService
                     'customer_payment',
                     'customer_payment_post',
                     'posted',
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $advanceAccount,
                     $customerId,
                 ]
             )->getRowArray();
