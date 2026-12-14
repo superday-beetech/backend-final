@@ -1533,7 +1533,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'id' => 701,
             'distribution_order_id' => 900,
             'quantity' => '10.000',
-            'subtotal' => '1000.00',
+            'subtotal' => '900.00',
             'discount_amount' => '100.00',
         ]);
         self::$db->table('deliveries')->insert([
