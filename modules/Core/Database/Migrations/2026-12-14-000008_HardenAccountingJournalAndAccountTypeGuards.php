@@ -102,6 +102,11 @@ final class HardenAccountingJournalAndAccountTypeGuards extends Migration
                  LIMIT 1
                  FOR UPDATE;
 
+                IF v_status IS NULL THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+                END IF;
+
                 IF v_status = 'posted' THEN
                     SIGNAL SQLSTATE '45000'
                         SET MESSAGE_TEXT = 'Posted journal lines cannot be deleted';
@@ -272,8 +277,81 @@ final class HardenAccountingJournalAndAccountTypeGuards extends Migration
             END
         ");
 
-        // The original journal-line triggers are restored by rerunning the
-        // preceding migration; dropping hardened triggers is intentionally
-        // not automatic because that would temporarily weaken protections.
+        // Restore the journal-line guards installed by migration 000006.
+        // These are intentionally the exact pre-hardening rules.
+        $apps->query('DROP TRIGGER IF EXISTS trg_journal_lines_guard_delete');
+        $apps->query('DROP TRIGGER IF EXISTS trg_journal_lines_guard_update');
+        $apps->query('DROP TRIGGER IF EXISTS trg_journal_lines_guard_insert');
+
+        $apps->query("
+            CREATE TRIGGER trg_journal_lines_guard_insert
+            BEFORE INSERT ON journal_lines
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+                SELECT status INTO v_status
+                  FROM journal_entries
+                 WHERE id = NEW.journal_entry_id
+                   AND organization_id = NEW.organization_id
+                   AND organization_unit_id = NEW.organization_unit_id
+                 LIMIT 1;
+
+                IF v_status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cannot add lines to a posted journal';
+                END IF;
+            END
+        ");
+
+        $apps->query("
+            CREATE TRIGGER trg_journal_lines_guard_update
+            BEFORE UPDATE ON journal_lines
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_old_status VARCHAR(12) DEFAULT NULL;
+                DECLARE v_new_status VARCHAR(12) DEFAULT NULL;
+
+                SELECT status INTO v_old_status
+                  FROM journal_entries
+                 WHERE id = OLD.journal_entry_id
+                   AND organization_id = OLD.organization_id
+                   AND organization_unit_id = OLD.organization_unit_id
+                 LIMIT 1;
+
+                SELECT status INTO v_new_status
+                  FROM journal_entries
+                 WHERE id = NEW.journal_entry_id
+                   AND organization_id = NEW.organization_id
+                   AND organization_unit_id = NEW.organization_unit_id
+                 LIMIT 1;
+
+                IF v_old_status = 'posted' OR v_new_status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted journal lines are immutable';
+                END IF;
+            END
+        ");
+
+        $apps->query("
+            CREATE TRIGGER trg_journal_lines_guard_delete
+            BEFORE DELETE ON journal_lines
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+                SELECT status INTO v_status
+                  FROM journal_entries
+                 WHERE id = OLD.journal_entry_id
+                   AND organization_id = OLD.organization_id
+                   AND organization_unit_id = OLD.organization_unit_id
+                 LIMIT 1;
+
+                IF v_status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted journal lines cannot be deleted';
+                END IF;
+            END
+        ");
     }
 }
