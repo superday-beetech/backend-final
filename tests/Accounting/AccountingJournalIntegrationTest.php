@@ -1122,10 +1122,17 @@ final class AccountingJournalIntegrationTest extends TestCase
         $service = $this->service();
 
         self::$db->query('DROP TABLE IF EXISTS customer_payment_allocations');
+        self::$db->query('DROP TABLE IF EXISTS customer_payments');
         self::$db->query('DROP TABLE IF EXISTS deliveries');
+        self::$db->query(
+            'CREATE TABLE customer_payments (
+                id BIGINT UNSIGNED PRIMARY KEY
+            ) ENGINE=InnoDB'
+        );
         self::$db->query(
             'CREATE TABLE customer_payment_allocations (
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                customer_payment_id BIGINT UNSIGNED NOT NULL,
                 distribution_order_id BIGINT UNSIGNED NOT NULL,
                 organization_id BIGINT UNSIGNED NOT NULL,
                 organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -1140,7 +1147,19 @@ final class AccountingJournalIntegrationTest extends TestCase
                 organization_unit_id BIGINT UNSIGNED NOT NULL
             ) ENGINE=InnoDB'
         );
+        self::$db->table('customer_payments')->insert(['id' => 700]);
+        $this->inTransaction(fn () => $service->postCustomerAdvance(
+            700,
+            'CP-700',
+            '2026-12-14',
+            77,
+            '400.00',
+            'cash',
+            1,
+            self::TENANT
+        ));
         self::$db->table('customer_payment_allocations')->insert([
+            'customer_payment_id' => 700,
             'distribution_order_id' => 900,
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
