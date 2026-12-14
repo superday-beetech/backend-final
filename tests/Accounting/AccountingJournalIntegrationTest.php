@@ -1210,7 +1210,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'distribution_order_id' => 900,
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
-            'allocated_amount' => '400.00',
+            'allocated_amount' => '500.00',
         ]);
         $this->inTransaction(fn () => $service->postCustomerAdvance(
             700,
