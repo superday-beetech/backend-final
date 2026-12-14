@@ -721,7 +721,7 @@ class DeliveryService
             // Post revenue, output tax and batch-cost COGS atomically with stock.
             $deliveryLines = $this->db->query(
                 'SELECT di.quantity_dispatched, oi.quantity AS ordered_quantity,
-                        oi.subtotal AS item_subtotal
+                        oi.subtotal AS item_subtotal, oi.discount_amount AS item_discount
                    FROM delivery_items di
                    INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
                   WHERE di.delivery_id = ?
