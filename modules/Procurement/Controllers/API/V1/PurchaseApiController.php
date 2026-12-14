@@ -336,6 +336,27 @@ class PurchaseApiController extends ApiController
     }
 
     /**
+     * GET /purchase-api/number-preview
+     */
+    public function numberPreview()
+    {
+        try {
+            return $this->apiOk(
+                [
+                    'order_number' => $this->procurementService
+                        ->previewPurchaseNumber(),
+                ],
+                'Preview nomor Purchase Order berhasil dibuat.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException(
+                $e,
+                'Gagal membuat preview nomor Purchase Order.'
+            );
+        }
+    }
+
+    /**
      * POST /purchase-orders
      */
     public function create()
