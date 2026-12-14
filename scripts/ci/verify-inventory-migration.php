@@ -72,10 +72,20 @@ $product = $location === null
           AND ib.organization_unit_id = ?
           AND ib.location_id = ?
           AND ib.batch_id IS NULL
+         LEFT JOIN inventory_layers il
+           ON il.product_id = p.id
+          AND il.organization_id = ?
+          AND il.organization_unit_id = ?
+          AND il.location_id = ?
+          AND il.batch_id IS NULL
          WHERE ib.id IS NULL
+           AND il.id IS NULL
          ORDER BY p.id ASC
          LIMIT 1',
         [
+            (int) $location['organization_id'],
+            (int) $location['organization_unit_id'],
+            (int) $location['id'],
             (int) $location['organization_id'],
             (int) $location['organization_unit_id'],
             (int) $location['id'],
