@@ -593,6 +593,92 @@ final class AccountingService
     }
 
     /**
+     * Transfer funds between two mapped cash/bank accounts.
+     * Optional bank fees are recognized as operating expense in the same journal.
+     */
+    public function postCashTransfer(
+        int $transferId,
+        string $transferNumber,
+        string $transferDate,
+        string $fromPaymentMethod,
+        string $toPaymentMethod,
+        string $amount,
+        string $feeAmount,
+        ?string $feePaymentMethod,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $amount = $this->money($amount);
+        $fee = $this->money($feeAmount);
+
+        if (
+            $transferId < 1
+            || $userId < 1
+            || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($fee, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai transfer kas/bank tidak valid.');
+        }
+
+        $fromKey = $this->normalizeCashMethod($fromPaymentMethod);
+        $toKey = $this->normalizeCashMethod($toPaymentMethod);
+        $fromAccountId = $this->accountId('cash_account:' . $fromKey, $tenant);
+        $toAccountId = $this->accountId('cash_account:' . $toKey, $tenant);
+
+        if ($fromAccountId === $toAccountId) {
+            throw DomainException::validation('Rekening asal dan tujuan harus menggunakan akun kas/bank yang berbeda.');
+        }
+
+        $lines = [
+            $this->line(
+                $toAccountId,
+                $amount,
+                '0.00',
+                'Penerimaan transfer ke rekening ' . $toPaymentMethod
+            ),
+            $this->line(
+                $fromAccountId,
+                '0.00',
+                $amount,
+                'Pengeluaran transfer dari rekening ' . $fromPaymentMethod
+            ),
+        ];
+
+        if (bccomp($fee, '0.00', self::MONEY_SCALE) > 0) {
+            $feeMethod = $this->normalizeCashMethod(
+                $feePaymentMethod !== null && trim($feePaymentMethod) !== ''
+                    ? $feePaymentMethod
+                    : $fromPaymentMethod
+            );
+            $lines[] = $this->line(
+                $this->accountId('operating_expense', $tenant),
+                $fee,
+                '0.00',
+                'Biaya administrasi transfer ' . $transferNumber
+            );
+            $lines[] = $this->line(
+                $this->accountId('cash_account:' . $feeMethod, $tenant),
+                '0.00',
+                $fee,
+                'Pembayaran biaya administrasi transfer'
+            );
+        }
+
+        return $this->postJournal(
+            'cash_transfer',
+            $transferId,
+            'cash_transfer_post',
+            $transferNumber,
+            substr($transferDate, 0, 10),
+            'Transfer kas/bank ' . $transferNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
      * Post an operational expense and its cash/bank settlement atomically
      * with the source expense record.
      */
