@@ -1541,11 +1541,13 @@ final class AccountingService
             throw DomainException::validation('Pemetaan akun tidak valid.');
         }
 
-        $account = $this->db->table('chart_of_accounts')
-            ->where('id', $accountId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('is_active', 1)
-            ->where('allow_posting', 1)
+        $account = $this->db->table('chart_of_accounts a')
+            ->select('a.id, a.account_type, a.normal_balance, a.account_type_id, at.code AS master_account_type, at.normal_balance AS master_normal_balance')
+            ->join('account_types at', 'at.id = a.account_type_id', 'inner')
+            ->where('a.id', $accountId)
+            ->where('a.organization_id', $tenant['organization_id'])
+            ->where('a.is_active', 1)
+            ->where('a.allow_posting', 1)
             ->get()
             ->getRowArray();
 
@@ -1555,8 +1557,10 @@ final class AccountingService
 
         $expected = $this->mappingAccountRule($mappingKey);
         if (
-            $account['account_type'] !== $expected['account_type']
-            || $account['normal_balance'] !== $expected['normal_balance']
+            $account['master_account_type'] !== $expected['account_type']
+            || $account['master_normal_balance'] !== $expected['normal_balance']
+            || $account['account_type'] !== $account['master_account_type']
+            || $account['normal_balance'] !== $account['master_normal_balance']
         ) {
             throw DomainException::validation(sprintf(
                 'Mapping %s harus menggunakan akun %s dengan saldo normal %s.',
@@ -2045,12 +2049,13 @@ final class AccountingService
 
     private function assertPostingAccount(int $accountId, array $tenant): void
     {
-        $account = $this->db->table('chart_of_accounts')
-            ->select('id, account_type, normal_balance')
-            ->where('id', $accountId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('is_active', 1)
-            ->where('allow_posting', 1)
+        $account = $this->db->table('chart_of_accounts a')
+            ->select('a.id, a.account_type, a.normal_balance, at.code AS master_account_type, at.normal_balance AS master_normal_balance')
+            ->join('account_types at', 'at.id = a.account_type_id', 'inner')
+            ->where('a.id', $accountId)
+            ->where('a.organization_id', $tenant['organization_id'])
+            ->where('a.is_active', 1)
+            ->where('a.allow_posting', 1)
             ->get()
             ->getRowArray();
 
@@ -2058,19 +2063,11 @@ final class AccountingService
             throw DomainException::validation('Akun jurnal tidak aktif, tidak dapat menerima posting, atau bukan milik organisasi aktif.');
         }
 
-        $normalBalances = [
-            'asset' => 'debit',
-            'liability' => 'credit',
-            'equity' => 'credit',
-            'revenue' => 'credit',
-            'contra_revenue' => 'debit',
-            'expense' => 'debit',
-        ];
         if (
-            !isset($normalBalances[$account['account_type']])
-            || $normalBalances[$account['account_type']] !== $account['normal_balance']
+            $account['account_type'] !== $account['master_account_type']
+            || $account['normal_balance'] !== $account['master_normal_balance']
         ) {
-            throw DomainException::validation('Kelompok dan saldo normal akun jurnal tidak konsisten.');
+            throw DomainException::validation('Kelompok dan saldo normal akun jurnal tidak konsisten dengan master tipe akun.');
         }
     }
 
@@ -2168,6 +2165,7 @@ final class AccountingService
             'grni',
             'accounts_payable',
             'supplier_advance',
+            'supplier_return_receivable',
             'customer_advance',
             'input_tax',
             'purchase_price_variance',
@@ -2176,8 +2174,10 @@ final class AccountingService
             'operating_expense',
             'accounts_receivable',
             'sales_revenue',
+            'stock_adjustment_gain',
             'output_tax',
             'cogs',
+            'stock_adjustment_loss',
         ], true) || preg_match('/^cash_account:[a-z0-9_-]{1,40}$/', $key) === 1;
     }
 }
