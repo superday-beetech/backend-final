@@ -3981,6 +3981,37 @@ CREATE TABLE IF NOT EXISTS `journal_lines` (
   CONSTRAINT `fk_journal_line_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+
+--
+-- Finance cash/bank transfer source documents
+--
+CREATE TABLE IF NOT EXISTS `cash_transfers` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `transfer_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transfer_date` date NOT NULL,
+  `from_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` decimal(18,2) NOT NULL,
+  `fee_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `fee_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reference_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'posted',
+  `posted_at` datetime NOT NULL,
+  `posted_by` bigint UNSIGNED NOT NULL,
+  `created_by` bigint UNSIGNED NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cash_transfer_number` (`organization_id`,`organization_unit_id`,`transfer_number`),
+  KEY `idx_cash_transfer_date` (`organization_id`,`organization_unit_id`,`transfer_date`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `document_number_types`
+  (`document_type`,`prefix`,`is_active`,`created_at`,`updated_at`)
+VALUES ('cash_transfer','CT',1,NOW(),NOW());
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
