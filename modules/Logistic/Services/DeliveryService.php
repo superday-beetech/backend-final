@@ -751,8 +751,12 @@ class DeliveryService
             }
 
             $headerDiscount = max(0.0, (float) $order['discount_amount'] - $itemDiscountTotal);
+            $netBeforeHeaderDiscount = max(0.0, $allItemSubtotal - $itemDiscountTotal);
+            if ($netBeforeHeaderDiscount <= 0) {
+                throw new InvalidArgumentException('Dasar alokasi diskon pesanan tidak valid.');
+            }
             $netRevenue = max(0.0, $deliveredItemSubtotal
-                - ($headerDiscount * ($deliveredItemSubtotal / $allItemSubtotal)));
+                - ($headerDiscount * ($deliveredItemSubtotal / $netBeforeHeaderDiscount)));
             $totalNetOrder = max(0.0, (float) $order['subtotal'] - (float) $order['discount_amount']);
             if ($totalNetOrder <= 0 || $netRevenue <= 0) {
                 throw new InvalidArgumentException('Nilai bersih pesanan tidak valid untuk pengakuan pendapatan.');
