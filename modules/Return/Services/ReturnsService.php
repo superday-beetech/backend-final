@@ -8,6 +8,7 @@ use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 
@@ -303,6 +304,7 @@ class ReturnsService
             }
 
             $totalReturned = 0.0;
+            $totalReturnAmount = '0.00';
 
             foreach ($items as $item) {
                 $receiptItemId = (int) $item['goods_receipt_item_id'];
@@ -454,7 +456,25 @@ class ReturnsService
                 ]);
 
                 $totalReturned += $quantity;
+                $lineValue = bcmul(
+                    number_format($quantity, 3, '.', ''),
+                    number_format((float) $item['unit_cost'], 6, '.', ''),
+                    2
+                );
+                $totalReturnAmount = bcadd($totalReturnAmount, $lineValue, 2);
             }
+
+            // Retur barang mengurangi nilai persediaan dan membentuk piutang/nota
+            // kredit kepada supplier. Tetap satu transaksi dengan mutasi stok.
+            (new AccountingService($this->db))->postPurchaseReturn(
+                $returnId,
+                (string) $return['return_number'],
+                (string) $return['return_date'],
+                (int) $return['supplier_id'],
+                $totalReturnAmount,
+                $userId,
+                $tenant
+            );
 
             // 10. Posting dokumen retur.
             $this->db->table('purchase_returns')
@@ -619,6 +639,7 @@ class ReturnsService
             }
 
             $restockedQuantity = 0.0;
+            $restockedCogs = 0.0;
 
             foreach ($items as $item) {
                 $deliveryItemId = (int) $item['delivery_item_id'];
@@ -764,10 +785,115 @@ class ReturnsService
                     ]);
 
                     $restockedQuantity += $quantity;
+                    $restockedCogs += $quantity * (float) $batch['unit_cost'];
                 }
             }
 
-            // 5. Posting dokumen retur.
+            // Derive the credited sales value from the original order pricing,
+            // including line discounts, order-level discount and prorated tax.
+            $deliveryOrder = $this->db->table('deliveries d')
+                ->select('o.*')
+                ->join(
+                    'distribution_orders o',
+                    'o.id = d.distribution_order_id
+                     AND o.organization_id = d.organization_id
+                     AND o.organization_unit_id = d.organization_unit_id',
+                    'inner',
+                    false
+                )
+                ->where('d.id', (int) $return['delivery_id'])
+                ->where('d.organization_id', $tenant['organization_id'])
+                ->where('d.organization_unit_id', $tenant['organization_unit_id'])
+                ->get()
+                ->getRowArray();
+
+            if (!$deliveryOrder) {
+                throw new RuntimeException('Pesanan asal Sales Return tidak ditemukan.');
+            }
+
+            $orderItems = $this->db->table('distribution_items')
+                ->where('distribution_order_id', (int) $deliveryOrder['id'])
+                ->orderBy('id', 'ASC')
+                ->get()
+                ->getResultArray();
+
+            $allItemSubtotal = 0.0;
+            $itemDiscountTotal = 0.0;
+            foreach ($orderItems as $orderItem) {
+                $allItemSubtotal += (float) $orderItem['subtotal'];
+                $itemDiscountTotal += (float) $orderItem['discount_amount'];
+            }
+
+            if ($allItemSubtotal <= 0) {
+                throw new RuntimeException('Nilai detail pesanan asal tidak valid untuk Sales Return.');
+            }
+
+            $returnSubtotalBeforeHeaderDiscount = 0.0;
+            foreach ($items as $returnItem) {
+                $sourceItem = $this->db->query(
+                    'SELECT oi.quantity, oi.discount_amount
+                       FROM delivery_items di
+                       INNER JOIN deliveries d ON d.id = di.delivery_id
+                       INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
+                      WHERE di.id = ?
+                        AND di.delivery_id = ?
+                        AND d.organization_id = ?
+                        AND d.organization_unit_id = ?',
+                    [
+                        (int) $returnItem['delivery_item_id'],
+                        (int) $return['delivery_id'],
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                    ]
+                )->getRowArray();
+
+                if (!$sourceItem || (float) $sourceItem['quantity'] <= 0) {
+                    throw new RuntimeException('Detail pesanan asal tidak valid untuk menghitung nilai retur.');
+                }
+
+                $quantityRatio = (float) $returnItem['quantity'] / (float) $sourceItem['quantity'];
+                $returnSubtotalBeforeHeaderDiscount +=
+                    (float) $returnItem['subtotal']
+                    - ((float) $sourceItem['discount_amount'] * $quantityRatio);
+            }
+
+            $headerDiscount = max(
+                0.0,
+                (float) $deliveryOrder['discount_amount'] - $itemDiscountTotal
+            );
+            $returnHeaderDiscount = $headerDiscount
+                * ($returnSubtotalBeforeHeaderDiscount / $allItemSubtotal);
+            $returnNetRevenue = max(
+                0.0,
+                $returnSubtotalBeforeHeaderDiscount - $returnHeaderDiscount
+            );
+            $totalNetOrder = max(
+                0.0,
+                (float) $deliveryOrder['subtotal'] - (float) $deliveryOrder['discount_amount']
+            );
+
+            if ($returnNetRevenue <= 0 || $totalNetOrder <= 0) {
+                throw new RuntimeException('Nilai bersih Sales Return tidak valid untuk akuntansi.');
+            }
+
+            $returnTax = (float) $deliveryOrder['tax_amount']
+                * ($returnNetRevenue / $totalNetOrder);
+            $returnGross = $returnNetRevenue + $returnTax;
+
+            (new AccountingService($this->db))->postDistributionSalesReturn(
+                $returnId,
+                (string) $return['return_number'],
+                (string) $return['return_date'],
+                (int) $return['delivery_id'],
+                (int) $return['customer_id'],
+                number_format($returnGross, 2, '.', ''),
+                number_format($restockedCogs, 2, '.', ''),
+                $userId,
+                $tenant
+            );
+
+            // 5. Post the return document only after its linked reversal journal
+            // has been created successfully in the same database transaction.
             $this->db->table('sales_returns')
                 ->where('id', $returnId)
                 ->where('organization_id', $tenant['organization_id'])

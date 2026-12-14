@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/accounting-core-procurement-integration
 
 permissions:
   contents: read
@@ -14,6 +15,22 @@ permissions:
 jobs:
   php-quality:
     runs-on: ubuntu-latest
+    env:
+      CI_ENVIRONMENT: testing
+      ACN_ACCOUNTING_TEST_DB: cakra_apps_test
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: yes
+          MYSQL_DATABASE: cakra_apps_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,7 +39,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: intl, mbstring, mysqli, pdo_mysql, gd, zip, xml, dom, sqlite3, pdo_sqlite
+          extensions: intl, mbstring, bcmath, mysqli, pdo_mysql, gd, zip, xml, dom, sqlite3, pdo_sqlite
           coverage: none
           tools: composer:v2
 
