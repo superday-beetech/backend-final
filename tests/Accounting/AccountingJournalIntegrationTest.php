@@ -128,8 +128,6 @@ final class AccountingJournalIntegrationTest extends TestCase
     private static function dropAccountingSchema(): void
     {
         foreach ([
-            'cash_transfers',
-            'document_number_types',
             'trg_account_types_guard_delete',
             'trg_account_types_guard_update',
             'trg_coa_account_type_guard_update',
@@ -146,6 +144,8 @@ final class AccountingJournalIntegrationTest extends TestCase
 
         self::$db->query('SET FOREIGN_KEY_CHECKS = 0');
         foreach ([
+            'cash_transfers',
+            'document_number_types',
             'journal_lines',
             'journal_entries',
             'accounting_periods',
