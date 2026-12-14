@@ -495,9 +495,15 @@ final class AccountingService
         $cogs = $this->money($cogsAmount);
         $gross = bcadd($revenue, $tax, self::MONEY_SCALE);
 
-        if ($distributionOrderId < 1) {
-            throw DomainException::validation('Pesanan Distribution untuk Delivery tidak valid.');
+        if (
+            $deliveryId < 1 || $distributionOrderId < 1 || $customerId < 1 || $userId < 1
+            || bccomp($revenue, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($tax, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($cogs, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai pengakuan pengiriman distribusi tidak valid.');
         }
+
         $order = $this->db->query(
             'SELECT id, customer_id
                FROM distribution_orders
@@ -515,15 +521,6 @@ final class AccountingService
         )->getRowArray();
         if (!$order || (int) $order['customer_id'] !== $customerId || !$sourceDelivery) {
             throw DomainException::conflict('Delivery, pesanan, pelanggan, dan tenant tidak saling cocok.');
-        }
-
-        if (
-            $deliveryId < 1 || $customerId < 1 || $userId < 1
-            || bccomp($revenue, '0.00', self::MONEY_SCALE) <= 0
-            || bccomp($tax, '0.00', self::MONEY_SCALE) < 0
-            || bccomp($cogs, '0.00', self::MONEY_SCALE) < 0
-        ) {
-            throw DomainException::validation('Nilai pengakuan pengiriman distribusi tidak valid.');
         }
 
         $advanceApplied = '0.00';
