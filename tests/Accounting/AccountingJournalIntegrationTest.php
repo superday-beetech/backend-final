@@ -94,9 +94,17 @@ final class AccountingJournalIntegrationTest extends TestCase
                 is_active TINYINT(1) NOT NULL DEFAULT 1,
                 created_at DATETIME NULL,
                 updated_at DATETIME NULL,
-                PRIMARY KEY (document_type)
+                PRIMARY KEY (document_type),
+                UNIQUE KEY uq_document_number_prefix (prefix)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
+        self::$db->table('document_number_types')->insert([
+            'document_type' => 'cash_transaction',
+            'prefix' => 'CT',
+            'is_active' => 1,
+            'created_at' => '2026-12-14 12:00:00',
+            'updated_at' => '2026-12-14 12:00:00',
+        ]);
         self::runMigration('2026-12-14-000009_CreateCashTransferWorkflow.php', 'Modules\\Core\\Database\\Migrations\\CreateCashTransferWorkflow');
         self::runMigration('2026-12-14-000010_CorrectCashTransferDraftDefault.php', 'Modules\\Core\\Database\\Migrations\\CorrectCashTransferDraftDefault');
         self::runMigration('2026-12-15-000015_EnsureCashTransferDocumentNumberType.php', 'Modules\\Core\\Database\\Migrations\\EnsureCashTransferDocumentNumberType');
