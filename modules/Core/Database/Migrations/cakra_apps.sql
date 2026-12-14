@@ -3998,7 +3998,7 @@ CREATE TABLE IF NOT EXISTS `cash_transfers` (
   `fee_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `reference_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'posted',
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
   `posted_at` datetime DEFAULT NULL,
   `posted_by` bigint UNSIGNED DEFAULT NULL,
   `created_by` bigint UNSIGNED NOT NULL,
@@ -4023,6 +4023,363 @@ ALTER TABLE inventory_balances
         AND quantity_reserved <= quantity_on_hand
         AND quantity_available = quantity_on_hand - quantity_reserved
     );
+
+-- Accounting journal immutability, account-type consistency, and cash-transfer guards.
+DELIMITER $
+DROP TRIGGER IF EXISTS `trg_journal_entries_no_posted_insert`$
+CREATE TRIGGER trg_journal_entries_no_posted_insert
+            BEFORE INSERT ON journal_entries
+            FOR EACH ROW
+            BEGIN
+                IF NEW.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Journal must be created as draft before posting';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_journal_entries_guard_update`$
+CREATE TRIGGER trg_journal_entries_guard_update
+            BEFORE UPDATE ON journal_entries
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_line_count BIGINT DEFAULT 0;
+                DECLARE v_line_debit DECIMAL(18,2) DEFAULT 0.00;
+                DECLARE v_line_credit DECIMAL(18,2) DEFAULT 0.00;
+                DECLARE v_invalid_line_count BIGINT DEFAULT 0;
+                DECLARE v_invalid_account_count BIGINT DEFAULT 0;
+
+                IF OLD.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted journal entries are immutable';
+                END IF;
+
+                IF NEW.status = 'posted' THEN
+                    SELECT COUNT(*), COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0)
+                      INTO v_line_count, v_line_debit, v_line_credit
+                      FROM journal_lines
+                     WHERE journal_entry_id = OLD.id
+                       AND organization_id = OLD.organization_id
+                       AND organization_unit_id = OLD.organization_unit_id;
+
+                    SELECT COUNT(*)
+                      INTO v_invalid_line_count
+                      FROM journal_lines
+                     WHERE journal_entry_id = OLD.id
+                       AND organization_id = OLD.organization_id
+                       AND organization_unit_id = OLD.organization_unit_id
+                       AND (
+                            debit < 0
+                            OR credit < 0
+                            OR (debit > 0 AND credit > 0)
+                            OR (debit = 0 AND credit = 0)
+                       );
+
+                    SELECT COUNT(*)
+                      INTO v_invalid_account_count
+                      FROM journal_lines jl
+                      INNER JOIN chart_of_accounts coa
+                        ON coa.id = jl.account_id
+                       AND coa.organization_id = jl.organization_id
+                     WHERE jl.journal_entry_id = OLD.id
+                       AND jl.organization_id = OLD.organization_id
+                       AND jl.organization_unit_id = OLD.organization_unit_id
+                       AND (
+                            coa.is_active <> 1
+                            OR coa.allow_posting <> 1
+                            OR coa.account_type_id IS NULL
+                       );
+
+                    IF v_line_count < 2
+                       OR v_invalid_line_count > 0
+                       OR v_invalid_account_count > 0
+                       OR NEW.total_debit <= 0
+                       OR NEW.total_credit <= 0
+                       OR NEW.total_debit <> NEW.total_credit
+                       OR v_line_debit <> NEW.total_debit
+                       OR v_line_credit <> NEW.total_credit THEN
+                        SIGNAL SQLSTATE '45000'
+                            SET MESSAGE_TEXT = 'Journal lines or accounts are invalid or do not balance with journal header';
+                    END IF;
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_journal_entries_no_posted_delete`$
+CREATE TRIGGER trg_journal_entries_no_posted_delete
+            BEFORE DELETE ON journal_entries
+            FOR EACH ROW
+            BEGIN
+                IF OLD.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted journal entries cannot be deleted';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_journal_lines_guard_insert`$
+CREATE TRIGGER trg_journal_lines_guard_insert
+            BEFORE INSERT ON journal_lines
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+                SELECT status
+                  INTO v_status
+                  FROM journal_entries
+                 WHERE id = NEW.journal_entry_id
+                   AND organization_id = NEW.organization_id
+                   AND organization_unit_id = NEW.organization_unit_id
+                 LIMIT 1
+                 FOR UPDATE;
+
+                IF v_status IS NULL THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+                END IF;
+
+                IF v_status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cannot add lines to a posted journal';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_journal_lines_guard_update`$
+CREATE TRIGGER trg_journal_lines_guard_update
+            BEFORE UPDATE ON journal_lines
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+                IF NEW.journal_entry_id <> OLD.journal_entry_id
+                   OR NEW.organization_id <> OLD.organization_id
+                   OR NEW.organization_unit_id <> OLD.organization_unit_id THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Journal line parent and tenant identity are immutable';
+                END IF;
+
+                SELECT status
+                  INTO v_status
+                  FROM journal_entries
+                 WHERE id = OLD.journal_entry_id
+                   AND organization_id = OLD.organization_id
+                   AND organization_unit_id = OLD.organization_unit_id
+                 LIMIT 1
+                 FOR UPDATE;
+
+                IF v_status IS NULL THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+                END IF;
+
+                IF v_status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted journal lines are immutable';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_journal_lines_guard_delete`$
+CREATE TRIGGER trg_journal_lines_guard_delete
+            BEFORE DELETE ON journal_lines
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+                SELECT status
+                  INTO v_status
+                  FROM journal_entries
+                 WHERE id = OLD.journal_entry_id
+                   AND organization_id = OLD.organization_id
+                   AND organization_unit_id = OLD.organization_unit_id
+                 LIMIT 1
+                 FOR UPDATE;
+
+                IF v_status IS NULL THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+                END IF;
+
+                IF v_status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted journal lines cannot be deleted';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_coa_account_type_guard_insert`$
+CREATE TRIGGER trg_coa_account_type_guard_insert
+            BEFORE INSERT ON chart_of_accounts
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_code VARCHAR(30) DEFAULT NULL;
+                DECLARE v_normal_balance VARCHAR(10) DEFAULT NULL;
+
+                SELECT code, normal_balance
+                  INTO v_code, v_normal_balance
+                  FROM account_types
+                 WHERE id = NEW.account_type_id
+                   AND is_active = 1
+                 LIMIT 1
+                 FOR UPDATE;
+
+                IF v_code IS NULL
+                   OR BINARY NEW.account_type <> BINARY v_code
+                   OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_coa_account_type_guard_update`$
+CREATE TRIGGER trg_coa_account_type_guard_update
+            BEFORE UPDATE ON chart_of_accounts
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_code VARCHAR(30) DEFAULT NULL;
+                DECLARE v_normal_balance VARCHAR(10) DEFAULT NULL;
+
+                SELECT code, normal_balance
+                  INTO v_code, v_normal_balance
+                  FROM account_types
+                 WHERE id = NEW.account_type_id
+                   AND is_active = 1
+                 LIMIT 1
+                 FOR UPDATE;
+
+                IF v_code IS NULL
+                   OR BINARY NEW.account_type <> BINARY v_code
+                   OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_account_types_guard_update`$
+CREATE TRIGGER trg_account_types_guard_update
+            BEFORE UPDATE ON account_types
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
+                DECLARE v_is_referenced TINYINT(1) DEFAULT 0;
+
+                SELECT id
+                  INTO v_coa_id
+                  FROM chart_of_accounts
+                 WHERE account_type_id = OLD.id
+                 LIMIT 1
+                 FOR UPDATE;
+
+                SET v_is_referenced = (v_coa_id IS NOT NULL);
+
+                IF v_is_referenced = 1
+                   AND (
+                       OLD.id <> NEW.id
+                       OR BINARY OLD.code <> BINARY NEW.code
+                       OR BINARY OLD.normal_balance <> BINARY NEW.normal_balance
+                       OR OLD.is_active <> NEW.is_active
+                   ) THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Referenced account type identity, code, normal balance, and active state are immutable';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_account_types_guard_delete`$
+CREATE TRIGGER trg_account_types_guard_delete
+            BEFORE DELETE ON account_types
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
+
+                SELECT id
+                  INTO v_coa_id
+                  FROM chart_of_accounts
+                 WHERE account_type_id = OLD.id
+                 LIMIT 1
+                 FOR UPDATE;
+
+                IF v_coa_id IS NOT NULL THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Account type is referenced by chart of accounts and cannot be deleted';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_cash_transfers_guard_insert`$
+CREATE TRIGGER trg_cash_transfers_guard_insert
+            BEFORE INSERT ON cash_transfers
+            FOR EACH ROW
+            BEGIN
+                IF NEW.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cash transfer must be created as draft before posting';
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_cash_transfers_guard_update`$
+CREATE TRIGGER trg_cash_transfers_guard_update
+            BEFORE UPDATE ON cash_transfers
+            FOR EACH ROW
+            BEGIN
+                DECLARE v_journal_count BIGINT DEFAULT 0;
+
+                IF OLD.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted cash transfers are immutable';
+                END IF;
+
+                IF NEW.organization_id <> OLD.organization_id
+                   OR NEW.organization_unit_id <> OLD.organization_unit_id
+                   OR NEW.transfer_number <> OLD.transfer_number
+                   OR NEW.transfer_date <> OLD.transfer_date
+                   OR NEW.from_payment_method <> OLD.from_payment_method
+                   OR NEW.to_payment_method <> OLD.to_payment_method
+                   OR NEW.amount <> OLD.amount
+                   OR NEW.fee_amount <> OLD.fee_amount
+                   OR NOT (NEW.fee_payment_method <=> OLD.fee_payment_method)
+                   OR NOT (NEW.reference_number <=> OLD.reference_number)
+                   OR NOT (NEW.notes <=> OLD.notes)
+                   OR NEW.created_by <> OLD.created_by
+                   OR NEW.created_at <> OLD.created_at THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cash transfer details are immutable after creation';
+                END IF;
+
+                IF NEW.status <> OLD.status
+                   AND NOT (OLD.status = 'draft' AND NEW.status = 'posted') THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cash transfer status transition is not allowed';
+                END IF;
+
+                IF NEW.status = 'posted'
+                   AND (NEW.posted_at IS NULL OR NEW.posted_by IS NULL) THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted cash transfer requires posting metadata';
+                END IF;
+
+                IF NEW.status = 'posted' THEN
+                    SELECT COUNT(*)
+                      INTO v_journal_count
+                      FROM journal_entries
+                     WHERE source_type = 'cash_transfer'
+                       AND source_id = OLD.id
+                       AND organization_id = OLD.organization_id
+                       AND organization_unit_id = OLD.organization_unit_id
+                       AND journal_code = 'cash_transfer_post'
+                       AND status = 'posted';
+
+                    IF v_journal_count <> 1 THEN
+                        SIGNAL SQLSTATE '45000'
+                            SET MESSAGE_TEXT = 'Cash transfer cannot be posted without its posted journal';
+                    END IF;
+                END IF;
+            END;$
+
+DROP TRIGGER IF EXISTS `trg_cash_transfers_guard_delete`$
+CREATE TRIGGER trg_cash_transfers_guard_delete
+            BEFORE DELETE ON cash_transfers
+            FOR EACH ROW
+            BEGIN
+                IF OLD.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted cash transfers cannot be deleted';
+                END IF;
+            END;$
+DELIMITER ;
 
 COMMIT;
 
