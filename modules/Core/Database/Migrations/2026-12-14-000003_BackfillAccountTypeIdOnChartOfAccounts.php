@@ -22,6 +22,25 @@ final class BackfillAccountTypeIdOnChartOfAccounts extends Migration
     {
         $apps = Database::connect('apps');
 
+        // Existing installations may already have recorded the original
+        // CreateAccountTypes migration before contra_revenue was introduced.
+        // Repair that reference row here, before validating/backfilling legacy
+        // COA values, because this migration runs before the later additive
+        // AddContraRevenueAccountType migration.
+        $apps->query(
+            "INSERT INTO account_types
+                (code, name, normal_balance, description, sort_order, is_active)
+             VALUES
+                ('contra_revenue', 'Kontra Pendapatan', 'debit',
+                 'Pengurang pendapatan, seperti retur penjualan', 5, 1)
+             ON DUPLICATE KEY UPDATE
+                name = VALUES(name),
+                normal_balance = VALUES(normal_balance),
+                description = VALUES(description),
+                sort_order = VALUES(sort_order),
+                is_active = 1"
+        );
+
         // 1. Cek mismatch — account_type yang tidak ada di account_types
         $mismatch = $apps->query(
             "SELECT DISTINCT coa.account_type
