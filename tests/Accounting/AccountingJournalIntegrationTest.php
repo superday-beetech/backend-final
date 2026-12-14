@@ -436,7 +436,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'sale_id' => 401,
             'distribution_order_id' => null,
             'amount' => '50.00',
-            'payment_method' => 'transfer',
+            'payment_method' => 'cash',
             'notes' => 'Pelunasan susulan',
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
