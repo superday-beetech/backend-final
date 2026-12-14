@@ -190,7 +190,7 @@ class FinanceService
         $paymentAmount = bcadd($paymentAmountRaw, '0', 2);
         $paymentDate = (string) ($data['payment_date'] ?? '');
         $paymentMethod = trim((string) ($data['payment_method'] ?? ''));
-        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
 
         if ($supplierId < 1 || $allocations === []) {
             throw new RuntimeException('Supplier dan minimal satu alokasi invoice wajib ditentukan.');
