@@ -196,6 +196,83 @@ final class AccountingJournalIntegrationTest extends TestCase
         ));
     }
 
+    public function testConcurrentPostingOfTheSameSourceReturnsOneJournal(): void
+    {
+        if (!function_exists('proc_open')) {
+            self::markTestSkipped('proc_open is unavailable in this PHP runtime.');
+        }
+
+        $service = $this->service();
+        $this->inTransaction(fn () => $service->postExpense(
+            105,
+            'EXP-105',
+            '2026-12-14',
+            '100.00',
+            'cash',
+            'Prepare accounting period lock',
+            1,
+            self::TENANT
+        ));
+
+        self::$db->transBegin();
+        $parentJournalId = $service->postExpense(
+            106,
+            'EXP-106',
+            '2026-12-14',
+            '500.00',
+            'cash',
+            'Concurrent idempotency test',
+            1,
+            self::TENANT
+        );
+
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+        $process = proc_open(
+            [PHP_BINARY, ROOTPATH . 'tests/Support/AccountingRaceWorker.php'],
+            $descriptors,
+            $pipes,
+            ROOTPATH
+        );
+
+        if (!is_resource($process)) {
+            self::$db->transRollback();
+            self::fail('Could not start concurrent accounting worker.');
+        }
+
+        fclose($pipes[0]);
+        stream_set_timeout($pipes[1], 10);
+        $ready = trim((string) fgets($pipes[1]));
+        self::assertSame('READY', $ready, 'Worker did not establish its pre-commit snapshot.');
+
+        // The worker has observed no journal and now contends on the period
+        // lock held by this transaction.
+        usleep(300000);
+        self::assertTrue(self::$db->transCommit());
+
+        $resultLine = trim((string) fgets($pipes[1]));
+        $errorOutput = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+
+        self::assertSame(0, $exitCode, $errorOutput);
+        self::assertStringStartsWith('ID=', $resultLine, $errorOutput);
+        $workerJournalId = (int) substr($resultLine, 3);
+
+        self::assertSame($parentJournalId, $workerJournalId);
+        self::assertSame(1, self::$db->table('journal_entries')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->where('source_type', 'expense')
+            ->where('source_id', 106)
+            ->where('journal_code', 'expense_post')
+            ->countAllResults());
+    }
+
     public function testPostedJournalAndItsLinesAreImmutable(): void
     {
         $journalId = $this->inTransaction(fn () => $this->service()->postExpense(
