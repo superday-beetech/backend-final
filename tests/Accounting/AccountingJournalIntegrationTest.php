@@ -1521,7 +1521,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'id' => 801,
             'delivery_id' => 501,
             'distribution_item_id' => 701,
-            'quantity_dispatched' => '10.000',
+            'quantity_dispatched' => '5.000',
             'unit_price' => '100.00',
         ]);
         self::$db->table('sales_returns')->insert([
@@ -1530,7 +1530,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'return_date' => '2026-12-14',
             'delivery_id' => 501,
             'customer_id' => 77,
-            'total_amount' => '500.00',
+            'total_amount' => '250.00',
             'status' => 'posted',
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
@@ -1539,9 +1539,9 @@ final class AccountingJournalIntegrationTest extends TestCase
             'id' => 901,
             'sales_return_id' => 601,
             'delivery_item_id' => 801,
-            'quantity' => '5.000',
+            'quantity' => '2.500',
             'unit_price' => '100.00',
-            'subtotal' => '500.00',
+            'subtotal' => '250.00',
             'restockable' => 1,
         ]);
         self::$db->table('stock_movements')->insertBatch([
@@ -1550,7 +1550,7 @@ final class AccountingJournalIntegrationTest extends TestCase
                 'reference_id' => 501,
                 'movement_type' => 'out',
                 'quantity_in' => '0.000',
-                'quantity_out' => '10.000',
+                'quantity_out' => '5.000',
                 'unit_cost' => '60.000000',
                 'organization_id' => self::TENANT['organization_id'],
                 'organization_unit_id' => self::TENANT['organization_unit_id'],
@@ -1559,7 +1559,7 @@ final class AccountingJournalIntegrationTest extends TestCase
                 'reference_type' => 'sales_return',
                 'reference_id' => 601,
                 'movement_type' => 'in',
-                'quantity_in' => '5.000',
+                'quantity_in' => '2.500',
                 'quantity_out' => '0.000',
                 'unit_cost' => '60.000000',
                 'organization_id' => self::TENANT['organization_id'],
@@ -1599,8 +1599,8 @@ final class AccountingJournalIntegrationTest extends TestCase
               WHERE journal_entry_id = ? AND account_id = ?',
             [$returnJournal['id'], self::$db->table('chart_of_accounts')->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '4000')->get()->getRowArray()['id']]
         )->getRowArray();
-        self::assertEqualsWithDelta(850.00, (float) $deliveryRevenue['total'], 0.01);
-        self::assertEqualsWithDelta(425.00, (float) $returnRevenue['total'], 0.01);
+        self::assertEqualsWithDelta(425.00, (float) $deliveryRevenue['total'], 0.01);
+        self::assertEqualsWithDelta(212.50, (float) $returnRevenue['total'], 0.01);
 
         $retry = $service->backfillSalesCycle(1, self::TENANT);
         self::assertSame([], $retry['errors']);
