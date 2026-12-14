@@ -542,7 +542,10 @@ final class AccountingService
                            AND cpa.organization_unit_id = ?
                          GROUP BY cpa.customer_payment_id
                    ) alloc
-                   INNER JOIN customer_payments cp ON cp.id = alloc.customer_payment_id
+                   INNER JOIN customer_payments cp
+                     ON cp.id = alloc.customer_payment_id
+                    AND cp.organization_id = ?
+                    AND cp.organization_unit_id = ?
                    INNER JOIN journal_entries pj
                      ON pj.source_type = ?
                     AND pj.source_id = cp.id
@@ -559,6 +562,8 @@ final class AccountingService
                   WHERE cp.customer_id = ?',
                 [
                     $distributionOrderId,
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
                     'customer_payment',
