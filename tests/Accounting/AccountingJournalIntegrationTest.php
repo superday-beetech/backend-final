@@ -127,6 +127,7 @@ final class AccountingJournalIntegrationTest extends TestCase
     private static function dropAccountingSchema(): void
     {
         foreach ([
+            'trg_cash_transfers_guard_insert',
             'trg_cash_transfers_guard_delete',
             'trg_cash_transfers_guard_update',
             'trg_account_types_guard_delete',
