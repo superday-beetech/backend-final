@@ -31,7 +31,7 @@ final class CreateCashTransferWorkflow extends Migration
                 fee_payment_method VARCHAR(30) NULL,
                 reference_number VARCHAR(100) NULL,
                 notes VARCHAR(500) NULL,
-                status VARCHAR(12) NOT NULL DEFAULT 'posted',
+                status VARCHAR(12) NOT NULL DEFAULT 'draft',
                 posted_at DATETIME NULL,
                 posted_by BIGINT UNSIGNED NULL,
                 created_by BIGINT UNSIGNED NOT NULL,
