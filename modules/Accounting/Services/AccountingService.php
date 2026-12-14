@@ -84,6 +84,7 @@ final class AccountingService
             ['2200', 'Utang Pajak Keluaran', 'liability', 'credit'],
             ['2110', 'Barang Diterima Belum Ditagih (GRNI)', 'liability', 'credit'],
             ['2120', 'Uang Muka Pembelian', 'asset', 'debit'],
+            ['2300', 'Uang Muka Pelanggan', 'liability', 'credit'],
             ['3000', 'Modal', 'equity', 'credit'],
             ['4000', 'Penjualan', 'revenue', 'credit'],
             ['4100', 'Retur Penjualan', 'contra_revenue', 'debit'],
@@ -111,10 +112,12 @@ final class AccountingService
             'output_tax' => '2200',
             'cogs' => '5000',
             'supplier_advance' => '2120',
+            'customer_advance' => '2300',
             'input_tax' => '1300',
             'purchase_price_variance' => '5100',
             'purchase_expense' => '6000',
             'purchase_other_charges' => '6000',
+            'operating_expense' => '6100',
             'cash_account:cash' => '1010',
             'cash_account:transfer' => '1020',
             'cash_account:debit' => '1020',
@@ -210,6 +213,58 @@ final class AccountingService
             [
                 $this->line($this->accountId('cash_account:' . $methodKey, $tenant), $amount, '0.00', 'Penerimaan pembayaran pelanggan', 'customer', $customerId),
                 $this->line($this->accountId('accounts_receivable', $tenant), '0.00', $amount, 'Pengurangan piutang pelanggan', 'customer', $customerId),
+            ],
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Payments received before a sale/receivable is recognized are held as
+     * customer advances (liabilities), not credited to an unrecognized AR.
+     */
+    public function postCustomerAdvance(
+        int $paymentId,
+        string $paymentNumber,
+        string $paymentDate,
+        int $customerId,
+        string $amount,
+        string $paymentMethod,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $amount = $this->money($amount);
+        if ($paymentId < 1 || $customerId < 1 || $userId < 1 || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+            throw DomainException::validation('Pembayaran uang muka pelanggan tidak valid untuk jurnal.');
+        }
+
+        $methodKey = $this->normalizeCashMethod($paymentMethod);
+
+        return $this->postJournal(
+            'customer_payment',
+            $paymentId,
+            'customer_payment_post',
+            $paymentNumber,
+            $paymentDate,
+            'Uang muka pelanggan ' . $paymentNumber,
+            [
+                $this->line(
+                    $this->accountId('cash_account:' . $methodKey, $tenant),
+                    $amount,
+                    '0.00',
+                    'Penerimaan uang muka pelanggan',
+                    'customer',
+                    $customerId
+                ),
+                $this->line(
+                    $this->accountId('customer_advance', $tenant),
+                    '0.00',
+                    $amount,
+                    'Kewajiban uang muka pelanggan',
+                    'customer',
+                    $customerId
+                ),
             ],
             $userId,
             $tenant
@@ -389,6 +444,55 @@ final class AccountingService
             $invoiceDate,
             'Pengakuan invoice pembelian ' . $invoiceNumber,
             $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Post an operational expense and its cash/bank settlement atomically
+     * with the source expense record.
+     */
+    public function postExpense(
+        int $expenseId,
+        string $expenseNumber,
+        string $expenseDate,
+        string $amount,
+        string $paymentMethod,
+        string $description,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+
+        $amount = $this->money($amount);
+        if ($expenseId < 1 || $userId < 1 || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+            throw DomainException::validation('Data pengeluaran tidak valid untuk jurnal.');
+        }
+
+        $methodKey = $this->normalizeCashMethod($paymentMethod);
+
+        return $this->postJournal(
+            'expense',
+            $expenseId,
+            'expense_post',
+            $expenseNumber,
+            $expenseDate,
+            'Pengeluaran operasional ' . $expenseNumber,
+            [
+                $this->line(
+                    $this->accountId('operating_expense', $tenant),
+                    $amount,
+                    '0.00',
+                    $description
+                ),
+                $this->line(
+                    $this->accountId('cash_account:' . $methodKey, $tenant),
+                    '0.00',
+                    $amount,
+                    'Pembayaran pengeluaran operasional ' . $expenseNumber
+                ),
+            ],
             $userId,
             $tenant
         );
@@ -627,15 +731,22 @@ final class AccountingService
         $name = trim((string) ($data['name'] ?? ''));
         $type = strtolower(trim((string) ($data['account_type'] ?? '')));
         $normalBalance = strtolower(trim((string) ($data['normal_balance'] ?? '')));
-        $allowedTypes = ['asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'expense'];
+        $normalBalances = [
+            'asset' => 'debit',
+            'liability' => 'credit',
+            'equity' => 'credit',
+            'revenue' => 'credit',
+            'contra_revenue' => 'debit',
+            'expense' => 'debit',
+        ];
         if (
             preg_match('/^[A-Z0-9._-]{2,30}$/', $code) !== 1
             || $name === ''
             || strlen($name) > 150
-            || !in_array($type, $allowedTypes, true)
-            || !in_array($normalBalance, ['debit', 'credit'], true)
+            || !isset($normalBalances[$type])
+            || $normalBalances[$type] !== $normalBalance
         ) {
-            throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid.');
+            throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid. Saldo normal harus sesuai kelompok akun.');
         }
 
         $existing = $this->db->table('chart_of_accounts')
@@ -1003,6 +1114,210 @@ final class AccountingService
         return $summary;
     }
 
+    /**
+     * Backfill POS sale journals first, then subsequent customer settlements.
+     * POS checkout payments are already included in the sale journal and are
+     * intentionally excluded from the separate settlement pass.
+     */
+    public function backfillSalesCycle(int $userId, array $tenant): array
+    {
+        if ($userId < 1) {
+            throw DomainException::validation('Pengguna backfill tidak valid.');
+        }
+
+        $this->ensureDefaultSetup($tenant);
+
+        $summary = [
+            'sales_posted' => 0,
+            'customer_payments_posted' => 0,
+            'skipped' => 0,
+            'errors' => [],
+        ];
+
+        $process = function (
+            string $kind,
+            int $sourceId,
+            bool $alreadyPosted,
+            callable $callback
+        ) use (&$summary): void {
+            $this->db->transBegin();
+            try {
+                $callback();
+
+                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                    throw new RuntimeException('Transaksi backfill gagal disimpan.');
+                }
+
+                if ($alreadyPosted) {
+                    $summary['skipped']++;
+                } else {
+                    $summary[$kind]++;
+                }
+            } catch (Throwable $e) {
+                $this->db->transRollback();
+                $summary['errors'][] = [
+                    'source_type' => $kind,
+                    'source_id' => $sourceId,
+                    'message' => $e->getMessage(),
+                ];
+            }
+        };
+
+        $sales = $this->db->table('sales')
+            ->select('id, sale_number, sale_date, customer_id, total_amount, tax_amount, paid_amount, payment_method')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'posted')
+            ->orderBy('sale_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $inventoryPolicies = new \Modules\Inventory\Services\InventoryPolicyService($this->db);
+
+        foreach ($sales as $sale) {
+            $saleId = (int) $sale['id'];
+            $alreadyPosted = $this->hasJournal('sale', $saleId, 'sale_post', $tenant);
+
+            $process('sales_posted', $saleId, $alreadyPosted, function () use (
+                $sale,
+                $saleId,
+                $tenant,
+                $userId,
+                $inventoryPolicies
+            ): void {
+                $costRows = $this->db->query(
+                    'SELECT product_id, COALESCE(SUM(quantity * unit_cost), 0) AS cogs_amount
+                     FROM sale_items
+                     WHERE sale_id = ?
+                     GROUP BY product_id',
+                    [$saleId]
+                )->getResultArray();
+
+                $cogsTotal = '0.00';
+                foreach ($costRows as $costRow) {
+                    $policy = $inventoryPolicies->resolve(
+                        (int) $tenant['organization_id'],
+                        (int) $tenant['organization_unit_id'],
+                        (int) $costRow['product_id']
+                    );
+
+                    if ($policy['stock_managed']) {
+                        $cogsTotal = bcadd(
+                            $cogsTotal,
+                            $this->money($costRow['cogs_amount'] ?? '0'),
+                            self::MONEY_SCALE
+                        );
+                    }
+                }
+
+                $this->postSale(
+                    $saleId,
+                    (string) $sale['sale_number'],
+                    (string) $sale['sale_date'],
+                    !empty($sale['customer_id']) ? (int) $sale['customer_id'] : null,
+                    (string) $sale['total_amount'],
+                    (string) ($sale['tax_amount'] ?? '0'),
+                    (string) ($sale['paid_amount'] ?? '0'),
+                    $cogsTotal,
+                    isset($sale['payment_method']) ? (string) $sale['payment_method'] : null,
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
+        $payments = $this->db->query(
+            "SELECT cp.id, cp.payment_number, cp.payment_date, cp.customer_id,
+                    cp.sale_id, cp.amount, cp.payment_method, cp.notes,
+                    s.sale_number, s.customer_id AS sale_customer_id
+             FROM customer_payments cp
+             INNER JOIN sales s
+                ON s.id = cp.sale_id
+               AND s.organization_id = cp.organization_id
+               AND s.organization_unit_id = cp.organization_unit_id
+             WHERE cp.organization_id = ?
+               AND cp.organization_unit_id = ?
+               AND cp.sale_id IS NOT NULL
+               AND cp.distribution_order_id IS NULL
+               AND s.status = 'posted'
+               AND COALESCE(cp.notes, '') <> CONCAT('Pembayaran POS ', s.sale_number)
+             ORDER BY cp.payment_date ASC, cp.id ASC",
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        foreach ($payments as $payment) {
+            $paymentId = (int) $payment['id'];
+            $alreadyPosted = $this->hasJournal(
+                'customer_payment',
+                $paymentId,
+                'customer_payment_post',
+                $tenant
+            );
+
+            $process('customer_payments_posted', $paymentId, $alreadyPosted, function () use (
+                $payment,
+                $tenant,
+                $userId
+            ): void {
+                if ((int) $payment['customer_id'] !== (int) $payment['sale_customer_id']) {
+                    throw DomainException::conflict('Pelanggan pada pembayaran tidak sesuai dengan pelanggan penjualan asal.');
+                }
+
+                $this->postCustomerPayment(
+                    (int) $payment['id'],
+                    (int) $payment['sale_id'],
+                    (string) $payment['payment_number'],
+                    (string) $payment['payment_date'],
+                    (int) $payment['customer_id'],
+                    (string) $payment['amount'],
+                    (string) $payment['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
+        $advancePayments = $this->db->table('customer_payments')
+            ->select('id, payment_number, payment_date, customer_id, amount, payment_method')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('sale_id', null)
+            ->orderBy('payment_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($advancePayments as $payment) {
+            $paymentId = (int) $payment['id'];
+            $alreadyPosted = $this->hasJournal(
+                'customer_payment',
+                $paymentId,
+                'customer_payment_post',
+                $tenant
+            );
+
+            $process('customer_payments_posted', $paymentId, $alreadyPosted, function () use (
+                $payment,
+                $tenant,
+                $userId
+            ): void {
+                $this->postCustomerAdvance(
+                    (int) $payment['id'],
+                    (string) $payment['payment_number'],
+                    (string) $payment['payment_date'],
+                    (int) $payment['customer_id'],
+                    (string) $payment['amount'],
+                    (string) $payment['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
+        return $summary;
+    }
+
     private function hasJournal(string $sourceType, int $sourceId, string $journalCode, array $tenant): bool
     {
         return $this->db->table('journal_entries')
@@ -1093,6 +1408,19 @@ final class AccountingService
 
         if (!$account) {
             throw DomainException::notFound('Akun tidak ditemukan atau tidak dapat menerima posting pada organisasi aktif.');
+        }
+
+        $expected = $this->mappingAccountRule($mappingKey);
+        if (
+            $account['account_type'] !== $expected['account_type']
+            || $account['normal_balance'] !== $expected['normal_balance']
+        ) {
+            throw DomainException::validation(sprintf(
+                'Mapping %s harus menggunakan akun %s dengan saldo normal %s.',
+                $mappingKey,
+                $expected['account_type'],
+                $expected['normal_balance']
+            ));
         }
 
         $scopeUnitId = $unitSpecific ? $tenant['organization_unit_id'] : 0;
@@ -1306,20 +1634,6 @@ final class AccountingService
         array $tenant,
         ?int $reversedFromId = null
     ): int {
-        $existing = $this->db->table('journal_entries')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('source_type', $sourceType)
-            ->where('source_id', $sourceId)
-            ->where('journal_code', $journalCode)
-            ->get()
-            ->getRowArray();
-
-        if ($existing) {
-            return (int) $existing['id'];
-        }
-
-        $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
         $totalDebit = '0.00';
         $totalCredit = '0.00';
         $normalizedLines = [];
@@ -1353,6 +1667,59 @@ final class AccountingService
             throw DomainException::conflict('Jurnal tidak seimbang. Total debit dan kredit harus sama.');
         }
 
+        // An idempotent retry is accepted only when its accounting payload
+        // is identical to the already-posted journal.
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('journal_code', $journalCode)
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            $this->assertExistingJournalMatches(
+                $existing,
+                $journalDate,
+                $description,
+                $sourceNumber,
+                $totalDebit,
+                $totalCredit,
+                $normalizedLines,
+                $reversedFromId
+            );
+            return (int) $existing['id'];
+        }
+
+        // Serialize postings in the same organization/unit accounting
+        // period. The source transaction must remain open while this lock is
+        // held; recheck the unique source identity after acquiring the lock.
+        $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
+
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('journal_code', $journalCode)
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            $this->assertExistingJournalMatches(
+                $existing,
+                $journalDate,
+                $description,
+                $sourceNumber,
+                $totalDebit,
+                $totalCredit,
+                $normalizedLines,
+                $reversedFromId
+            );
+            return (int) $existing['id'];
+        }
+
         $this->db->table('journal_entries')->insert([
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
@@ -1364,7 +1731,7 @@ final class AccountingService
             'source_id' => $sourceId,
             'source_number' => $sourceNumber,
             'journal_code' => $journalCode,
-            'status' => 'posted',
+            'status' => 'draft',
             'total_debit' => $totalDebit,
             'total_credit' => $totalCredit,
             'reversed_from_id' => $reversedFromId,
@@ -1402,11 +1769,70 @@ final class AccountingService
             ]);
         }
 
+        // The database guard permits only the draft -> posted transition,
+        // and validates that the completed lines match the journal totals.
+        $this->db->table('journal_entries')
+            ->where('id', $journalId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'draft')
+            ->update(['status' => 'posted']);
+
         if ($this->db->transStatus() === false) {
             throw new RuntimeException('Gagal menyimpan jurnal akuntansi.');
         }
 
         return $journalId;
+    }
+
+    /**
+     * Prevent a retry with the same source identity from silently accepting
+     * a changed accounting payload.
+     */
+    private function assertExistingJournalMatches(
+        array $existing,
+        string $journalDate,
+        string $description,
+        string $sourceNumber,
+        string $totalDebit,
+        string $totalCredit,
+        array $expectedLines,
+        ?int $reversedFromId
+    ): void {
+        $headerMatches =
+            $existing['status'] === 'posted'
+            && $existing['journal_date'] === substr($journalDate, 0, 10)
+            && $existing['description'] === $description
+            && $existing['source_number'] === $sourceNumber
+            && bccomp((string) $existing['total_debit'], $totalDebit, self::MONEY_SCALE) === 0
+            && bccomp((string) $existing['total_credit'], $totalCredit, self::MONEY_SCALE) === 0
+            && (int) ($existing['reversed_from_id'] ?? 0) === (int) ($reversedFromId ?? 0);
+
+        $actualLines = $this->db->table('journal_lines')
+            ->where('journal_entry_id', (int) $existing['id'])
+            ->where('organization_id', (int) $existing['organization_id'])
+            ->where('organization_unit_id', (int) $existing['organization_unit_id'])
+            ->orderBy('line_number', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        if (!$headerMatches || count($actualLines) !== count($expectedLines)) {
+            throw DomainException::conflict('Identitas jurnal sudah digunakan dengan payload berbeda. Jurnal lama tidak diubah.');
+        }
+
+        foreach ($expectedLines as $index => $expected) {
+            $actual = $actualLines[$index];
+            if (
+                (int) $actual['account_id'] !== (int) $expected['account_id']
+                || bccomp((string) $actual['debit'], (string) $expected['debit'], self::MONEY_SCALE) !== 0
+                || bccomp((string) $actual['credit'], (string) $expected['credit'], self::MONEY_SCALE) !== 0
+                || (string) ($actual['description'] ?? '') !== (string) ($expected['description'] ?? '')
+                || (string) ($actual['partner_type'] ?? '') !== (string) ($expected['partner_type'] ?? '')
+                || (int) ($actual['partner_id'] ?? 0) !== (int) ($expected['partner_id'] ?? 0)
+            ) {
+                throw DomainException::conflict('Identitas jurnal sudah digunakan dengan payload berbeda. Jurnal lama tidak diubah.');
+            }
+        }
     }
 
     private function lockOrCreatePeriod(string $date, array $tenant): int
@@ -1446,10 +1872,13 @@ final class AccountingService
     private function accountId(string $mappingKey, array $tenant): int
     {
         $row = $this->db->query(
-            'SELECT account_id FROM accounting_account_mappings
-             WHERE organization_id = ? AND organization_unit_id IN (0, ?)
-               AND mapping_key = ?
-             ORDER BY organization_unit_id DESC
+            'SELECT m.account_id, a.account_type, a.normal_balance, a.is_active, a.allow_posting
+             FROM accounting_account_mappings m
+             INNER JOIN chart_of_accounts a
+                ON a.id = m.account_id AND a.organization_id = m.organization_id
+             WHERE m.organization_id = ? AND m.organization_unit_id IN (0, ?)
+               AND m.mapping_key = ?
+             ORDER BY m.organization_unit_id DESC
              LIMIT 1',
             [$tenant['organization_id'], $tenant['organization_unit_id'], $mappingKey]
         )->getRowArray();
@@ -1458,13 +1887,23 @@ final class AccountingService
             throw DomainException::conflict('Pemetaan akun belum tersedia: ' . $mappingKey . '. Atur pemetaan pada modul Accounting.');
         }
 
+        $expected = $this->mappingAccountRule($mappingKey);
+        if (
+            (int) $row['is_active'] !== 1
+            || (int) $row['allow_posting'] !== 1
+            || $row['account_type'] !== $expected['account_type']
+            || $row['normal_balance'] !== $expected['normal_balance']
+        ) {
+            throw DomainException::conflict('Pemetaan akun ' . $mappingKey . ' tidak valid atau akun tidak dapat menerima posting. Periksa konfigurasi Accounting.');
+        }
+
         return (int) $row['account_id'];
     }
 
     private function assertPostingAccount(int $accountId, array $tenant): void
     {
         $account = $this->db->table('chart_of_accounts')
-            ->select('id')
+            ->select('id, account_type, normal_balance')
             ->where('id', $accountId)
             ->where('organization_id', $tenant['organization_id'])
             ->where('is_active', 1)
@@ -1474,6 +1913,21 @@ final class AccountingService
 
         if (!$account) {
             throw DomainException::validation('Akun jurnal tidak aktif, tidak dapat menerima posting, atau bukan milik organisasi aktif.');
+        }
+
+        $normalBalances = [
+            'asset' => 'debit',
+            'liability' => 'credit',
+            'equity' => 'credit',
+            'revenue' => 'credit',
+            'contra_revenue' => 'debit',
+            'expense' => 'debit',
+        ];
+        if (
+            !isset($normalBalances[$account['account_type']])
+            || $normalBalances[$account['account_type']] !== $account['normal_balance']
+        ) {
+            throw DomainException::validation('Kelompok dan saldo normal akun jurnal tidak konsisten.');
         }
     }
 
@@ -1524,6 +1978,43 @@ final class AccountingService
         return $rounded;
     }
 
+    /**
+     * The mapping contract follows the actual debit/credit role used by
+     * the posting methods. Purchase price variance may be credited for a
+     * favorable variance, but its account remains an expense account.
+     *
+     * @return array{account_type:string,normal_balance:string}
+     */
+    private function mappingAccountRule(string $key): array
+    {
+        if (str_starts_with($key, 'cash_account:')) {
+            return ['account_type' => 'asset', 'normal_balance' => 'debit'];
+        }
+
+        $rules = [
+            'inventory_asset' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'grni' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'accounts_payable' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'supplier_advance' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'customer_advance' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'input_tax' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'purchase_price_variance' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'purchase_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'purchase_other_charges' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'operating_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'accounts_receivable' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'sales_revenue' => ['account_type' => 'revenue', 'normal_balance' => 'credit'],
+            'output_tax' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'cogs' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+        ];
+
+        if (!isset($rules[$key])) {
+            throw DomainException::validation('Jenis mapping akun tidak dikenal: ' . $key);
+        }
+
+        return $rules[$key];
+    }
+
     private function isAllowedMappingKey(string $key): bool
     {
         return in_array($key, [
@@ -1531,10 +2022,12 @@ final class AccountingService
             'grni',
             'accounts_payable',
             'supplier_advance',
+            'customer_advance',
             'input_tax',
             'purchase_price_variance',
             'purchase_expense',
             'purchase_other_charges',
+            'operating_expense',
             'accounts_receivable',
             'sales_revenue',
             'output_tax',
