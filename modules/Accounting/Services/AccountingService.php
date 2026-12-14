@@ -115,6 +115,7 @@ final class AccountingService
             'purchase_price_variance' => '5100',
             'purchase_expense' => '6000',
             'purchase_other_charges' => '6000',
+            'operating_expense' => '6100',
             'cash_account:cash' => '1010',
             'cash_account:transfer' => '1020',
             'cash_account:debit' => '1020',
@@ -389,6 +390,55 @@ final class AccountingService
             $invoiceDate,
             'Pengakuan invoice pembelian ' . $invoiceNumber,
             $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Post an operational expense and its cash/bank settlement atomically
+     * with the source expense record.
+     */
+    public function postExpense(
+        int $expenseId,
+        string $expenseNumber,
+        string $expenseDate,
+        string $amount,
+        string $paymentMethod,
+        string $description,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+
+        $amount = $this->money($amount);
+        if ($expenseId < 1 || $userId < 1 || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+            throw DomainException::validation('Data pengeluaran tidak valid untuk jurnal.');
+        }
+
+        $methodKey = $this->normalizeCashMethod($paymentMethod);
+
+        return $this->postJournal(
+            'expense',
+            $expenseId,
+            'expense_post',
+            $expenseNumber,
+            $expenseDate,
+            'Pengeluaran operasional ' . $expenseNumber,
+            [
+                $this->line(
+                    $this->accountId('operating_expense', $tenant),
+                    $amount,
+                    '0.00',
+                    $description
+                ),
+                $this->line(
+                    $this->accountId('cash_account:' . $methodKey, $tenant),
+                    '0.00',
+                    $amount,
+                    'Pembayaran pengeluaran operasional ' . $expenseNumber
+                ),
+            ],
             $userId,
             $tenant
         );
@@ -1692,6 +1742,7 @@ final class AccountingService
             'purchase_price_variance' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
             'purchase_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
             'purchase_other_charges' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'operating_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
             'accounts_receivable' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
             'sales_revenue' => ['account_type' => 'revenue', 'normal_balance' => 'credit'],
             'output_tax' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
@@ -1716,6 +1767,7 @@ final class AccountingService
             'purchase_price_variance',
             'purchase_expense',
             'purchase_other_charges',
+            'operating_expense',
             'accounts_receivable',
             'sales_revenue',
             'output_tax',
