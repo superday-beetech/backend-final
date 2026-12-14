@@ -1157,7 +1157,9 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::$db->query(
             'CREATE TABLE customer_payments (
                 id BIGINT UNSIGNED PRIMARY KEY,
-                customer_id BIGINT UNSIGNED NOT NULL
+                customer_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
             ) ENGINE=InnoDB'
         );
         self::$db->query(
@@ -1193,7 +1195,12 @@ final class AccountingJournalIntegrationTest extends TestCase
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
         ]);
-        self::$db->table('customer_payments')->insert(['id' => 700, 'customer_id' => 77]);
+        self::$db->table('customer_payments')->insert([
+            'id' => 700,
+            'customer_id' => 77,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
         $this->inTransaction(fn () => $service->postCustomerAdvance(
             700,
             'CP-700',
