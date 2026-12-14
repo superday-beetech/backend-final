@@ -287,7 +287,7 @@ class FinanceService
                 $tenant
             );
 
-            $this->db->transCommit();
+            $this->completeTransaction();
             return [
                 'payment_id' => $paymentId,
                 'payment_number' => $paymentNumber,
