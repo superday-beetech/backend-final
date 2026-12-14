@@ -49,12 +49,34 @@ final class AddFinancePermissions extends Migration
         $db = Database::connect();
 
         foreach (self::PERMISSIONS as [$name, $description]) {
-            $db->query(
-                'INSERT INTO auth_permissions (name, description, created_at, updated_at)
-                 VALUES (?, ?, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE description = VALUES(description), updated_at = NOW()',
-                [$name, $description]
-            );
+            $existing = $db->table('auth_permissions')
+                ->select('id')
+                ->where('name', $name)
+                ->get()
+                ->getRowArray();
+
+            if ($existing) {
+                $db->table('auth_permissions')
+                    ->where('id', (int) $existing['id'])
+                    ->update([
+                        'description' => $description,
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+                continue;
+            }
+
+            $maxId = $db->table('auth_permissions')
+                ->selectMax('id', 'max_id')
+                ->get()
+                ->getRowArray();
+
+            $db->table('auth_permissions')->insert([
+                'id' => (int) ($maxId['max_id'] ?? 0) + 1,
+                'name' => $name,
+                'description' => $description,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
         }
 
         foreach (self::ROUTES as [$method, $permission]) {
