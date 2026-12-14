@@ -121,6 +121,25 @@ final class GeneralizeInventoryLedger extends Migration
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
+        // MySQL requires an exact unique referenced key for each tenant-safe composite FK.
+        // The primary key on id alone is not sufficient for these composite references.
+        if ($apps->tableExists('product_batches')) {
+            if (!$this->indexExists($apps, 'product_batches', 'uq_product_batches_tenant_product_identity')) {
+                $apps->query(
+                    'ALTER TABLE product_batches
+                     ADD UNIQUE KEY uq_product_batches_tenant_product_identity
+                     (id, product_id, organization_id, organization_unit_id)'
+                );
+            }
+            if (!$this->indexExists($apps, 'product_batches', 'uq_product_batches_tenant_identity')) {
+                $apps->query(
+                    'ALTER TABLE product_batches
+                     ADD UNIQUE KEY uq_product_batches_tenant_identity
+                     (id, organization_id, organization_unit_id)'
+                );
+            }
+        }
+
         // Normalize the old 0 sentinel before enabling nullable composite FKs.
         foreach (self::BATCH_FOREIGN_KEYS as $table => [$foreignKey]) {
             if (!$apps->tableExists($table) || !$apps->fieldExists('batch_id', $table)) {
