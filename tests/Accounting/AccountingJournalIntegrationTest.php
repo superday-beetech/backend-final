@@ -99,6 +99,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         );
         self::runMigration('2026-12-14-000009_CreateCashTransferWorkflow.php', 'Modules\\Core\\Database\\Migrations\\CreateCashTransferWorkflow');
         self::runMigration('2026-12-14-000010_CorrectCashTransferDraftDefault.php', 'Modules\\Core\\Database\\Migrations\\CorrectCashTransferDraftDefault');
+        self::runMigration('2026-12-15-000015_EnsureCashTransferDocumentNumberType.php', 'Modules\\Core\\Database\\Migrations\\EnsureCashTransferDocumentNumberType');
     }
 
     protected function setUp(): void
@@ -366,7 +367,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->where('document_type', 'cash_transfer')
             ->get()->getRowArray();
         self::assertNotEmpty($numberType);
-        self::assertSame('CT', $numberType['prefix']);
+        self::assertSame('CFT', $numberType['prefix']);
 
         $statusColumn = self::$db->query(
             "SELECT COLUMN_DEFAULT
