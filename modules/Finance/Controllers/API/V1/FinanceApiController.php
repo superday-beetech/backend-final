@@ -124,6 +124,10 @@ class FinanceApiController extends ApiController
 
             $financeService = new FinanceService();
             if (array_key_exists('allocations', $data)) {
+                if (!is_array($data['allocations'])) {
+                    return $this->apiFail('Daftar alokasi invoice harus berupa array.', 422);
+                }
+
                 $result = $financeService->createSupplierPaymentWithAllocations(
                     $data,
                     $data['allocations'],
