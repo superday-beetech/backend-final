@@ -1495,8 +1495,8 @@ final class AccountingJournalIntegrationTest extends TestCase
             'id' => 900,
             'customer_id' => 77,
             'subtotal' => '1000.00',
-            'discount_amount' => '0.00',
-            'tax_amount' => '110.00',
+            'discount_amount' => '150.00',
+            'tax_amount' => '93.50',
             'total_amount' => '1110.00',
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
@@ -1506,7 +1506,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'distribution_order_id' => 900,
             'quantity' => '10.000',
             'subtotal' => '1000.00',
-            'discount_amount' => '0.00',
+            'discount_amount' => '100.00',
         ]);
         self::$db->table('deliveries')->insert([
             'id' => 501,
@@ -1588,6 +1588,19 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::assertSame('posted', $deliveryJournal['status']);
         self::assertSame('posted', $returnJournal['status']);
         self::assertSame((int) $deliveryJournal['id'], (int) $returnJournal['reversed_from_id']);
+
+        $deliveryRevenue = self::$db->query(
+            'SELECT SUM(credit - debit) AS total FROM journal_lines
+              WHERE journal_entry_id = ? AND account_id = ?',
+            [$deliveryJournal['id'], self::$db->table('chart_of_accounts')->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '4000')->get()->getRowArray()['id']]
+        )->getRowArray();
+        $returnRevenue = self::$db->query(
+            'SELECT SUM(debit - credit) AS total FROM journal_lines
+              WHERE journal_entry_id = ? AND account_id = ?',
+            [$returnJournal['id'], self::$db->table('chart_of_accounts')->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '4000')->get()->getRowArray()['id']]
+        )->getRowArray();
+        self::assertEqualsWithDelta(850.00, (float) $deliveryRevenue['total'], 0.01);
+        self::assertEqualsWithDelta(425.00, (float) $returnRevenue['total'], 0.01);
 
         $retry = $service->backfillSalesCycle(1, self::TENANT);
         self::assertSame([], $retry['errors']);
