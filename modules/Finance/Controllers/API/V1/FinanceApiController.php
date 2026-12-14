@@ -290,7 +290,24 @@ class FinanceApiController extends ApiController
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id']);
 
-            $dateFrom = trim((string) $this->request->getGet('date_from'));
+            
+            if ($table === 'supplier_payments') {
+                $builder->select(
+                    "supplier_payments.*,
+                     (SELECT GROUP_CONCAT(pi.invoice_number ORDER BY pi.invoice_date SEPARATOR ', ')
+                        FROM supplier_payment_allocations spa
+                        INNER JOIN purchase_invoices pi
+                            ON pi.id = spa.purchase_invoice_id
+                           AND pi.organization_id = spa.organization_id
+                           AND pi.organization_unit_id = spa.organization_unit_id
+                       WHERE spa.supplier_payment_id = supplier_payments.id
+                         AND spa.organization_id = supplier_payments.organization_id
+                         AND spa.organization_unit_id = supplier_payments.organization_unit_id
+                     ) AS invoice_numbers",
+                    false
+                );
+            }
+$dateFrom = trim((string) $this->request->getGet('date_from'));
             $dateTo   = trim((string) $this->request->getGet('date_to'));
 
             foreach (['date_from' => $dateFrom, 'date_to' => $dateTo] as $field => $value) {
