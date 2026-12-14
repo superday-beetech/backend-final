@@ -42,6 +42,31 @@ final class CreateCashTransferWorkflow extends Migration
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
 
+        $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_update');
+        $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_delete');
+        $apps->query("
+            CREATE TRIGGER trg_cash_transfers_guard_update
+            BEFORE UPDATE ON cash_transfers
+            FOR EACH ROW
+            BEGIN
+                IF OLD.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted cash transfers are immutable';
+                END IF;
+            END
+        ");
+        $apps->query("
+            CREATE TRIGGER trg_cash_transfers_guard_delete
+            BEFORE DELETE ON cash_transfers
+            FOR EACH ROW
+            BEGIN
+                IF OLD.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted cash transfers cannot be deleted';
+                END IF;
+            END
+        ");
+
         $now = date('Y-m-d H:i:s');
         $apps->query(
             'INSERT IGNORE INTO document_number_types
@@ -53,6 +78,10 @@ final class CreateCashTransferWorkflow extends Migration
 
     public function down(): void
     {
+        $apps = Database::connect('apps');
+        $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_delete');
+        $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_update');
+
         // Cash transfer records and numbering history are financial evidence.
         // Keep the table and document-number configuration on rollback.
     }
