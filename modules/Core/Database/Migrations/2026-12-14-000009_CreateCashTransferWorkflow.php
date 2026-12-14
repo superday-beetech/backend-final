@@ -136,7 +136,7 @@ final class CreateCashTransferWorkflow extends Migration
                 prefix = VALUES(prefix),
                 is_active = 1,
                 updated_at = VALUES(updated_at)',
-            ['cash_transfer', 'CT', $now, $now]
+            ['cash_transfer', 'CFT', $now, $now]
         );
     }
 
