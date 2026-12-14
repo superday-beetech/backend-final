@@ -759,14 +759,14 @@ class DeliveryService
 
             $taxAmount = (float) $order['tax_amount'] * ($netRevenue / $totalNetOrder);
             $cogsRow = $this->db->query(
-                'SELECT COALESCE(SUM(di.quantity_dispatched * pb.unit_cost), 0) AS total
-                   FROM delivery_items di
-                   INNER JOIN product_batches pb
-                     ON pb.id = di.batch_id
-                    AND pb.organization_id = ?
-                    AND pb.organization_unit_id = ?
-                  WHERE di.delivery_id = ?',
-                [$tenant['organization_id'], $tenant['organization_unit_id'], $deliveryId]
+                "SELECT COALESCE(SUM(quantity_out * unit_cost), 0) AS total
+                   FROM stock_movements
+                  WHERE reference_type = 'delivery'
+                    AND reference_id = ?
+                    AND movement_type = 'out'
+                    AND organization_id = ?
+                    AND organization_unit_id = ?",
+                [$deliveryId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
 
             (new AccountingService($this->db))->postDistributionDelivery(
