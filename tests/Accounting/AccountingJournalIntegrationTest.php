@@ -268,7 +268,7 @@ final class AccountingJournalIntegrationTest extends TestCase
 
         self::assertTrue($committed, 'Parent posting transaction did not commit.');
 
-        self::assertSame(0, $exitCode, $errorOutput);
+        self::assertSame(0, $exitCode, 'Worker failed: ' . $resultLine . ' ' . $errorOutput);
         self::assertStringStartsWith('ID=', $resultLine, $errorOutput);
         $workerJournalId = (int) substr($resultLine, 3);
 
