@@ -58,21 +58,38 @@ final class AddFinancePermissions extends Migration
         }
 
         foreach (self::ROUTES as [$method, $permission]) {
-            $db->query(
-                'INSERT INTO route_registry_permissions (route_id, permission, created_at, updated_at)
-                 SELECT rr.id, ?, NOW(), NOW()
-                   FROM route_registry rr
-                  WHERE rr.module = ?
-                    AND rr.controller = ?
-                    AND rr.method = ?
-                    AND NOT EXISTS (
-                        SELECT 1
-                          FROM route_registry_permissions existing
-                         WHERE existing.route_id = rr.id
-                           AND existing.permission = ?
-                    )',
-                [$permission, 'Finance', 'FinanceApiController', $method, $permission]
-            );
+            $routes = $db->table('route_registry')
+                ->select('id')
+                ->where('module', 'Finance')
+                ->where('controller', 'FinanceApiController')
+                ->where('method', $method)
+                ->get()
+                ->getResultArray();
+
+            foreach ($routes as $route) {
+                $routeId = (int) $route['id'];
+                $exists = $db->table('route_registry_permissions')
+                    ->where('route_id', $routeId)
+                    ->where('permission', $permission)
+                    ->countAllResults() > 0;
+
+                if ($exists) {
+                    continue;
+                }
+
+                $maxId = $db->table('route_registry_permissions')
+                    ->selectMax('id', 'max_id')
+                    ->get()
+                    ->getRowArray();
+
+                $db->table('route_registry_permissions')->insert([
+                    'id' => (int) ($maxId['max_id'] ?? 0) + 1,
+                    'route_id' => $routeId,
+                    'permission' => $permission,
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
         }
     }
 
