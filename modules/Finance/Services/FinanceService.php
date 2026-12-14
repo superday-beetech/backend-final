@@ -54,11 +54,23 @@ class FinanceService
      * Mencatat pembayaran/uang muka supplier.
      *
      * Pembayaran disimpan sebagai kredit supplier yang belum dialokasikan.
-     * Alokasi ke satu atau beberapa Purchase Invoice dilakukan melalui
-     * PurchaseInvoiceService agar seluruh aturan saldo invoice tetap terpusat.
+     * Alokasi ke satu atau beberapa Purchase Invoice divalidasi terhadap
+     * invoice posted dan outstanding dalam transaksi yang sama.
      */
     public function createSupplierPayment(array $data, int $userId): int
     {
+        if (array_key_exists('allocations', $data)) {
+            if (!is_array($data['allocations']) || $data['allocations'] === []) {
+                throw new RuntimeException('Daftar alokasi invoice wajib berupa array yang tidak kosong.');
+            }
+            $result = $this->createSupplierPaymentWithAllocations(
+                $data,
+                $data['allocations'],
+                $userId
+            );
+            return (int) $result['payment_id'];
+        }
+
         // The shared Finance form may select a posted invoice. Route that
         // payload through the atomic invoice-allocation workflow instead of
         // silently recording it as an unallocated supplier advance.
@@ -168,7 +180,11 @@ class FinanceService
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
         $supplierId = (int) ($data['supplier_id'] ?? 0);
-        $paymentAmount = bcadd((string) ($data['amount'] ?? '0'), '0', 2);
+        $paymentAmountRaw = trim((string) ($data['amount'] ?? ''));
+        if (preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $paymentAmountRaw) !== 1) {
+            throw new RuntimeException('Nominal pembayaran tidak valid. Gunakan angka dengan maksimal dua desimal.');
+        }
+        $paymentAmount = bcadd($paymentAmountRaw, '0', 2);
         $paymentDate = (string) ($data['payment_date'] ?? '');
         $paymentMethod = trim((string) ($data['payment_method'] ?? ''));
         $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
@@ -196,11 +212,14 @@ class FinanceService
                 FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1]]
             );
-            $amountRaw = $allocation['amount'] ?? null;
-            if ($invoiceId === false || !is_numeric($amountRaw)) {
-                throw new RuntimeException('ID invoice atau nominal alokasi tidak valid.');
+            $amountRaw = trim((string) ($allocation['amount'] ?? ''));
+            if (
+                $invoiceId === false
+                || preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $amountRaw) !== 1
+            ) {
+                throw new RuntimeException('ID invoice atau nominal alokasi tidak valid. Gunakan angka dengan maksimal dua desimal.');
             }
-            $amount = bcadd((string) $amountRaw, '0', 2);
+            $amount = bcadd($amountRaw, '0', 2);
             if (bccomp($amount, '0.00', 2) <= 0) {
                 throw new RuntimeException('Nominal setiap alokasi harus lebih besar dari nol.');
             }
@@ -222,16 +241,6 @@ class FinanceService
 
         $this->db->transBegin();
         try {
-            $supplier = $this->db->query(
-                'SELECT id, name FROM suppliers
-                 WHERE id = ? AND organization_id = ?
-                 FOR UPDATE',
-                [$supplierId, $tenant['organization_id']]
-            )->getRowArray();
-            if (!$supplier) {
-                throw new RuntimeException('Supplier tidak ditemukan pada organisasi aktif.');
-            }
-
             $allocationRows = [];
             foreach ($normalized as $invoiceId => $amount) {
                 $invoice = $this->db->query(
@@ -274,6 +283,18 @@ class FinanceService
                     'amount' => $amount,
                     'outstanding_after' => bcsub($outstanding, $amount, 2),
                 ];
+            }
+
+            // Lock supplier after invoice rows, matching the single-invoice
+            // payment workflow's lock order and reducing deadlock risk.
+            $supplier = $this->db->query(
+                'SELECT id, name FROM suppliers
+                 WHERE id = ? AND organization_id = ?
+                 FOR UPDATE',
+                [$supplierId, $tenant['organization_id']]
+            )->getRowArray();
+            if (!$supplier) {
+                throw new RuntimeException('Supplier tidak ditemukan pada organisasi aktif.');
             }
 
             $context = (new OrganizationContextService())->getCurrentContext($userId);
