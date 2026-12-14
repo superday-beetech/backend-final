@@ -672,10 +672,14 @@ final class AccountingService
 
         $revenueAccount = $this->accountId('sales_revenue', $tenant);
         $taxAccount = $this->accountId('output_tax', $tenant);
+        $receivableAccount = $this->accountId('accounts_receivable', $tenant);
+        $advanceAccount = $this->accountId('customer_advance', $tenant);
         $originalAmounts = $this->db->query(
             'SELECT
                 COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS revenue,
-                COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS tax
+                COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS tax,
+                COALESCE(SUM(CASE WHEN account_id = ? THEN debit - credit ELSE 0 END), 0) AS receivable,
+                COALESCE(SUM(CASE WHEN account_id = ? THEN debit - credit ELSE 0 END), 0) AS customer_advance
              FROM journal_lines
              WHERE journal_entry_id = ?
                AND organization_id = ?
@@ -683,6 +687,8 @@ final class AccountingService
             [
                 $revenueAccount,
                 $taxAccount,
+                $receivableAccount,
+                $advanceAccount,
                 (int) $original['id'],
                 $tenant['organization_id'],
                 $tenant['organization_unit_id'],
@@ -691,7 +697,14 @@ final class AccountingService
 
         $originalRevenue = $this->money($originalAmounts['revenue'] ?? '0');
         $originalTax = $this->money($originalAmounts['tax'] ?? '0');
+        $originalReceivable = $this->money($originalAmounts['receivable'] ?? '0');
+        $originalAdvance = $this->money($originalAmounts['customer_advance'] ?? '0');
         $originalGross = bcadd($originalRevenue, $originalTax, self::MONEY_SCALE);
+        $settlementGross = bcadd($originalReceivable, $originalAdvance, self::MONEY_SCALE);
+
+        if (bccomp($settlementGross, $originalGross, self::MONEY_SCALE) !== 0) {
+            throw DomainException::conflict('Saldo piutang dan uang muka pada jurnal Delivery tidak seimbang dengan nilai pendapatan dan pajak.');
+        }
 
         if (bccomp($originalGross, '0.00', self::MONEY_SCALE) <= 0
             || bccomp($returnGross, $originalGross, self::MONEY_SCALE) > 0) {
@@ -713,14 +726,28 @@ final class AccountingService
                 'Pembalikan pendapatan Sales Return ' . $returnNumber
             );
         }
-        $lines[] = $this->line(
-            $this->accountId('accounts_receivable', $tenant),
-            '0.00',
-            $returnGross,
-            'Nota kredit pelanggan Sales Return ' . $returnNumber,
-            'customer',
-            $customerId
-        );
+        $receivableCredit = $this->money(bcmul($originalReceivable, $ratio, 8));
+        $advanceCredit = bcsub($returnGross, $receivableCredit, self::MONEY_SCALE);
+        if (bccomp($receivableCredit, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $receivableAccount,
+                '0.00',
+                $receivableCredit,
+                'Nota kredit piutang pelanggan Sales Return ' . $returnNumber,
+                'customer',
+                $customerId
+            );
+        }
+        if (bccomp($advanceCredit, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $advanceAccount,
+                '0.00',
+                $advanceCredit,
+                'Saldo kredit pelanggan dari Sales Return ' . $returnNumber,
+                'customer',
+                $customerId
+            );
+        }
 
         if (bccomp($taxReversal, '0.00', self::MONEY_SCALE) > 0) {
             $lines[] = $this->line(
