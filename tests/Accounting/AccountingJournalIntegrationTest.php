@@ -32,7 +32,36 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::runMigration('2026-12-13-000002_CreateAccountingCore.php', 'Modules\Core\Database\Migrations\CreateAccountingCore');
         self::runMigration('2026-12-14-000001_CreateAccountTypes.php', 'Modules\Core\Database\Migrations\CreateAccountTypes');
         self::runMigration('2026-12-14-000002_AddAccountTypeIdToChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddAccountTypeIdToChartOfAccounts');
+
+        // Simulate an existing installation where the master table and legacy
+        // COA column have different utf8mb4 collations.
+        self::$db->query(
+            'ALTER TABLE account_types
+             MODIFY code VARCHAR(30)
+             CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL'
+        );
+        self::$db->table('chart_of_accounts')->insert([
+            'organization_id' => 2,
+            'code' => 'LEGACY-ASSET',
+            'name' => 'Legacy asset',
+            'account_type' => 'asset',
+            'normal_balance' => 'debit',
+            'is_system' => 0,
+            'allow_posting' => 1,
+            'is_active' => 1,
+        ]);
+
         self::runMigration('2026-12-14-000003_BackfillAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\BackfillAccountTypeIdOnChartOfAccounts');
+        $legacy = self::$db->table('chart_of_accounts')
+            ->select('account_type_id')
+            ->where('organization_id', 2)
+            ->where('code', 'LEGACY-ASSET')
+            ->get()
+            ->getRowArray();
+        if (!$legacy || (int) $legacy['account_type_id'] < 1) {
+            throw new RuntimeException('Legacy chart-of-accounts rows were not backfilled to account_type_id.');
+        }
+
         self::runMigration('2026-12-14-000004_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
         self::runMigration('2026-12-14-000005_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
         self::runMigration('2026-12-14-000006_AddAccountingJournalImmutabilityGuards.php', 'Modules\Core\Database\Migrations\AddAccountingJournalImmutabilityGuards');
