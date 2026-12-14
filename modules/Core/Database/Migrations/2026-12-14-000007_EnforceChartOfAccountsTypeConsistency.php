@@ -36,8 +36,8 @@ final class EnforceChartOfAccountsTypeConsistency extends Migration
                  LIMIT 1;
 
                 IF v_code IS NULL
-                   OR NEW.account_type <> v_code
-                   OR NEW.normal_balance <> v_normal_balance THEN
+                   OR BINARY NEW.account_type <> BINARY v_code
+                   OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
                     SIGNAL SQLSTATE '45000'
                         SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
                 END IF;
