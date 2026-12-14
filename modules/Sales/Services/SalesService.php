@@ -4,14 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Sales\Services;
 
-use Closure;
-use CodeIgniter\Database\BaseConnection;
-use Config\Database;
 use InvalidArgumentException;
-use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\DocumentNumberService;
-use Modules\Master\Services\ProductPriceResolver;
-use Modules\Sales\Config\SalesPolicy;
 use Modules\Sales\Services\Draft\DraftCreator;
 use Modules\Sales\Services\Draft\DraftUpdater;
 use Modules\Sales\Services\Lifecycle\SaleStatusTransitioner;
@@ -22,6 +15,7 @@ use Modules\Sales\Services\Query\SaleListQuery;
 use Modules\Sales\Services\Support\BranchContextResolver;
 use Modules\Sales\Services\Support\IdempotencyService;
 use Modules\Sales\Services\Support\NumberGenerator;
+use Modules\Sales\Services\Support\SaleValidator;
 use Modules\Sales\Services\Support\TransactionManager;
 
 /**
@@ -30,6 +24,8 @@ use Modules\Sales\Services\Support\TransactionManager;
  * SEMUA signature publik identik dengan versi lama agar controller
  * tidak perlu diubah. Semua orkestrasi transaksi dilakukan di sini;
  * collaborator tidak membuka transaksi sendiri (Opsi A).
+ *
+ * Untuk membuat instance, gunakan SalesServiceFactory::build().
  */
 class SalesService
 {
@@ -45,6 +41,7 @@ class SalesService
     private SaleListQuery $listQuery;
     private SaleDetailQuery $detailQuery;
     private SaleMaintenanceService $maintenance;
+    private SaleValidator $validator;
 
     public function __construct(
         SaleNumberService $saleNumberService,
@@ -58,7 +55,8 @@ class SalesService
         SaleStatusTransitioner $lifecycle,
         SaleListQuery $listQuery,
         SaleDetailQuery $detailQuery,
-        SaleMaintenanceService $maintenance
+        SaleMaintenanceService $maintenance,
+        SaleValidator $validator
     ) {
         $this->saleNumberService = $saleNumberService;
         $this->branchResolver = $branchResolver;
@@ -72,30 +70,7 @@ class SalesService
         $this->listQuery = $listQuery;
         $this->detailQuery = $detailQuery;
         $this->maintenance = $maintenance;
-    }
-
-    /**
-     * Backward-compatible constructor helper.
-     * Controller lama yang masih memakai `new SalesService(...)` tetap jalan.
-     *
-     * Untuk kode baru, gunakan SalesServiceFactory::build().
-     */
-    public static function create(
-        ?BaseConnection $db = null,
-        ?SaleNumberService $saleNumberService = null,
-        ?ProductPriceResolver $priceResolver = null,
-        ?SalesPolicy $policy = null,
-        ?Closure $clock = null,
-        ?DocumentNumberService $documentNumbers = null
-    ): self {
-        return SalesServiceFactory::build(
-            $db,
-            $saleNumberService,
-            $priceResolver,
-            $policy,
-            $clock,
-            $documentNumbers
-        );
+        $this->validator = $validator;
     }
 
     // =========================================================
@@ -107,9 +82,7 @@ class SalesService
         int $userId,
         ?string $manualNumber = null
     ): array {
-        if ($userId < 1) {
-            throw new InvalidArgumentException('Pengguna tidak valid.');
-        }
+        $this->validator->assertPositiveId($userId, 'Pengguna');
 
         $reservationKey = trim($reservationKey);
 
@@ -133,9 +106,7 @@ class SalesService
 
     public function createDraft(array $data, int $userId): int
     {
-        if ($userId < 1) {
-            throw new InvalidArgumentException('Pengguna tidak valid.');
-        }
+        $this->validator->assertPositiveId($userId, 'Pengguna');
 
         return $this->transaction->run(
             fn (): int => $this->draftCreator->create($data, $userId)
@@ -148,12 +119,8 @@ class SalesService
         int $userId,
         ?string $idempotencyKey = null
     ): int {
-        if ($saleId < 1) {
-            throw new InvalidArgumentException('Transaksi tidak valid.');
-        }
-        if ($userId < 1) {
-            throw new InvalidArgumentException('Pengguna tidak valid.');
-        }
+        $this->validator->assertPositiveId($saleId, 'Transaksi');
+        $this->validator->assertPositiveId($userId, 'Pengguna');
 
         if ($idempotencyKey !== null && trim($idempotencyKey) !== '') {
             return $this->transaction->run(
@@ -183,12 +150,8 @@ class SalesService
         int $userId,
         ?string $idempotencyKey = null
     ): bool {
-        if ($saleId < 1) {
-            throw new InvalidArgumentException('Transaksi tidak valid.');
-        }
-        if ($userId < 1) {
-            throw new InvalidArgumentException('Pengguna tidak valid.');
-        }
+        $this->validator->assertPositiveId($saleId, 'Transaksi');
+        $this->validator->assertPositiveId($userId, 'Pengguna');
 
         if ($idempotencyKey === null || trim($idempotencyKey) === '') {
             // Jalur kompatibilitas sementara.
@@ -224,9 +187,7 @@ class SalesService
         int $userId,
         ?string $idempotencyKey = null
     ): int {
-        if ($userId < 1) {
-            throw new InvalidArgumentException('Pengguna tidak valid.');
-        }
+        $this->validator->assertPositiveId($userId, 'Pengguna');
 
         $idempotencyKey = trim((string) $idempotencyKey);
 
@@ -260,10 +221,7 @@ class SalesService
             $payloadHash,
             $branch
         ): int {
-            // Panggil logika idempotency checkout lewat IdempotencyService
-            // dengan callback yang menjalankan draft + post dalam transaksi
-            // yang sama. Signature publik checkout dipertahankan.
-            $saleId = $this->idempotency->runCheckout(
+            return $this->idempotency->runCheckout(
                 $data,
                 $payment,
                 $userId,
@@ -277,8 +235,6 @@ class SalesService
                     return $saleId;
                 }
             );
-
-            return $saleId;
         });
     }
 
@@ -347,7 +303,7 @@ class SalesService
      */
     public function generateSaleNumber(): string
     {
-        // return $this->numberGenerator->legacySaleNumber();
-        return '';
+        return $this->numberGenerator->legacySaleNumber();
+        //return '';
     }
 }
