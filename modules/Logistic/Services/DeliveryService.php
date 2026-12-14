@@ -774,6 +774,7 @@ class DeliveryService
                 (string) $delivery['delivery_number'],
                 (string) $delivery['delivery_date'],
                 (int) $order['customer_id'],
+                $orderId,
                 number_format($netRevenue, 2, '.', ''),
                 number_format($taxAmount, 2, '.', ''),
                 number_format((float) ($cogsRow['total'] ?? 0), 2, '.', ''),
