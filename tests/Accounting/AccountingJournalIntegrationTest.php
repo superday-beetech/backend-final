@@ -23,6 +23,9 @@ final class AccountingJournalIntegrationTest extends TestCase
     {
         parent::setUpBeforeClass();
 
+        $databaseConfig = config('Database');
+        $databaseConfig->apps['hostname'] = '127.0.0.1';
+        $databaseConfig->apps['port'] = 3306;
         self::$db = Database::connect('apps');
         self::dropAccountingSchema();
 
