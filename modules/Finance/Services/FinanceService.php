@@ -50,107 +50,218 @@ class FinanceService
     }
 
     /**
-     * Pembayaran kepada supplier.
+     * Mencatat pembayaran/uang muka supplier.
      *
-     * purchase_order_id boleh null untuk pembayaran umum supplier.
+     * Pembayaran disimpan sebagai kredit supplier yang belum dialokasikan.
+     * Alokasi ke satu atau beberapa Purchase Invoice dilakukan melalui
+     * PurchaseInvoiceService agar seluruh aturan saldo invoice tetap terpusat.
      */
-    public function createSupplierPayment(
-        array $data,
-        int $userId
-    ): int {
+    public function createSupplierPayment(array $data, int $userId): int
+    {
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
+        $supplierId = (int) ($data['supplier_id'] ?? 0);
+        if ($supplierId < 1) {
+            throw new RuntimeException('Supplier wajib dipilih.');
+        }
+
+        $amount = round((float) $data['amount'], 2);
+        if (!is_finite($amount) || $amount <= 0) {
+            throw new RuntimeException('Nominal pembayaran harus lebih besar dari nol.');
+        }
 
         $this->db->transBegin();
-
         try {
-            $supplierId = (int) $data['supplier_id'];
-            $purchaseOrderId = !empty($data['purchase_order_id'])
-                ? (int) $data['purchase_order_id']
-                : null;
-
             $supplier = $this->db->table('suppliers')
                 ->where('id', $supplierId)
-                ->get()
-                ->getRowArray();
+                ->where('organization_id', $tenant['organization_id'])
+                ->get()->getRowArray();
 
             if (!$supplier) {
-                throw new RuntimeException('Supplier tidak ditemukan.');
+                throw new RuntimeException('Supplier tidak ditemukan pada organisasi aktif.');
             }
 
-            if ($purchaseOrderId !== null) {
-                $order = $this->db->query(
-                    'SELECT * FROM purchase_orders
-                     WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-                     FOR UPDATE',
-                    [$purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-
-                if (!$order) {
-                    throw new RuntimeException('Purchase Order tidak ditemukan.');
-                }
-
-                if ((int) $order['supplier_id'] !== $supplierId) {
-                    throw new RuntimeException(
-                        'Supplier tidak sesuai dengan Purchase Order.'
-                    );
-                }
-
-                // Utang supplier berasal dari barang yang sudah diterima dan diposting,
-                // bukan dari nilai komitmen Purchase Order.
-                $payableAmount = $this->getSupplierPayableAmount(
-                    $purchaseOrderId,
-                    $tenant
-                );
-
-                if ($payableAmount <= 0) {
-                    throw new RuntimeException(
-                        'Belum ada Goods Receipt yang diposting untuk Purchase Order ini.'
-                    );
-                }
-
-                $this->validateOutstanding(
-                    'supplier_payments',
-                    'purchase_order_id',
-                    $purchaseOrderId,
-                    $payableAmount,
-                    (float) $data['amount']
-                );
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw new RuntimeException('Kode unit aktif belum tersedia.');
             }
+
+            // Nomor hanya dialokasikan saat transaksi disimpan, bukan dari browser.
+            $paymentNumber = service('DocumentNumberService')->next(
+                'supplier_payment',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
 
             $this->db->table('supplier_payments')->insert([
-                'payment_number' => $data['payment_number'],
+                'payment_number' => $paymentNumber,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'supplier_id' => $supplierId,
-                'purchase_order_id' => $purchaseOrderId,
+                'purchase_order_id' => null,
                 'payment_date' => $data['payment_date'],
-                'amount' => (float) $data['amount'],
-                'payment_method' => $data['payment_method'],
+                'amount' => $amount,
+                'payment_method' => trim((string) $data['payment_method']),
                 'reference_number' => $data['reference_number'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $userId,
             ]);
 
             $paymentId = (int) $this->db->insertID();
-
             $this->createCashTransaction([
-                'transaction_number' => $this->makeCashTransactionNumber(
-                    $data['payment_number']
-                ),
+                'transaction_number' => $this->makeCashTransactionNumber($paymentNumber),
                 'transaction_date' => $data['payment_date'],
                 'transaction_type' => 'out',
                 'reference_type' => 'supplier_payment',
                 'reference_id' => $paymentId,
                 'description' => 'Pembayaran supplier: ' . $supplier['name'],
-                'amount' => (float) $data['amount'],
-                'payment_method' => $data['payment_method'],
+                'amount' => $amount,
+                'payment_method' => trim((string) $data['payment_method']),
                 'created_by' => $userId,
             ]);
 
             $this->completeTransaction();
-
             return $paymentId;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+
+    /**
+     * Membuat pembayaran supplier dan mengalokasikannya ke invoice dalam satu transaksi.
+     */
+    public function createSupplierPaymentForInvoice(array $data, int $invoiceId, int $userId): array
+    {
+        $this->validatePaymentData($data);
+        $tenant = $this->currentTenant();
+        $supplierId = (int) ($data['supplier_id'] ?? 0);
+        $amount = bcadd((string) ($data['amount'] ?? '0'), '0', 2);
+        $paymentDate = (string) ($data['payment_date'] ?? '');
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
+
+        if ($supplierId < 1 || $invoiceId < 1) {
+            throw new RuntimeException('Supplier dan invoice wajib ditentukan.');
+        }
+        if (bccomp($amount, '0.00', 2) <= 0) {
+            throw new RuntimeException('Nominal pembayaran harus lebih besar dari nol.');
+        }
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $paymentDate) {
+            throw new RuntimeException('Format tanggal pembayaran harus YYYY-MM-DD.');
+        }
+        $paymentMethod = trim((string) ($data['payment_method'] ?? ''));
+        if ($paymentMethod === '') {
+            throw new RuntimeException('Metode pembayaran wajib diisi.');
+        }
+
+        $this->db->transBegin();
+        try {
+            $invoice = $this->db->query(
+                "SELECT * FROM purchase_invoices
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND status = 'posted' AND deleted_at IS NULL FOR UPDATE",
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$invoice) {
+                throw new RuntimeException('Invoice posted tidak ditemukan pada unit aktif.');
+            }
+            if ((int) $invoice['supplier_id'] !== $supplierId) {
+                throw new RuntimeException('Supplier pembayaran tidak sesuai dengan supplier invoice.');
+            }
+
+            $supplier = $this->db->query(
+                'SELECT id, name FROM suppliers WHERE id = ? AND organization_id = ? FOR UPDATE',
+                [$supplierId, $tenant['organization_id']]
+            )->getRowArray();
+            if (!$supplier) {
+                throw new RuntimeException('Supplier tidak ditemukan pada organisasi aktif.');
+            }
+
+            $allocatedRow = $this->db->query(
+                'SELECT COALESCE(SUM(allocated_amount), 0) AS total
+                 FROM supplier_payment_allocations
+                 WHERE purchase_invoice_id = ? AND organization_id = ? AND organization_unit_id = ?',
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            $allocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
+            $outstanding = bcsub((string) $invoice['total_amount'], $allocated, 2);
+            if (bccomp($outstanding, '0.00', 2) <= 0) {
+                throw new RuntimeException('Invoice sudah lunas.');
+            }
+            if (bccomp($amount, $outstanding, 2) > 0) {
+                throw new RuntimeException('Nominal pembayaran melebihi sisa invoice: ' . $outstanding);
+            }
+
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw new RuntimeException('Kode unit aktif belum tersedia.');
+            }
+            $paymentNumber = service('DocumentNumberService')->next(
+                'supplier_payment', $locationCode,
+                $tenant['organization_id'], $tenant['organization_unit_id']
+            );
+
+            $this->db->table('supplier_payments')->insert([
+                'payment_number' => $paymentNumber,
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'supplier_id' => $supplierId,
+                'purchase_order_id' => null,
+                'payment_date' => $paymentDate,
+                'amount' => $amount,
+                'payment_method' => $paymentMethod,
+                'reference_number' => $data['reference_number'] ?? null,
+                'notes' => $data['notes'] ?? null,
+                'created_by' => $userId,
+            ]);
+            $paymentId = (int) $this->db->insertID();
+            if ($paymentId < 1) {
+                throw new RuntimeException('Gagal menyimpan pembayaran supplier.');
+            }
+
+            $this->createCashTransaction([
+                'transaction_number' => $this->makeCashTransactionNumber($paymentNumber),
+                'transaction_date' => $paymentDate,
+                'transaction_type' => 'out',
+                'reference_type' => 'supplier_payment',
+                'reference_id' => $paymentId,
+                'description' => 'Pembayaran supplier: ' . $supplier['name'] . ' · Invoice ' . $invoice['invoice_number'],
+                'amount' => $amount,
+                'payment_method' => $paymentMethod,
+                'created_by' => $userId,
+            ]);
+
+            $now = date('Y-m-d H:i:s');
+            $this->db->table('supplier_payment_allocations')->insert([
+                'supplier_payment_id' => $paymentId,
+                'purchase_invoice_id' => $invoiceId,
+                'allocated_amount' => $amount,
+                'allocation_date' => $paymentDate,
+                'notes' => isset($data['notes']) && trim((string) $data['notes']) !== '' ? trim((string) $data['notes']) : null,
+                'created_by' => $userId,
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $allocationId = (int) $this->db->insertID();
+            if ($allocationId < 1 || $this->db->transStatus() === false) {
+                throw new RuntimeException('Gagal mengalokasikan pembayaran ke invoice.');
+            }
+
+            $this->db->transCommit();
+            return [
+                'payment_id' => $paymentId,
+                'payment_number' => $paymentNumber,
+                'allocation_id' => $allocationId,
+                'invoice_id' => $invoiceId,
+                'allocated_amount' => $amount,
+                'outstanding_amount' => bcsub($outstanding, $amount, 2),
+            ];
         } catch (Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -559,9 +670,13 @@ class FinanceService
 
     private function validatePaymentData(array $data): void
     {
+        // Supplier payment numbers are generated server-side.
+        // Customer payments retain their existing required payment_number.
+        if (empty($data['supplier_id']) && empty($data['payment_number'])) {
+            throw new RuntimeException('Field payment_number wajib diisi.');
+        }
         foreach (
             [
-                'payment_number',
                 'payment_date',
                 'amount',
                 'payment_method',
