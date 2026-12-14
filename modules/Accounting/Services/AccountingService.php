@@ -1601,15 +1601,45 @@ final class AccountingService
             }
         };
 
-        $sales = $this->db->table('sales')
-            ->select('id, sale_number, sale_date, customer_id, total_amount, tax_amount, paid_amount, payment_method')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('status', 'posted')
-            ->orderBy('sale_date', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->get()
-            ->getResultArray();
+        $sales = $this->db->query(
+            "SELECT s.id, s.sale_number, s.sale_date, s.customer_id,
+                    s.total_amount, s.tax_amount, s.paid_amount, s.payment_method,
+                    COALESCE(
+                        NULLIF((
+                            SELECT SUM(ct.amount)
+                            FROM cash_transactions ct
+                            WHERE ct.reference_type = 'sale'
+                              AND ct.reference_id = s.id
+                              AND ct.organization_id = s.organization_id
+                              AND ct.organization_unit_id = s.organization_unit_id
+                        ), 0),
+                        NULLIF((
+                            SELECT SUM(pos.amount)
+                            FROM customer_payments pos
+                            WHERE pos.sale_id = s.id
+                              AND pos.organization_id = s.organization_id
+                              AND pos.organization_unit_id = s.organization_unit_id
+                              AND pos.notes = CONCAT('Pembayaran POS ', s.sale_number)
+                        ), 0),
+                        GREATEST(
+                            s.paid_amount - COALESCE((
+                                SELECT SUM(settlement.amount)
+                                FROM customer_payments settlement
+                                WHERE settlement.sale_id = s.id
+                                  AND settlement.organization_id = s.organization_id
+                                  AND settlement.organization_unit_id = s.organization_unit_id
+                                  AND COALESCE(settlement.notes, '') <> CONCAT('Pembayaran POS ', s.sale_number)
+                            ), 0),
+                            0
+                        )
+                    ) AS pos_paid_amount
+             FROM sales s
+             WHERE s.organization_id = ?
+               AND s.organization_unit_id = ?
+               AND s.status = 'posted'
+             ORDER BY s.sale_date ASC, s.id ASC",
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
 
         $inventoryPolicies = new \Modules\Inventory\Services\InventoryPolicyService($this->db);
 
@@ -1649,6 +1679,34 @@ final class AccountingService
                     }
                 }
 
+                $settlements = $this->db->query(
+                    "SELECT COALESCE(SUM(amount), 0) AS total
+                     FROM customer_payments
+                     WHERE sale_id = ?
+                       AND organization_id = ?
+                       AND organization_unit_id = ?
+                       AND COALESCE(notes, '') <> CONCAT('Pembayaran POS ', ?)",
+                    [
+                        $saleId,
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $sale['sale_number'],
+                    ]
+                )->getRowArray();
+                $posPaid = $this->money($sale['pos_paid_amount'] ?? '0');
+                $settlementPaid = $this->money($settlements['total'] ?? '0');
+                $recordedPaid = $this->money($sale['paid_amount'] ?? '0');
+                $reconciledPaid = bcadd($posPaid, $settlementPaid, self::MONEY_SCALE);
+
+                if (
+                    bccomp($reconciledPaid, $this->money($sale['total_amount']), self::MONEY_SCALE) > 0
+                    || bccomp($reconciledPaid, $recordedPaid, self::MONEY_SCALE) !== 0
+                ) {
+                    throw DomainException::conflict(
+                        'Total pembayaran sumber penjualan tidak cocok dengan paid_amount. Periksa transaksi POS dan pelunasan sebelum backfill.'
+                    );
+                }
+
                 $this->postSale(
                     $saleId,
                     (string) $sale['sale_number'],
@@ -1656,7 +1714,7 @@ final class AccountingService
                     !empty($sale['customer_id']) ? (int) $sale['customer_id'] : null,
                     (string) $sale['total_amount'],
                     (string) ($sale['tax_amount'] ?? '0'),
-                    (string) ($sale['paid_amount'] ?? '0'),
+                    $posPaid,
                     $cogsTotal,
                     isset($sale['payment_method']) ? (string) $sale['payment_method'] : null,
                     $userId,
