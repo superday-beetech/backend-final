@@ -30,6 +30,7 @@ class StockOpnameService
     protected StockOpnameModel $stockOpnameModel;
     protected StockOpnameItemModel $stockOpnameItemModel;
     private InventoryBalanceService $inventoryBalances;
+    private InventoryPolicyService $inventoryPolicies;
     private InventoryTenantContext $tenant;
     private InventoryScopeService $scope;
 
@@ -41,6 +42,7 @@ class StockOpnameService
         $this->stockOpnameModel = new StockOpnameModel();
         $this->stockOpnameItemModel = new StockOpnameItemModel();
         $this->inventoryBalances = new InventoryBalanceService($this->db);
+        $this->inventoryPolicies = new InventoryPolicyService($this->db);
         $this->tenant = new InventoryTenantContext();
         $this->scope = new InventoryScopeService($this->db);
 
@@ -658,8 +660,30 @@ class StockOpnameService
                     throw new RuntimeException("Jumlah fisik {$identityLabel} lebih kecil dari stok yang sedang direservasi.");
                 }
 
-                $unitCost = (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
+                $policy = $this->inventoryPolicies->resolve(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    (int) $item['product_id']
+                );
+                $batchIdentity = $batchId > 0 ? $batchId : null;
+                $unitCost = $policy['costing_method'] === 'weighted_average'
+                    ? (float) $balance['unit_cost']
+                    : (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
+                $movementUnitCost = $unitCost;
+
                 if ($difference > 0) {
+                    $this->inventoryBalances->receiveInventory(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        (int) $item['product_id'],
+                        $batchIdentity,
+                        $difference,
+                        $unitCost,
+                        $opname['opname_date'] . ' 00:00:00',
+                        $batch['expired_at'] ?? null
+                    );
+
                     $adjustmentGain = bcadd(
                         $adjustmentGain,
                         bcmul(
@@ -670,27 +694,36 @@ class StockOpnameService
                         2
                     );
                 } elseif ($difference < 0) {
+                    $issueStrategy = match ($policy['issue_strategy']) {
+                        'fefo' => InventoryBalanceService::METHOD_FEFO,
+                        'manual' => 'MANUAL',
+                        default => InventoryBalanceService::METHOD_FIFO,
+                    };
+                    $consumedLayers = $this->inventoryBalances->consumeInventory(
+                        $tenant['organization_id'],
+                        $tenant['organization_unit_id'],
+                        $locationId,
+                        (int) $item['product_id'],
+                        $batchIdentity,
+                        abs($difference),
+                        $issueStrategy,
+                        $policy['costing_method']
+                    );
+
+                    $lossValue = 0.0;
+                    foreach ($consumedLayers as $consumedLayer) {
+                        $lossValue += (float) $consumedLayer['total_cost'];
+                    }
+                    $movementUnitCost = abs($difference) > 0
+                        ? $lossValue / abs($difference)
+                        : $unitCost;
+
                     $adjustmentLoss = bcadd(
                         $adjustmentLoss,
-                        bcmul(
-                            number_format(abs($difference), 3, '.', ''),
-                            number_format($unitCost, 6, '.', ''),
-                            2
-                        ),
+                        number_format($lossValue, 2, '.', ''),
                         2
                     );
                 }
-
-                $this->inventoryBalances->syncBatchBalance(
-                    $tenant['organization_id'],
-                    $tenant['organization_unit_id'],
-                    $locationId,
-                    (int) $item['product_id'],
-                    $batchId > 0 ? $batchId : null,
-                    $countedQuantity,
-                    $unitCost,
-                    $batch['expired_at'] ?? null
-                );
 
                 // product_batches.quantity_remaining hanya agregat untuk item lot.
                 if ($batch !== null) {
@@ -742,7 +775,7 @@ class StockOpnameService
                     'reference_id'   => $opnameId,
                     'quantity_in'    => $quantityIn,
                     'quantity_out'   => $quantityOut,
-                    'unit_cost'      => $unitCost,
+                    'unit_cost'      => $movementUnitCost,
                     'notes'          => 'Penyesuaian Stock Opname ' .
                         $opname['opname_number'],
                     'created_by'     => $userId,
