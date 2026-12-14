@@ -292,7 +292,8 @@ final class SalesServiceFactory
             $statusTransitioner,
             $listQuery,
             $detailQuery,
-            $maintenance
+            $maintenance,
+            $validator
         );
     }
 }
