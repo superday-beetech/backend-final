@@ -84,11 +84,14 @@ final class AccountingService
             ['2200', 'Utang Pajak Keluaran', 'liability', 'credit'],
             ['2110', 'Barang Diterima Belum Ditagih (GRNI)', 'liability', 'credit'],
             ['2120', 'Uang Muka Pembelian', 'asset', 'debit'],
+            ['2130', 'Piutang Retur Pembelian', 'asset', 'debit'],
             ['2300', 'Uang Muka Pelanggan', 'liability', 'credit'],
             ['3000', 'Modal', 'equity', 'credit'],
             ['4000', 'Penjualan', 'revenue', 'credit'],
             ['4100', 'Retur Penjualan', 'contra_revenue', 'debit'],
+            ['4200', 'Keuntungan Selisih Persediaan', 'revenue', 'credit'],
             ['5000', 'Harga Pokok Penjualan', 'expense', 'debit'],
+            ['5200', 'Beban Selisih Persediaan', 'expense', 'debit'],
             ['5100', 'Selisih Harga Pembelian', 'expense', 'debit'],
             ['6000', 'Pembelian Non-Persediaan', 'expense', 'debit'],
             ['6100', 'Beban Operasional', 'expense', 'debit'],
@@ -125,9 +128,12 @@ final class AccountingService
             'accounts_payable' => '2100',
             'accounts_receivable' => '1100',
             'sales_revenue' => '4000',
+            'stock_adjustment_gain' => '4200',
             'output_tax' => '2200',
             'cogs' => '5000',
+            'stock_adjustment_loss' => '5200',
             'supplier_advance' => '2120',
+            'supplier_return_receivable' => '2130',
             'customer_advance' => '2300',
             'input_tax' => '1300',
             'purchase_price_variance' => '5100',
@@ -469,6 +475,127 @@ final class AccountingService
      * Post an operational expense and its cash/bank settlement atomically
      * with the source expense record.
      */
+    /**
+     * Recognize a supplier return as a receivable/credit-note claim while
+     * reducing the inventory value at the original receipt cost.
+     */
+    public function postPurchaseReturn(
+        int $returnId,
+        string $returnNumber,
+        string $returnDate,
+        int $supplierId,
+        string $amount,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $amount = $this->money($amount);
+        if ($returnId < 1 || $supplierId < 1 || $userId < 1 || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+            throw DomainException::validation('Nilai retur pembelian tidak valid untuk jurnal.');
+        }
+
+        return $this->postJournal(
+            'purchase_return',
+            $returnId,
+            'purchase_return_post',
+            $returnNumber,
+            $returnDate,
+            'Retur pembelian ' . $returnNumber,
+            [
+                $this->line(
+                    $this->accountId('supplier_return_receivable', $tenant),
+                    $amount,
+                    '0.00',
+                    'Piutang/nota kredit retur kepada supplier',
+                    'supplier',
+                    $supplierId
+                ),
+                $this->line(
+                    $this->accountId('inventory_asset', $tenant),
+                    '0.00',
+                    $amount,
+                    'Pengurangan nilai persediaan karena retur supplier'
+                ),
+            ],
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Post quantity variances from a stock opname using the inventory layer
+     * cost supplied by the inventory service.
+     */
+    public function postStockAdjustment(
+        int $opnameId,
+        string $opnameNumber,
+        string $opnameDate,
+        string $gainAmount,
+        string $lossAmount,
+        int $userId,
+        array $tenant
+    ): ?int {
+        $this->ensureDefaultSetup($tenant);
+        $gain = $this->money($gainAmount);
+        $loss = $this->money($lossAmount);
+
+        if (
+            $opnameId < 1 || $userId < 1
+            || bccomp($gain, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($loss, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai penyesuaian persediaan tidak valid.');
+        }
+
+        if (bccomp($gain, '0.00', self::MONEY_SCALE) === 0
+            && bccomp($loss, '0.00', self::MONEY_SCALE) === 0) {
+            return null;
+        }
+
+        $lines = [];
+        if (bccomp($gain, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('inventory_asset', $tenant),
+                $gain,
+                '0.00',
+                'Penambahan persediaan hasil stock opname'
+            );
+            $lines[] = $this->line(
+                $this->accountId('stock_adjustment_gain', $tenant),
+                '0.00',
+                $gain,
+                'Keuntungan selisih persediaan'
+            );
+        }
+
+        if (bccomp($loss, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('stock_adjustment_loss', $tenant),
+                $loss,
+                '0.00',
+                'Kerugian selisih persediaan'
+            );
+            $lines[] = $this->line(
+                $this->accountId('inventory_asset', $tenant),
+                '0.00',
+                $loss,
+                'Pengurangan persediaan hasil stock opname'
+            );
+        }
+
+        return $this->postJournal(
+            'stock_opname',
+            $opnameId,
+            'stock_opname_post',
+            $opnameNumber,
+            $opnameDate,
+            'Penyesuaian persediaan ' . $opnameNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
     public function postExpense(
         int $expenseId,
         string $expenseNumber,
@@ -2012,6 +2139,7 @@ final class AccountingService
             'grni' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'accounts_payable' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'supplier_advance' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'supplier_return_receivable' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
             'customer_advance' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'input_tax' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
             'purchase_price_variance' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
@@ -2020,8 +2148,10 @@ final class AccountingService
             'operating_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
             'accounts_receivable' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
             'sales_revenue' => ['account_type' => 'revenue', 'normal_balance' => 'credit'],
+            'stock_adjustment_gain' => ['account_type' => 'revenue', 'normal_balance' => 'credit'],
             'output_tax' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'cogs' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'stock_adjustment_loss' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
         ];
 
         if (!isset($rules[$key])) {
