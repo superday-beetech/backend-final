@@ -32,8 +32,8 @@ final class CreateCashTransferWorkflow extends Migration
                 reference_number VARCHAR(100) NULL,
                 notes VARCHAR(500) NULL,
                 status VARCHAR(12) NOT NULL DEFAULT 'posted',
-                posted_at DATETIME NOT NULL,
-                posted_by BIGINT UNSIGNED NOT NULL,
+                posted_at DATETIME NULL,
+                posted_by BIGINT UNSIGNED NULL,
                 created_by BIGINT UNSIGNED NOT NULL,
                 created_at DATETIME NOT NULL,
                 PRIMARY KEY (id),
@@ -42,16 +42,64 @@ final class CreateCashTransferWorkflow extends Migration
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
 
+        $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_insert');
         $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_update');
         $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_delete');
+        $apps->query("
+            CREATE TRIGGER trg_cash_transfers_guard_insert
+            BEFORE INSERT ON cash_transfers
+            FOR EACH ROW
+            BEGIN
+                IF NEW.status = 'posted' THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cash transfer must be created as draft before posting';
+                END IF;
+            END
+        ");
         $apps->query("
             CREATE TRIGGER trg_cash_transfers_guard_update
             BEFORE UPDATE ON cash_transfers
             FOR EACH ROW
             BEGIN
+                DECLARE v_journal_count BIGINT DEFAULT 0;
+
                 IF OLD.status = 'posted' THEN
                     SIGNAL SQLSTATE '45000'
                         SET MESSAGE_TEXT = 'Posted cash transfers are immutable';
+                END IF;
+
+                IF NEW.organization_id <> OLD.organization_id
+                   OR NEW.organization_unit_id <> OLD.organization_unit_id
+                   OR NEW.transfer_number <> OLD.transfer_number
+                   OR NEW.transfer_date <> OLD.transfer_date
+                   OR NEW.from_payment_method <> OLD.from_payment_method
+                   OR NEW.to_payment_method <> OLD.to_payment_method
+                   OR NEW.amount <> OLD.amount
+                   OR NEW.fee_amount <> OLD.fee_amount
+                   OR NOT (NEW.fee_payment_method <=> OLD.fee_payment_method)
+                   OR NOT (NEW.reference_number <=> OLD.reference_number)
+                   OR NOT (NEW.notes <=> OLD.notes)
+                   OR NEW.created_by <> OLD.created_by
+                   OR NEW.created_at <> OLD.created_at THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cash transfer details are immutable after creation';
+                END IF;
+
+                IF NEW.status = 'posted' THEN
+                    SELECT COUNT(*)
+                      INTO v_journal_count
+                      FROM journal_entries
+                     WHERE source_type = 'cash_transfer'
+                       AND source_id = OLD.id
+                       AND organization_id = OLD.organization_id
+                       AND organization_unit_id = OLD.organization_unit_id
+                       AND journal_code = 'cash_transfer_post'
+                       AND status = 'posted';
+
+                    IF v_journal_count <> 1 THEN
+                        SIGNAL SQLSTATE '45000'
+                            SET MESSAGE_TEXT = 'Cash transfer cannot be posted without its posted journal';
+                    END IF;
                 END IF;
             END
         ");
@@ -81,6 +129,7 @@ final class CreateCashTransferWorkflow extends Migration
         $apps = Database::connect('apps');
         $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_delete');
         $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_update');
+        $apps->query('DROP TRIGGER IF EXISTS trg_cash_transfers_guard_insert');
 
         // Cash transfer records and numbering history are financial evidence.
         // Keep the table and document-number configuration on rollback.
