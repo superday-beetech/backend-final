@@ -900,7 +900,8 @@ class InventoryServiceRefactor
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FEFO
+                    InventoryBalanceService::METHOD_FEFO,
+                    $policy['costing_method']
                 );
 
                 // 3. Tambah stok ke lokasi tujuan sebagai layer baru dengan riwayat tanggal yang sama persis
