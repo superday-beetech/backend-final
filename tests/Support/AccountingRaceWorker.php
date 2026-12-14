@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../bootstrap.php';
-
 use Config\Database;
 use Modules\Accounting\Services\AccountingService;
 use Throwable;
+
+require_once __DIR__ . '/../bootstrap.php';
 
 $databaseConfig = config('Database');
 $databaseConfig->apps['hostname'] = '127.0.0.1';
