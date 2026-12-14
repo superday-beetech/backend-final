@@ -304,7 +304,7 @@ final class InventoryBalanceService
                  VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) AS new_data
                  ON DUPLICATE KEY UPDATE
                      quantity_on_hand = new_data.quantity_on_hand,
-                     quantity_available = new_data.quantity_on_hand - quantity_reserved,
+                     quantity_available = new_data.quantity_on_hand - inventory_balances.quantity_reserved,
                      unit_cost = new_data.unit_cost,
                      updated_at = new_data.updated_at';
 
