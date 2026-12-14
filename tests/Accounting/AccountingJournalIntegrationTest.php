@@ -106,7 +106,6 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::$db->query('SET FOREIGN_KEY_CHECKS = 0');
         foreach ([
             'cash_transfers',
-            'document_number_types',
             'journal_lines',
             'journal_entries',
             'accounting_account_mappings',
@@ -346,6 +345,23 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->where('source_id', 106)
             ->where('journal_code', 'expense_post')
             ->countAllResults());
+    }
+
+    public function testCashTransferMigrationRegistersSourceAndDocumentNumber(): void
+    {
+        $table = self::$db->query(
+            "SELECT COUNT(*) AS total
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'cash_transfers'"
+        )->getRowArray();
+        self::assertSame(1, (int) ($table['total'] ?? 0));
+
+        $numberType = self::$db->table('document_number_types')
+            ->where('document_type', 'cash_transfer')
+            ->get()->getRowArray();
+        self::assertNotEmpty($numberType);
+        self::assertSame('CT', $numberType['prefix']);
     }
 
     public function testCashTransferPostsBalancedMovementAndFee(): void
