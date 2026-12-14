@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Config\Database;
 use Modules\Accounting\Services\AccountingService;
-use Throwable;
 
 require_once __DIR__ . '/../bootstrap.php';
 
@@ -55,7 +54,7 @@ try {
     fwrite(STDOUT, 'ID=' . $journalId . "\n");
     fflush(STDOUT);
     exit(0);
-} catch (Throwable $e) {
+} catch (\Throwable $e) {
     $db->transRollback();
     fwrite(STDOUT, 'ERROR=' . $e->getMessage() . "\n");
     fflush(STDOUT);
