@@ -421,7 +421,7 @@ class InventoryTransferService
                         'organization_id' => $tenant['organization_id'],
                         'organization_unit_id' => $tenant['organization_unit_id'],
                         'location_id' => $movement['location_id'],
-                        'batch_id' => $batchId > 0 ? $batchId : null,
+                        'batch_id' => $batchId,
                         'movement_date' => date('Y-m-d H:i:s'),
                         'movement_type' => $movement['movement_type'],
                         'reference_type' => 'inventory_transfer',
