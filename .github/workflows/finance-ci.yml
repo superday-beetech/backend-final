@@ -72,7 +72,7 @@ jobs:
           test "$cash_transfer_default" = "draft"
           cash_transfer_prefix=$(mysql --host=127.0.0.1 --user=root --database=cakra_apps -Nse "SELECT prefix FROM document_number_types WHERE document_type = 'cash_transfer'")
           echo "Cash transfer document prefix: [$cash_transfer_prefix]"
-          test "$cash_transfer_prefix" = "CT"
+          test "$cash_transfer_prefix" = "CFT"
 
       - name: Run generic inventory migration against MySQL 8.4
         run: php scripts/run-generalized-inventory-migration.php
