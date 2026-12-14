@@ -735,8 +735,9 @@ class DeliveryService
                 if ($orderedQuantity <= 0) {
                     throw new RuntimeException('Kuantitas pesanan tidak valid untuk pengakuan akuntansi.');
                 }
-                $deliveredItemSubtotal += ((float) $line['item_subtotal'] / $orderedQuantity)
-                    * (float) $line['quantity_dispatched'];
+                $deliveredItemSubtotal += (
+                    ((float) $line['item_subtotal'] - (float) $line['item_discount']) / $orderedQuantity
+                ) * (float) $line['quantity_dispatched'];
             }
 
             $allItemSubtotal = 0.0;
