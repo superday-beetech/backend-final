@@ -1060,6 +1060,167 @@ final class AccountingService
         return $summary;
     }
 
+    /**
+     * Backfill POS sale journals first, then subsequent customer settlements.
+     * POS checkout payments are already included in the sale journal and are
+     * intentionally excluded from the separate settlement pass.
+     */
+    public function backfillSalesCycle(int $userId, array $tenant): array
+    {
+        if ($userId < 1) {
+            throw DomainException::validation('Pengguna backfill tidak valid.');
+        }
+
+        $this->ensureDefaultSetup($tenant);
+
+        $summary = [
+            'sales_posted' => 0,
+            'customer_payments_posted' => 0,
+            'skipped' => 0,
+            'errors' => [],
+        ];
+
+        $process = function (
+            string $kind,
+            int $sourceId,
+            bool $alreadyPosted,
+            callable $callback
+        ) use (&$summary): void {
+            $this->db->transBegin();
+            try {
+                $callback();
+
+                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                    throw new RuntimeException('Transaksi backfill gagal disimpan.');
+                }
+
+                if ($alreadyPosted) {
+                    $summary['skipped']++;
+                } else {
+                    $summary[$kind]++;
+                }
+            } catch (Throwable $e) {
+                $this->db->transRollback();
+                $summary['errors'][] = [
+                    'source_type' => $kind,
+                    'source_id' => $sourceId,
+                    'message' => $e->getMessage(),
+                ];
+            }
+        };
+
+        $sales = $this->db->table('sales')
+            ->select('id, sale_number, sale_date, customer_id, total_amount, tax_amount, paid_amount, payment_method')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'posted')
+            ->orderBy('sale_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $inventoryPolicies = new \Modules\Inventory\Services\InventoryPolicyService($this->db);
+
+        foreach ($sales as $sale) {
+            $saleId = (int) $sale['id'];
+            $alreadyPosted = $this->hasJournal('sale', $saleId, 'sale_post', $tenant);
+
+            $process('sales_posted', $saleId, $alreadyPosted, function () use (
+                $sale,
+                $saleId,
+                $tenant,
+                $userId,
+                $inventoryPolicies
+            ): void {
+                $costRows = $this->db->query(
+                    'SELECT product_id, COALESCE(SUM(quantity * unit_cost), 0) AS cogs_amount
+                     FROM sale_items
+                     WHERE sale_id = ?
+                     GROUP BY product_id',
+                    [$saleId]
+                )->getResultArray();
+
+                $cogsTotal = '0.00';
+                foreach ($costRows as $costRow) {
+                    $policy = $inventoryPolicies->resolve(
+                        (int) $tenant['organization_id'],
+                        (int) $tenant['organization_unit_id'],
+                        (int) $costRow['product_id']
+                    );
+
+                    if ($policy['stock_managed']) {
+                        $cogsTotal = bcadd(
+                            $cogsTotal,
+                            $this->money($costRow['cogs_amount'] ?? '0'),
+                            self::MONEY_SCALE
+                        );
+                    }
+                }
+
+                $this->postSale(
+                    $saleId,
+                    (string) $sale['sale_number'],
+                    (string) $sale['sale_date'],
+                    !empty($sale['customer_id']) ? (int) $sale['customer_id'] : null,
+                    (string) $sale['total_amount'],
+                    (string) ($sale['tax_amount'] ?? '0'),
+                    (string) ($sale['paid_amount'] ?? '0'),
+                    $cogsTotal,
+                    isset($sale['payment_method']) ? (string) $sale['payment_method'] : null,
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
+        $payments = $this->db->query(
+            "SELECT cp.id, cp.payment_number, cp.payment_date, cp.customer_id,
+                    cp.sale_id, cp.amount, cp.payment_method, cp.notes,
+                    s.sale_number
+             FROM customer_payments cp
+             INNER JOIN sales s
+                ON s.id = cp.sale_id
+               AND s.organization_id = cp.organization_id
+               AND s.organization_unit_id = cp.organization_unit_id
+             WHERE cp.organization_id = ?
+               AND cp.organization_unit_id = ?
+               AND cp.sale_id IS NOT NULL
+               AND COALESCE(cp.notes, '') <> CONCAT('Pembayaran POS ', s.sale_number)
+             ORDER BY cp.payment_date ASC, cp.id ASC",
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        foreach ($payments as $payment) {
+            $paymentId = (int) $payment['id'];
+            $alreadyPosted = $this->hasJournal(
+                'customer_payment',
+                $paymentId,
+                'customer_payment_post',
+                $tenant
+            );
+
+            $process('customer_payments_posted', $paymentId, $alreadyPosted, function () use (
+                $payment,
+                $tenant,
+                $userId
+            ): void {
+                $this->postCustomerPayment(
+                    (int) $payment['id'],
+                    (int) $payment['sale_id'],
+                    (string) $payment['payment_number'],
+                    (string) $payment['payment_date'],
+                    (int) $payment['customer_id'],
+                    (string) $payment['amount'],
+                    (string) $payment['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
+        return $summary;
+    }
+
     private function hasJournal(string $sourceType, int $sourceId, string $journalCode, array $tenant): bool
     {
         return $this->db->table('journal_entries')
