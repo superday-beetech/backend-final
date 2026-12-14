@@ -22,6 +22,6 @@ final class CorrectCashTransferDraftDefault extends Migration
 
     public function down(): void
     {
-        // Keep the safe default. Restoring 'posted' would permit invalid source rows.
+        // Intentionally forward-only: rollback must never restore an unsafe 'posted' default.
     }
 }
