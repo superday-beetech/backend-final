@@ -495,6 +495,28 @@ final class AccountingService
         $cogs = $this->money($cogsAmount);
         $gross = bcadd($revenue, $tax, self::MONEY_SCALE);
 
+        if ($distributionOrderId < 1) {
+            throw DomainException::validation('Pesanan Distribution untuk Delivery tidak valid.');
+        }
+        $order = $this->db->query(
+            'SELECT id, customer_id
+               FROM distribution_orders
+              WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+              FOR UPDATE',
+            [$distributionOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        $sourceDelivery = $this->db->query(
+            'SELECT id
+               FROM deliveries
+              WHERE id = ? AND distribution_order_id = ?
+                AND organization_id = ? AND organization_unit_id = ?
+              FOR UPDATE',
+            [$deliveryId, $distributionOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        if (!$order || (int) $order['customer_id'] !== $customerId || !$sourceDelivery) {
+            throw DomainException::conflict('Delivery, pesanan, pelanggan, dan tenant tidak saling cocok.');
+        }
+
         if (
             $deliveryId < 1 || $customerId < 1 || $userId < 1
             || bccomp($revenue, '0.00', self::MONEY_SCALE) <= 0
@@ -668,6 +690,21 @@ final class AccountingService
             || bccomp($restockedCogs, '0.00', self::MONEY_SCALE) < 0
         ) {
             throw DomainException::validation('Nilai retur penjualan distribusi tidak valid.');
+        }
+
+        $source = $this->db->query(
+            'SELECT o.customer_id
+               FROM deliveries d
+               INNER JOIN distribution_orders o
+                 ON o.id = d.distribution_order_id
+                AND o.organization_id = d.organization_id
+                AND o.organization_unit_id = d.organization_unit_id
+              WHERE d.id = ? AND d.organization_id = ? AND d.organization_unit_id = ?
+              FOR UPDATE',
+            [$deliveryId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        if (!$source || (int) $source['customer_id'] !== $customerId) {
+            throw DomainException::conflict('Pelanggan Sales Return tidak sesuai dengan Delivery asal.');
         }
 
         $original = $this->db->query(
