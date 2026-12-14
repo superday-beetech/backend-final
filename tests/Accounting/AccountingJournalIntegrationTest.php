@@ -23,9 +23,21 @@ final class AccountingJournalIntegrationTest extends TestCase
     {
         parent::setUpBeforeClass();
 
+        $testDatabase = trim((string) getenv('ACN_ACCOUNTING_TEST_DB'));
+        if (
+            $testDatabase === ''
+            || preg_match('/^[a-zA-Z0-9_]+$/', $testDatabase) !== 1
+            || !preg_match('/_test$/i', $testDatabase)
+        ) {
+            throw new RuntimeException(
+                'Accounting integration tests require ACN_ACCOUNTING_TEST_DB to name a dedicated MySQL database ending in _test. Never point these destructive tests at cakra_apps.'
+            );
+        }
+
         $databaseConfig = config('Database');
         $databaseConfig->apps['hostname'] = '127.0.0.1';
         $databaseConfig->apps['port'] = 3306;
+        $databaseConfig->apps['database'] = $testDatabase;
         self::$db = Database::connect('apps');
         self::dropAccountingSchema();
 
