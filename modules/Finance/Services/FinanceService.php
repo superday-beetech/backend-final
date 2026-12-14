@@ -760,7 +760,7 @@ class FinanceService
         $feeString = is_scalar($rawFee) && !is_bool($rawFee)
             ? trim((string) $rawFee)
             : '';
-        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $transferDate);
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $transferDate);
 
         if (!$parsedDate || $parsedDate->format('Y-m-d') !== $transferDate) {
             throw new RuntimeException('Tanggal transfer harus menggunakan format YYYY-MM-DD.');
