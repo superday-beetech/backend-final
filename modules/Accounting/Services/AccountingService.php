@@ -1326,20 +1326,6 @@ final class AccountingService
         array $tenant,
         ?int $reversedFromId = null
     ): int {
-        $existing = $this->db->table('journal_entries')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('source_type', $sourceType)
-            ->where('source_id', $sourceId)
-            ->where('journal_code', $journalCode)
-            ->get()
-            ->getRowArray();
-
-        if ($existing) {
-            return (int) $existing['id'];
-        }
-
-        $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
         $totalDebit = '0.00';
         $totalCredit = '0.00';
         $normalizedLines = [];
@@ -1373,6 +1359,33 @@ final class AccountingService
             throw DomainException::conflict('Jurnal tidak seimbang. Total debit dan kredit harus sama.');
         }
 
+        // An idempotent retry is accepted only when its accounting payload
+        // is identical to the already-posted journal.
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('journal_code', $journalCode)
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            $this->assertExistingJournalMatches(
+                $existing,
+                $journalDate,
+                $description,
+                $sourceNumber,
+                $totalDebit,
+                $totalCredit,
+                $normalizedLines,
+                $reversedFromId
+            );
+            return (int) $existing['id'];
+        }
+
+        $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
+
         $this->db->table('journal_entries')->insert([
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
@@ -1384,7 +1397,7 @@ final class AccountingService
             'source_id' => $sourceId,
             'source_number' => $sourceNumber,
             'journal_code' => $journalCode,
-            'status' => 'posted',
+            'status' => 'draft',
             'total_debit' => $totalDebit,
             'total_credit' => $totalCredit,
             'reversed_from_id' => $reversedFromId,
@@ -1422,11 +1435,70 @@ final class AccountingService
             ]);
         }
 
+        // The database guard permits only the draft -> posted transition,
+        // and validates that the completed lines match the journal totals.
+        $this->db->table('journal_entries')
+            ->where('id', $journalId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'draft')
+            ->update(['status' => 'posted']);
+
         if ($this->db->transStatus() === false) {
             throw new RuntimeException('Gagal menyimpan jurnal akuntansi.');
         }
 
         return $journalId;
+    }
+
+    /**
+     * Prevent a retry with the same source identity from silently accepting
+     * a changed accounting payload.
+     */
+    private function assertExistingJournalMatches(
+        array $existing,
+        string $journalDate,
+        string $description,
+        string $sourceNumber,
+        string $totalDebit,
+        string $totalCredit,
+        array $expectedLines,
+        ?int $reversedFromId
+    ): void {
+        $headerMatches =
+            $existing['status'] === 'posted'
+            && $existing['journal_date'] === substr($journalDate, 0, 10)
+            && $existing['description'] === $description
+            && $existing['source_number'] === $sourceNumber
+            && bccomp((string) $existing['total_debit'], $totalDebit, self::MONEY_SCALE) === 0
+            && bccomp((string) $existing['total_credit'], $totalCredit, self::MONEY_SCALE) === 0
+            && (int) ($existing['reversed_from_id'] ?? 0) === (int) ($reversedFromId ?? 0);
+
+        $actualLines = $this->db->table('journal_lines')
+            ->where('journal_entry_id', (int) $existing['id'])
+            ->where('organization_id', (int) $existing['organization_id'])
+            ->where('organization_unit_id', (int) $existing['organization_unit_id'])
+            ->orderBy('line_number', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        if (!$headerMatches || count($actualLines) !== count($expectedLines)) {
+            throw DomainException::conflict('Identitas jurnal sudah digunakan dengan payload berbeda. Jurnal lama tidak diubah.');
+        }
+
+        foreach ($expectedLines as $index => $expected) {
+            $actual = $actualLines[$index];
+            if (
+                (int) $actual['account_id'] !== (int) $expected['account_id']
+                || bccomp((string) $actual['debit'], (string) $expected['debit'], self::MONEY_SCALE) !== 0
+                || bccomp((string) $actual['credit'], (string) $expected['credit'], self::MONEY_SCALE) !== 0
+                || (string) ($actual['description'] ?? '') !== (string) ($expected['description'] ?? '')
+                || (string) ($actual['partner_type'] ?? '') !== (string) ($expected['partner_type'] ?? '')
+                || (int) ($actual['partner_id'] ?? 0) !== (int) ($expected['partner_id'] ?? 0)
+            ) {
+                throw DomainException::conflict('Identitas jurnal sudah digunakan dengan payload berbeda. Jurnal lama tidak diubah.');
+            }
+        }
     }
 
     private function lockOrCreatePeriod(string $date, array $tenant): int
