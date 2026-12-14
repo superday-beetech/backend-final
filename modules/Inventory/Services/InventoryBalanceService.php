@@ -140,12 +140,22 @@ final class InventoryBalanceService
         int $productId,
         ?int $batchId,
         float $quantityToConsume,
-        string $valuationMethod = self::METHOD_FIFO
+        string $issueStrategy = self::METHOD_FIFO,
+        string $costingMethod = 'fifo'
     ): array {
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
 
-        if (!in_array($valuationMethod, [self::METHOD_FIFO, self::METHOD_FEFO, self::METHOD_LIFO], true)) {
-            throw new InvalidArgumentException('Metode valuasi tidak didukung.');
+        $issueStrategy = strtoupper(trim($issueStrategy));
+        $costingMethod = strtolower(trim($costingMethod));
+
+        if (!in_array($issueStrategy, [self::METHOD_FIFO, self::METHOD_FEFO, 'MANUAL'], true)) {
+            throw new InvalidArgumentException('Strategi pengeluaran inventory harus FIFO, FEFO, atau MANUAL.');
+        }
+        if (!in_array($costingMethod, ['fifo', 'weighted_average'], true)) {
+            throw new InvalidArgumentException('Metode costing inventory harus FIFO atau weighted_average.');
+        }
+        if ($issueStrategy === 'MANUAL' && $batchId === null) {
+            throw new InvalidArgumentException('Strategi pengeluaran manual wajib memilih batch/lot.');
         }
         if (!is_finite($quantityToConsume) || $quantityToConsume <= 0) {
             throw new InvalidArgumentException('Kuantitas pengeluaran harus berupa angka valid dan lebih dari nol.');
@@ -155,10 +165,12 @@ final class InventoryBalanceService
         $now = date('Y-m-d H:i:s');
 
         // 1. Tentukan urutan pengambilan berdasarkan metode
-        $orderBy = match ($valuationMethod) {
+        $orderBy = match ($issueStrategy) {
             self::METHOD_FIFO => 'received_at ASC, id ASC',
-            self::METHOD_FEFO => '(expired_at IS NULL) ASC, expired_at ASC, received_at ASC, id ASC', // Expiry terdekat; tanpa expiry paling akhir
-            self::METHOD_LIFO => 'received_at DESC, id DESC',
+            self::METHOD_FEFO => '(expired_at IS NULL) ASC, expired_at ASC, received_at ASC, id ASC',
+            // Manual means the caller has selected a specific batch; consume
+            // that batch deterministically without crossing into another batch.
+            'MANUAL' => 'received_at ASC, id ASC',
         };
 
         // Lock the summary balance first, then valuation layers. This matches
@@ -215,6 +227,11 @@ final class InventoryBalanceService
             $layerId = (int) $layer['id'];
             $layerQty = (float) $layer['quantity_on_hand'];
             $layerCost = (float) $layer['unit_cost'];
+            // Perpetual weighted-average uses the locked balance's moving
+            // average cost; FIFO uses the cost stored on each consumed layer.
+            $issueUnitCost = $costingMethod === 'weighted_average'
+                ? (float) $balance['unit_cost']
+                : $layerCost;
 
             $takeQty = min($remainingToConsume, $layerQty);
             $newLayerQty = $layerQty - $takeQty;
@@ -228,10 +245,11 @@ final class InventoryBalanceService
             $consumedLayers[] = [
                 'layer_id' => $layerId,
                 'quantity' => $takeQty,
-                'unit_cost' => $layerCost,
-                'total_cost' => $takeQty * $layerCost,
+                'unit_cost' => $issueUnitCost,
+                'total_cost' => $takeQty * $issueUnitCost,
                 'received_at' => (string) $layer['received_at'],
                 'expired_at' => $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null,
+                'costing_method' => $costingMethod,
             ];
 
             $remainingToConsume -= $takeQty;
