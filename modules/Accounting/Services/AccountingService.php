@@ -2217,14 +2217,27 @@ final class AccountingService
         // held; recheck the unique source identity after acquiring the lock.
         $periodId = $this->lockOrCreatePeriod($journalDate, $tenant);
 
-        $existing = $this->db->table('journal_entries')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('source_type', $sourceType)
-            ->where('source_id', $sourceId)
-            ->where('journal_code', $journalCode)
-            ->get()
-            ->getRowArray();
+        // Locking read is a current read in InnoDB REPEATABLE READ, so a
+        // transaction that waited on the period lock sees the competing
+        // transaction's committed journal rather than its old snapshot.
+        $existing = $this->db->query(
+            'SELECT *
+               FROM journal_entries
+              WHERE organization_id = ?
+                AND organization_unit_id = ?
+                AND source_type = ?
+                AND source_id = ?
+                AND journal_code = ?
+              LIMIT 1
+              FOR UPDATE',
+            [
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $sourceType,
+                $sourceId,
+                $journalCode,
+            ]
+        )->getRowArray();
 
         if ($existing) {
             $this->assertExistingJournalMatches(
@@ -2240,26 +2253,74 @@ final class AccountingService
             return (int) $existing['id'];
         }
 
-        $this->db->table('journal_entries')->insert([
-            'organization_id' => $tenant['organization_id'],
-            'organization_unit_id' => $tenant['organization_unit_id'],
-            'journal_number' => 'TMP-' . bin2hex(random_bytes(8)),
-            'journal_date' => $journalDate,
-            'period_id' => $periodId,
-            'description' => $description,
-            'source_type' => $sourceType,
-            'source_id' => $sourceId,
-            'source_number' => $sourceNumber,
-            'journal_code' => $journalCode,
-            'status' => 'draft',
-            'total_debit' => $totalDebit,
-            'total_credit' => $totalCredit,
-            'reversed_from_id' => $reversedFromId,
-            'posted_at' => date('Y-m-d H:i:s'),
-            'posted_by' => $userId,
-            'created_at' => date('Y-m-d H:i:s'),
-            'created_by' => $userId,
-        ]);
+        // The unique source-event key is the final concurrency guard. IGNORE
+        // allows a losing concurrent insert to re-read and validate the winner
+        // without marking the outer transaction as failed.
+        $this->db->query(
+            'INSERT IGNORE INTO journal_entries (
+                organization_id, organization_unit_id, journal_number,
+                journal_date, period_id, description, source_type, source_id,
+                source_number, journal_code, status, total_debit, total_credit,
+                reversed_from_id, posted_at, posted_by, created_at, created_by
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                'TMP-' . bin2hex(random_bytes(8)),
+                $journalDate,
+                $periodId,
+                $description,
+                $sourceType,
+                $sourceId,
+                $sourceNumber,
+                $journalCode,
+                'draft',
+                $totalDebit,
+                $totalCredit,
+                $reversedFromId,
+                date('Y-m-d H:i:s'),
+                $userId,
+                date('Y-m-d H:i:s'),
+                $userId,
+            ]
+        );
+
+        if ($this->db->affectedRows() === 0) {
+            $existing = $this->db->query(
+                'SELECT *
+                   FROM journal_entries
+                  WHERE organization_id = ?
+                    AND organization_unit_id = ?
+                    AND source_type = ?
+                    AND source_id = ?
+                    AND journal_code = ?
+                  LIMIT 1
+                  FOR UPDATE',
+                [
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $sourceType,
+                    $sourceId,
+                    $journalCode,
+                ]
+            )->getRowArray();
+
+            if (!$existing) {
+                throw new RuntimeException('Journal tidak berhasil dibuat dan tidak ditemukan jurnal sumber yang sudah ada.');
+            }
+
+            $this->assertExistingJournalMatches(
+                $existing,
+                $journalDate,
+                $description,
+                $sourceNumber,
+                $totalDebit,
+                $totalCredit,
+                $normalizedLines,
+                $reversedFromId
+            );
+            return (int) $existing['id'];
+        }
 
         $journalId = (int) $this->db->insertID();
         if ($journalId < 1) {
