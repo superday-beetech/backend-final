@@ -580,6 +580,12 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->where('organization_unit_id', self::TENANT['organization_unit_id'])
             ->get()->getRowArray();
         self::assertEqualsWithDelta(30.0, (float) $advanceCredit['total'], 0.01);
+
+        $retrySummary = $this->service()->backfillSalesCycle(1, self::TENANT);
+        self::assertSame([], $retrySummary['errors']);
+        self::assertSame(3, $retrySummary['skipped']);
+        self::assertSame(0, $retrySummary['sales_posted']);
+        self::assertSame(0, $retrySummary['customer_payments_posted']);
     }
 
     public function testPurchaseBackfillReclassifiesOnlySupplierAdvanceAllocationDelta(): void
