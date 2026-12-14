@@ -518,6 +518,19 @@ final class AccountingJournalIntegrationTest extends TestCase
             'organization_unit_id' => self::TENANT['organization_unit_id'],
         ]);
         self::$db->table('customer_payments')->insert([
+            'id' => 503,
+            'payment_number' => 'CP-503',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 44,
+            'sale_id' => null,
+            'distribution_order_id' => 700,
+            'amount' => '30.00',
+            'payment_method' => 'cash',
+            'notes' => 'Uang muka pesanan distribusi',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('customer_payments')->insert([
             'id' => 502,
             'payment_number' => 'CP-502',
             'payment_date' => '2026-12-14',
@@ -534,7 +547,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         $summary = $this->inTransaction(fn () => $this->service()->backfillSalesCycle(1, self::TENANT));
 
         self::assertSame(1, $summary['sales_posted']);
-        self::assertSame(1, $summary['customer_payments_posted']);
+        self::assertSame(2, $summary['customer_payments_posted']);
         self::assertSame([], $summary['errors']);
 
         $saleJournal = self::$db->table('journal_entries')
@@ -556,7 +569,17 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->where('organization_unit_id', self::TENANT['organization_unit_id'])
             ->get()->getRowArray();
 
-        self::assertEqualsWithDelta(70.0, (float) $cashDebit['total'], 0.01);
+        self::assertEqualsWithDelta(100.0, (float) $cashDebit['total'], 0.01);
+
+        $advanceAccount = self::$db->table('chart_of_accounts')
+            ->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '2300')->get()->getRowArray();
+        $advanceCredit = self::$db->table('journal_lines')
+            ->selectSum('credit', 'total')
+            ->where('account_id', (int) $advanceAccount['id'])
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->get()->getRowArray();
+        self::assertEqualsWithDelta(30.0, (float) $advanceCredit['total'], 0.01);
     }
 
     public function testPurchaseBackfillReclassifiesOnlySupplierAdvanceAllocationDelta(): void
