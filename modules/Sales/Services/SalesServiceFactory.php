@@ -53,8 +53,8 @@ use RuntimeException;
  * - Satu instance BranchContextResolver di-share ke semua service
  *   agar cache internal efektif (satu query per request per userId).
  * - Satu instance TransactionManager di-share, hanya dipakai SalesService.
- * - Konstruktor SalesService lama dipertahankan (nullable params) untuk
- *   backward compatibility; factory ini menjadi jalur rekomendasi.
+ * - Seluruh dependency dirakit di sini agar controller dan command
+ *   menggunakan konfigurasi serta collaborator yang konsisten.
  */
 final class SalesServiceFactory
 {
