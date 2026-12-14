@@ -302,18 +302,6 @@ class FinanceService
     {
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
-        $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
-        if ($locationCode === '') {
-            throw new RuntimeException('Kode unit aktif belum tersedia.');
-        }
-        $paymentNumber = service('DocumentNumberService')->next(
-            'customer_payment',
-            $locationCode,
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
-
         $customerId = (int) ($data['customer_id'] ?? 0);
         $orderId    = !empty($data['distribution_order_id']) ? (int) $data['distribution_order_id'] : null;
         $saleId     = !empty($data['sale_id']) ? (int) $data['sale_id'] : null;
@@ -329,6 +317,18 @@ class FinanceService
         $this->db->transBegin();
 
         try {
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw new RuntimeException('Kode unit aktif belum tersedia.');
+            }
+            $paymentNumber = service('DocumentNumberService')->next(
+                'customer_payment',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
+
             $customer = $this->db->table('customers')
                 ->where('id', $customerId)
                 ->groupStart()
