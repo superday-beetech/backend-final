@@ -4010,7 +4010,7 @@ CREATE TABLE IF NOT EXISTS `cash_transfers` (
 
 INSERT IGNORE INTO `document_number_types`
   (`document_type`,`prefix`,`is_active`,`created_at`,`updated_at`)
-VALUES ('cash_transfer','CT',1,NOW(),NOW());
+VALUES ('cash_transfer','CFT',1,NOW(),NOW());
 
 
 ALTER TABLE inventory_balances
