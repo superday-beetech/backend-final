@@ -70,8 +70,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             throw new RuntimeException('Legacy chart-of-accounts rows were not backfilled to account_type_id.');
         }
 
-        self::runMigration('2026-12-14-000004_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
-        self::runMigration('2026-12-14-000005_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
+        self::runMigration('2026-12-14-000005_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
         self::runMigration('2026-12-14-000006_AddAccountingJournalImmutabilityGuards.php', 'Modules\Core\Database\Migrations\AddAccountingJournalImmutabilityGuards');
         self::runMigration('2026-12-14-000007_EnforceChartOfAccountsTypeConsistency.php', 'Modules\Core\Database\Migrations\EnforceChartOfAccountsTypeConsistency');
     }
