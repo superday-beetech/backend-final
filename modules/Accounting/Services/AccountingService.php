@@ -519,8 +519,14 @@ final class AccountingService
               FOR UPDATE',
             [$deliveryId, $distributionOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
         )->getRowArray();
-        if (!$order || (int) $order['customer_id'] !== $customerId || !$sourceDelivery) {
-            throw DomainException::conflict('Delivery, pesanan, pelanggan, dan tenant tidak saling cocok.');
+        if (!$order) {
+            throw DomainException::notFound('Pesanan Distribution tidak ditemukan pada tenant aktif.');
+        }
+        if ((int) $order['customer_id'] !== $customerId) {
+            throw DomainException::conflict('Pelanggan Delivery tidak sesuai dengan pelanggan pesanan.');
+        }
+        if (!$sourceDelivery) {
+            throw DomainException::conflict('Delivery tidak terhubung ke pesanan pada tenant aktif.');
         }
 
         $advanceApplied = '0.00';
