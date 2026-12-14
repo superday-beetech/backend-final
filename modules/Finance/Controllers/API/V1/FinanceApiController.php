@@ -66,9 +66,6 @@ class FinanceApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/finance/expenses
-     */
-    /**
      * GET /api/v1/finance/cash-transfers
      */
     public function cashTransfers(): ResponseInterface
@@ -81,6 +78,9 @@ class FinanceApiController extends ApiController
         );
     }
 
+    /**
+     * GET /api/v1/finance/expenses
+     */
     public function expenses(): ResponseInterface
     {
         return $this->getTransactions(
