@@ -19,10 +19,11 @@ if (!defined('ENVIRONMENT')) {
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
 // Composer intentionally excludes migration classes from optimized classmaps.
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
 
-$migration = new Modules\Core\Database\Migrations\GeneralizeInventoryLedger();
-$migration->up();
+(new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
+(new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
 
 $apps = Config\Database::connect('apps');
 $location = $apps->query(
