@@ -123,6 +123,22 @@ final class AccountingJournalIntegrationTest extends TestCase
 
     public function testPostingIsBalancedIdempotentAndRejectsChangedPayload(): void
     {
+        self::$db->query('DROP TABLE IF EXISTS expenses');
+        self::$db->query("CREATE TABLE expenses (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            expense_number VARCHAR(50) NOT NULL,
+            amount DECIMAL(18,2) NOT NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->table('expenses')->insert([
+            'id' => 101,
+            'expense_number' => 'EXP-101',
+            'amount' => '125000.00',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
         $service = $this->service();
 
         $journalId = $this->inTransaction(fn () => $service->postExpense(
@@ -156,6 +172,13 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::assertCount(2, $lines);
         self::assertSame('125000.00', number_format((float) $header['total_debit'], 2, '.', ''));
         self::assertSame('125000.00', number_format((float) $header['total_credit'], 2, '.', ''));
+
+        $source = self::$db->table('expenses')->where('id', 101)->get()->getRowArray();
+        self::assertSame(
+            number_format((float) $source['amount'], 2, '.', ''),
+            number_format((float) $header['total_debit'], 2, '.', ''),
+            'Journal debit total must reconcile to the source expense amount.'
+        );
 
         $this->expectException(\Modules\Core\Exceptions\DomainException::class);
         $this->inTransaction(fn () => $service->postExpense(
