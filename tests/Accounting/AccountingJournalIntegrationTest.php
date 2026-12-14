@@ -1326,6 +1326,19 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::assertEqualsWithDelta(200.00, (float) $returnAdvanceCredit['total'], 0.01);
         self::assertEqualsWithDelta(710.00, (float) $deliveryReceivableDebit['total'], 0.01);
         self::assertEqualsWithDelta(355.00, (float) $returnReceivableCredit['total'], 0.01);
+
+        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->inTransaction(fn () => $service->postDistributionSalesReturn(
+            602,
+            'SR-602',
+            '2026-12-14',
+            501,
+            77,
+            '556.00',
+            '301.00',
+            1,
+            self::TENANT
+        ));
     }
 
     public function testDistributionBackfillPostsInDependencyOrderAndRetriesSafely(): void
