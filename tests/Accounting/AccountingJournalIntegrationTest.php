@@ -447,6 +447,89 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::assertEqualsWithDelta(70.0, (float) $cashDebit['total'], 0.01);
     }
 
+    public function testPurchaseBackfillReclassifiesOnlySupplierAdvanceAllocationDelta(): void
+    {
+        $schemas = [
+            'goods_receipts' => "CREATE TABLE goods_receipts (id BIGINT UNSIGNED PRIMARY KEY, receipt_number VARCHAR(50), received_date DATE, organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED, status VARCHAR(20)) ENGINE=InnoDB",
+            'goods_receipt_items' => "CREATE TABLE goods_receipt_items (id BIGINT UNSIGNED PRIMARY KEY, goods_receipt_id BIGINT UNSIGNED, product_id BIGINT UNSIGNED, quantity_received DECIMAL(18,3), unit_cost DECIMAL(18,6), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'purchase_invoices' => "CREATE TABLE purchase_invoices (id BIGINT UNSIGNED PRIMARY KEY, invoice_number VARCHAR(50), invoice_date DATE, supplier_id BIGINT UNSIGNED, subtotal DECIMAL(18,2), discount_amount DECIMAL(18,2), tax_amount DECIMAL(18,2), other_charges DECIMAL(18,2), total_amount DECIMAL(18,2), status VARCHAR(20), posted_at DATETIME NULL, organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'purchase_invoice_items' => "CREATE TABLE purchase_invoice_items (id BIGINT UNSIGNED PRIMARY KEY, purchase_invoice_id BIGINT UNSIGNED, tax_amount DECIMAL(18,2), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'supplier_payments' => "CREATE TABLE supplier_payments (id BIGINT UNSIGNED PRIMARY KEY, payment_number VARCHAR(50), payment_date DATE, supplier_id BIGINT UNSIGNED, amount DECIMAL(18,2), payment_method VARCHAR(40), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'supplier_payment_allocations' => "CREATE TABLE supplier_payment_allocations (id BIGINT UNSIGNED PRIMARY KEY, supplier_payment_id BIGINT UNSIGNED, purchase_invoice_id BIGINT UNSIGNED, allocated_amount DECIMAL(18,2), allocation_date DATE, organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'purchase_returns' => "CREATE TABLE purchase_returns (id BIGINT UNSIGNED PRIMARY KEY, return_number VARCHAR(50), return_date DATE, supplier_id BIGINT UNSIGNED, total_amount DECIMAL(18,2), status VARCHAR(20), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'stock_opnames' => "CREATE TABLE stock_opnames (id BIGINT UNSIGNED PRIMARY KEY, opname_number VARCHAR(50), opname_date DATE, status VARCHAR(20), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'stock_movements' => "CREATE TABLE stock_movements (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, reference_type VARCHAR(40), reference_id BIGINT UNSIGNED, movement_type VARCHAR(20), quantity_in DECIMAL(18,3), quantity_out DECIMAL(18,3), unit_cost DECIMAL(18,6), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+        ];
+
+        foreach ($schemas as $table => $sql) {
+            self::$db->query('DROP TABLE IF EXISTS ' . $table);
+            self::$db->query($sql);
+        }
+
+        $service = $this->service();
+        $this->inTransaction(fn () => $service->postSupplierPaymentSplit(
+            701,
+            'SP-701',
+            '2026-12-14',
+            77,
+            '0.00',
+            '100.00',
+            'cash',
+            1,
+            self::TENANT
+        ));
+
+        self::$db->table('supplier_payments')->insert([
+            'id' => 701,
+            'payment_number' => 'SP-701',
+            'payment_date' => '2026-12-14',
+            'supplier_id' => 77,
+            'amount' => '100.00',
+            'payment_method' => 'cash',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('supplier_payment_allocations')->insert([
+            'id' => 801,
+            'supplier_payment_id' => 701,
+            'purchase_invoice_id' => 901,
+            'allocated_amount' => '50.00',
+            'allocation_date' => '2026-12-14',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
+        $summary = $service->backfillPurchaseCycle(1, self::TENANT);
+
+        self::assertSame(1, $summary['supplier_payment_allocations_posted']);
+        self::assertSame([], $summary['errors']);
+
+        $ap = self::$db->table('chart_of_accounts')
+            ->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '2100')->get()->getRowArray();
+        $advance = self::$db->table('chart_of_accounts')
+            ->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '2120')->get()->getRowArray();
+
+        $apDebit = self::$db->query(
+            "SELECT COALESCE(SUM(jl.debit), 0) AS total
+             FROM journal_lines jl
+             INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+             WHERE je.organization_id = ? AND je.organization_unit_id = ?
+               AND jl.account_id = ? AND je.status = 'posted'",
+            [self::TENANT['organization_id'], self::TENANT['organization_unit_id'], (int) $ap['id']]
+        )->getRowArray();
+        $advanceCredit = self::$db->query(
+            "SELECT COALESCE(SUM(jl.credit), 0) AS total
+             FROM journal_lines jl
+             INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+             WHERE je.organization_id = ? AND je.organization_unit_id = ?
+               AND jl.account_id = ? AND je.status = 'posted'",
+            [self::TENANT['organization_id'], self::TENANT['organization_unit_id'], (int) $advance['id']]
+        )->getRowArray();
+
+        self::assertEqualsWithDelta(50.0, (float) $apDebit['total'], 0.01);
+        self::assertEqualsWithDelta(50.0, (float) $advanceCredit['total'], 0.01);
+    }
+
     public function testPurchaseInvoiceReversalIsBalancedAndLinked(): void
     {
         $service = $this->service();
