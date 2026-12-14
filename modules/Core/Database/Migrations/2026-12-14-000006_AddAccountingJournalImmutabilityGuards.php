@@ -111,16 +111,24 @@ final class AddAccountingJournalImmutabilityGuards extends Migration
             BEFORE UPDATE ON journal_lines
             FOR EACH ROW
             BEGIN
-                DECLARE v_status VARCHAR(12) DEFAULT NULL;
+                DECLARE v_old_status VARCHAR(12) DEFAULT NULL;
+                DECLARE v_new_status VARCHAR(12) DEFAULT NULL;
 
-                SELECT status INTO v_status
+                SELECT status INTO v_old_status
                   FROM journal_entries
                  WHERE id = OLD.journal_entry_id
                    AND organization_id = OLD.organization_id
                    AND organization_unit_id = OLD.organization_unit_id
                  LIMIT 1;
 
-                IF v_status = 'posted' THEN
+                SELECT status INTO v_new_status
+                  FROM journal_entries
+                 WHERE id = NEW.journal_entry_id
+                   AND organization_id = NEW.organization_id
+                   AND organization_unit_id = NEW.organization_unit_id
+                 LIMIT 1;
+
+                IF v_old_status = 'posted' OR v_new_status = 'posted' THEN
                     SIGNAL SQLSTATE '45000'
                         SET MESSAGE_TEXT = 'Posted journal lines are immutable';
                 END IF;
