@@ -85,6 +85,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::runMigration('2026-12-14-000005_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
         self::runMigration('2026-12-14-000006_AddAccountingJournalImmutabilityGuards.php', 'Modules\Core\Database\Migrations\AddAccountingJournalImmutabilityGuards');
         self::runMigration('2026-12-14-000007_EnforceChartOfAccountsTypeConsistency.php', 'Modules\Core\Database\Migrations\EnforceChartOfAccountsTypeConsistency');
+        self::runMigration('2026-12-14-000008_HardenAccountingJournalAndAccountTypeGuards.php', 'Modules\Core\Database\Migrations\HardenAccountingJournalAndAccountTypeGuards');
     }
 
     protected function setUp(): void
@@ -114,6 +115,8 @@ final class AccountingJournalIntegrationTest extends TestCase
     private static function dropAccountingSchema(): void
     {
         foreach ([
+            'trg_account_types_guard_delete',
+            'trg_account_types_guard_update',
             'trg_coa_account_type_guard_update',
             'trg_coa_account_type_guard_insert',
             'trg_journal_lines_guard_delete',
@@ -447,6 +450,35 @@ final class AccountingJournalIntegrationTest extends TestCase
             'allow_posting' => 1,
             'is_active' => 1,
         ]));
+    }
+
+    public function testReferencedAccountTypeMasterCannotBeChangedOrDeleted(): void
+    {
+        $service = $this->service();
+        $service->ensureDefaultSetup(self::TENANT);
+
+        $asset = self::$db->table('account_types')
+            ->select('id, code, normal_balance')
+            ->where('code', 'asset')
+            ->get()->getRowArray();
+
+        self::assertNotEmpty($asset);
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('account_types')
+            ->where('id', (int) $asset['id'])
+            ->update(['normal_balance' => 'credit']));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('account_types')
+            ->where('id', (int) $asset['id'])
+            ->update(['code' => 'asset_changed']));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('account_types')
+            ->where('id', (int) $asset['id'])
+            ->update(['is_active' => 0]));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('account_types')
+            ->where('id', (int) $asset['id'])
+            ->delete());
     }
 
     public function testTrialBalanceMatchesGeneralLedgerAndTenantScope(): void
