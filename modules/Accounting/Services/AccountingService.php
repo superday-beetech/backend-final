@@ -637,24 +637,28 @@ final class AccountingService
         }
 
         $ratio = bcdiv($returnGross, $originalGross, 8);
-        $revenueReversal = $this->money(bcmul($originalRevenue, $ratio, 8));
         $taxReversal = $this->money(bcmul($originalTax, $ratio, 8));
-        $lines = [
-            $this->line(
+        $revenueReversal = bcsub($returnGross, $taxReversal, self::MONEY_SCALE);
+        if (bccomp($revenueReversal, '0.00', self::MONEY_SCALE) < 0) {
+            throw DomainException::validation('Alokasi pajak retur melebihi nilai retur.');
+        }
+        $lines = [];
+        if (bccomp($revenueReversal, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
                 $revenueAccount,
                 $revenueReversal,
                 '0.00',
                 'Pembalikan pendapatan Sales Return ' . $returnNumber
-            ),
-            $this->line(
-                $this->accountId('accounts_receivable', $tenant),
-                '0.00',
-                $returnGross,
-                'Nota kredit pelanggan Sales Return ' . $returnNumber,
-                'customer',
-                $customerId
-            ),
-        ];
+            );
+        }
+        $lines[] = $this->line(
+            $this->accountId('accounts_receivable', $tenant),
+            '0.00',
+            $returnGross,
+            'Nota kredit pelanggan Sales Return ' . $returnNumber,
+            'customer',
+            $customerId
+        );
 
         if (bccomp($taxReversal, '0.00', self::MONEY_SCALE) > 0) {
             $lines[] = $this->line(
