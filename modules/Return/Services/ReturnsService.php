@@ -456,7 +456,6 @@ class ReturnsService
                 ]);
 
                 $totalReturned += $quantity;
-            }
                 $lineValue = bcmul(
                     number_format($quantity, 3, '.', ''),
                     number_format((float) $item['unit_cost'], 6, '.', ''),
@@ -476,8 +475,6 @@ class ReturnsService
                 $userId,
                 $tenant
             );
-
-            
 
             // 10. Posting dokumen retur.
             $this->db->table('purchase_returns')
