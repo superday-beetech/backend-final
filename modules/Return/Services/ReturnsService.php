@@ -791,6 +791,9 @@ class ReturnsService
             }
 
             // 5. Posting dokumen retur.
+            // No journal is emitted here: Distribution Delivery has no revenue/COGS
+            // recognition journal yet, and no customer refund/credit-note ledger.
+            // Reversing revenue or COGS here would create entries absent from source.
             $this->db->table('sales_returns')
                 ->where('id', $returnId)
                 ->where('organization_id', $tenant['organization_id'])
