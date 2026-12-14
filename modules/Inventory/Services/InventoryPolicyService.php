@@ -116,6 +116,9 @@ final class InventoryPolicyService
         if ($policy['issue_strategy'] === 'manual' && $policy['tracking_method'] === 'none') {
             throw new InvalidArgumentException('Strategi manual memerlukan tracking lot atau serial.');
         }
+        if ($policy['issue_strategy'] === 'fefo' && $policy['tracking_method'] === 'none') {
+            throw new InvalidArgumentException('Strategi FEFO memerlukan tracking lot/serial agar tanggal kedaluwarsa dapat ditentukan.');
+        }
 
         return $policy;
     }
