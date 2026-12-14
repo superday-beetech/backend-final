@@ -924,9 +924,9 @@ final class AccountingService
         );
     }
 
-    public function createAccount(array $data): int
+    public function createAccount(array $data, ?array $tenant = null): int
     {
-        $tenant = $this->currentTenant();
+        $tenant ??= $this->currentTenant();
         $this->ensureDefaultSetup($tenant);
 
         $code = strtoupper(trim((string) ($data['code'] ?? '')));
@@ -1019,9 +1019,9 @@ final class AccountingService
      * Close a monthly period after verifying that every posted journal still
      * reconciles to its detail lines. Posting methods lock the same period row.
      */
-    public function closePeriod(int $year, int $month, int $userId): array
+    public function closePeriod(int $year, int $month, int $userId, ?array $tenant = null): array
     {
-        $tenant = $this->currentTenant();
+        $tenant ??= $this->currentTenant();
         if ($year < 2000 || $year > 2200 || $month < 1 || $month > 12 || $userId < 1) {
             throw DomainException::validation('Periode akuntansi tidak valid.');
         }
@@ -1740,9 +1740,9 @@ final class AccountingService
         )->getResultArray();
     }
 
-    public function updateAccountMapping(string $mappingKey, int $accountId, bool $unitSpecific = false): void
+    public function updateAccountMapping(string $mappingKey, int $accountId, bool $unitSpecific = false, ?array $tenant = null): void
     {
-        $tenant = $this->currentTenant();
+        $tenant ??= $this->currentTenant();
         $this->ensureDefaultSetup($tenant);
 
         if (!$this->isAllowedMappingKey($mappingKey) || $accountId < 1) {
@@ -1856,9 +1856,9 @@ final class AccountingService
         return $journal;
     }
 
-    public function getTrialBalance(string $dateFrom, string $dateTo): array
+    public function getTrialBalance(string $dateFrom, string $dateTo, ?array $tenant = null): array
     {
-        $tenant = $this->currentTenant();
+        $tenant ??= $this->currentTenant();
         $this->assertDateRange($dateFrom, $dateTo);
 
         return $this->db->query(
@@ -1901,9 +1901,9 @@ final class AccountingService
     /**
      * Returns opening and running balances for one account within a date range.
      */
-    public function getGeneralLedger(int $accountId, string $dateFrom, string $dateTo): array
+    public function getGeneralLedger(int $accountId, string $dateFrom, string $dateTo, ?array $tenant = null): array
     {
-        $tenant = $this->currentTenant();
+        $tenant ??= $this->currentTenant();
         $this->assertDateRange($dateFrom, $dateTo);
 
         $account = $this->db->table('chart_of_accounts')
