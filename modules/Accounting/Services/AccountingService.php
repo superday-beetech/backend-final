@@ -472,10 +472,6 @@ final class AccountingService
     }
 
     /**
-     * Post an operational expense and its cash/bank settlement atomically
-     * with the source expense record.
-     */
-    /**
      * Recognize a supplier return as a receivable/credit-note claim while
      * reducing the inventory value at the original receipt cost.
      */
@@ -596,6 +592,10 @@ final class AccountingService
         );
     }
 
+    /**
+     * Post an operational expense and its cash/bank settlement atomically
+     * with the source expense record.
+     */
     public function postExpense(
         int $expenseId,
         string $expenseNumber,
