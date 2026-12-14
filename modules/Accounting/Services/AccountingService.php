@@ -94,12 +94,28 @@ final class AccountingService
             ['6100', 'Beban Operasional', 'expense', 'debit'],
         ];
 
+        $accountTypeIds = [];
+        foreach (['asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'expense'] as $accountType) {
+            $typeRow = $this->db->table('account_types')
+                ->select('id')
+                ->where('code', $accountType)
+                ->where('is_active', 1)
+                ->get()
+                ->getRowArray();
+
+            if (!$typeRow) {
+                throw DomainException::conflict('Master tipe akun ' . $accountType . ' belum tersedia. Jalankan migration Accounting terbaru.');
+            }
+
+            $accountTypeIds[$accountType] = (int) $typeRow['id'];
+        }
+
         foreach ($accounts as [$code, $name, $type, $normalBalance]) {
             $this->db->query(
                 'INSERT IGNORE INTO chart_of_accounts
-                    (organization_id, code, name, account_type, normal_balance, is_system, allow_posting, is_active, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, 1, 1, 1, NOW(), NOW())',
-                [$organizationId, $code, $name, $type, $normalBalance]
+                    (organization_id, code, name, account_type, account_type_id, normal_balance, is_system, allow_posting, is_active, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 1, 1, 1, NOW(), NOW())',
+                [$organizationId, $code, $name, $type, $accountTypeIds[$type], $normalBalance]
             );
         }
 
@@ -731,22 +747,21 @@ final class AccountingService
         $name = trim((string) ($data['name'] ?? ''));
         $type = strtolower(trim((string) ($data['account_type'] ?? '')));
         $normalBalance = strtolower(trim((string) ($data['normal_balance'] ?? '')));
-        $normalBalances = [
-            'asset' => 'debit',
-            'liability' => 'credit',
-            'equity' => 'credit',
-            'revenue' => 'credit',
-            'contra_revenue' => 'debit',
-            'expense' => 'debit',
-        ];
+        $accountType = $this->db->table('account_types')
+            ->select('id, normal_balance')
+            ->where('code', $type)
+            ->where('is_active', 1)
+            ->get()
+            ->getRowArray();
+
         if (
             preg_match('/^[A-Z0-9._-]{2,30}$/', $code) !== 1
             || $name === ''
             || strlen($name) > 150
-            || !isset($normalBalances[$type])
-            || $normalBalances[$type] !== $normalBalance
+            || !$accountType
+            || $accountType['normal_balance'] !== $normalBalance
         ) {
-            throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid. Saldo normal harus sesuai kelompok akun.');
+            throw DomainException::validation('Kode, nama, tipe akun, atau saldo normal tidak valid. Saldo normal harus sesuai master tipe akun.');
         }
 
         $existing = $this->db->table('chart_of_accounts')
@@ -781,6 +796,7 @@ final class AccountingService
             'code' => $code,
             'name' => $name,
             'account_type' => $type,
+            'account_type_id' => (int) $accountType['id'],
             'normal_balance' => $normalBalance,
             'parent_id' => $parentId,
             'is_system' => 0,
