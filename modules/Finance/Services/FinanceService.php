@@ -749,9 +749,12 @@ class FinanceService
     public function createCashTransfer(array $data, int $userId): array
     {
         $tenant = $this->currentTenant();
-        $transferDate = trim((string) ($data['transfer_date'] ?? ''));
-        $fromMethod = trim((string) ($data['from_payment_method'] ?? ''));
-        $toMethod = trim((string) ($data['to_payment_method'] ?? ''));
+        $rawDate = $data['transfer_date'] ?? null;
+        $rawFromMethod = $data['from_payment_method'] ?? null;
+        $rawToMethod = $data['to_payment_method'] ?? null;
+        $transferDate = is_string($rawDate) ? trim($rawDate) : '';
+        $fromMethod = is_string($rawFromMethod) ? trim($rawFromMethod) : '';
+        $toMethod = is_string($rawToMethod) ? trim($rawToMethod) : '';
         $rawAmount = $data['amount'] ?? null;
         $amountString = is_scalar($rawAmount) && !is_bool($rawAmount)
             ? trim((string) $rawAmount)
@@ -780,10 +783,19 @@ class FinanceService
         if (bccomp($amount, '0.00', 2) <= 0 || bccomp($fee, '0.00', 2) < 0) {
             throw new RuntimeException('Nominal transfer harus positif dan biaya tidak boleh negatif.');
         }
-        $feeMethod = trim((string) ($data['fee_payment_method'] ?? ''));
+        $rawFeeMethod = $data['fee_payment_method'] ?? null;
+        $feeMethod = is_string($rawFeeMethod) ? trim($rawFeeMethod) : '';
         if ($feeMethod === '') {
             $feeMethod = $fromMethod;
         }
+        $rawReference = $data['reference_number'] ?? null;
+        $referenceNumber = is_scalar($rawReference) && !is_bool($rawReference)
+            ? trim((string) $rawReference)
+            : '';
+        $rawNotes = $data['notes'] ?? null;
+        $notes = is_scalar($rawNotes) && !is_bool($rawNotes)
+            ? trim((string) $rawNotes)
+            : '';
 
         $this->db->transBegin();
         try {
@@ -810,12 +822,8 @@ class FinanceService
                 'amount' => $amount,
                 'fee_amount' => $fee,
                 'fee_payment_method' => bccomp($fee, '0.00', 2) > 0 ? $feeMethod : null,
-                'reference_number' => isset($data['reference_number']) && trim((string) $data['reference_number']) !== ''
-                    ? trim((string) $data['reference_number'])
-                    : null,
-                'notes' => isset($data['notes']) && trim((string) $data['notes']) !== ''
-                    ? trim((string) $data['notes'])
-                    : null,
+                'reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
+                'notes' => $notes !== '' ? $notes : null,
                 'status' => 'posted',
                 'posted_at' => $now,
                 'posted_by' => $userId,
