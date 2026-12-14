@@ -302,6 +302,17 @@ class FinanceService
     {
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+        if ($locationCode === '') {
+            throw new RuntimeException('Kode unit aktif belum tersedia.');
+        }
+        $paymentNumber = service('DocumentNumberService')->next(
+            'customer_payment',
+            $locationCode,
+            $tenant['organization_id'],
+            $tenant['organization_unit_id']
+        );
 
         $customerId = (int) ($data['customer_id'] ?? 0);
         $orderId    = !empty($data['distribution_order_id']) ? (int) $data['distribution_order_id'] : null;
@@ -386,7 +397,7 @@ class FinanceService
             }
 
             $this->db->table('customer_payments')->insert([
-                'payment_number'        => $data['payment_number'],
+                'payment_number'        => $paymentNumber,
                 'organization_id'       => $tenant['organization_id'],
                 'organization_unit_id'  => $tenant['organization_unit_id'],
                 'customer_id'           => $customerId,
@@ -435,7 +446,7 @@ class FinanceService
             }
 
             $this->createCashTransaction([
-                'transaction_number' => $this->makeCashTransactionNumber($data['payment_number']),
+                'transaction_number' => $this->makeCashTransactionNumber($paymentNumber),
                 'transaction_date'   => $data['payment_date'],
                 'transaction_type'   => 'in',
                 'reference_type'     => $saleId !== null ? 'sale_settlement' : 'customer_payment',
@@ -450,7 +461,7 @@ class FinanceService
                 (new AccountingService($this->db))->postCustomerPayment(
                     $paymentId,
                     $saleId,
-                    (string) $data['payment_number'],
+                    (string) $paymentNumber,
                     (string) $data['payment_date'],
                     $customerId,
                     number_format($amount, 2, '.', ''),
@@ -739,11 +750,6 @@ class FinanceService
 
     private function validatePaymentData(array $data): void
     {
-        // Supplier payment numbers are generated server-side.
-        // Customer payments retain their existing required payment_number.
-        if (empty($data['supplier_id']) && empty($data['payment_number'])) {
-            throw new RuntimeException('Field payment_number wajib diisi.');
-        }
         foreach (
             [
                 'payment_date',
