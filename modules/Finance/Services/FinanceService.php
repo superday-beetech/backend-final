@@ -532,6 +532,17 @@ class FinanceService
                 'created_by' => $userId,
             ]);
 
+            (new AccountingService($this->db))->postExpense(
+                $expenseId,
+                (string) $data['expense_number'],
+                (string) $data['expense_date'],
+                number_format($amount, 2, '.', ''),
+                (string) $data['payment_method'],
+                (string) $data['description'],
+                $userId,
+                $tenant
+            );
+
             $this->completeTransaction();
 
             return $expenseId;
