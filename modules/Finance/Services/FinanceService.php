@@ -180,7 +180,10 @@ class FinanceService
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
         $supplierId = (int) ($data['supplier_id'] ?? 0);
-        $paymentAmountRaw = trim((string) ($data['amount'] ?? ''));
+        $rawPaymentAmount = $data['amount'] ?? null;
+        $paymentAmountRaw = is_scalar($rawPaymentAmount) && !is_bool($rawPaymentAmount)
+            ? trim((string) $rawPaymentAmount)
+            : '';
         if (preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $paymentAmountRaw) !== 1) {
             throw new RuntimeException('Nominal pembayaran tidak valid. Gunakan angka dengan maksimal dua desimal.');
         }
@@ -212,7 +215,10 @@ class FinanceService
                 FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1]]
             );
-            $amountRaw = trim((string) ($allocation['amount'] ?? ''));
+            $rawAllocationAmount = $allocation['amount'] ?? null;
+            $amountRaw = is_scalar($rawAllocationAmount) && !is_bool($rawAllocationAmount)
+                ? trim((string) $rawAllocationAmount)
+                : '';
             if (
                 $invoiceId === false
                 || preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $amountRaw) !== 1
