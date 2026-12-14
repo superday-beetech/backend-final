@@ -33,6 +33,11 @@ trait InventoryValidationHelpers
         return (int) $value;
     }
 
+    private function nullablePositiveInteger(mixed $value, string $label): ?int
+    {
+        return $value === null ? null : $this->positiveInteger($value, $label);
+    }
+
     private function positiveInteger(mixed $value, string $label): int
     {
         if (
