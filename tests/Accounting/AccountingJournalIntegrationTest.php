@@ -1326,7 +1326,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::assertEqualsWithDelta(710.00, (float) $deliveryReceivableDebit['total'], 0.01);
         self::assertEqualsWithDelta(355.00, (float) $returnReceivableCredit['total'], 0.01);
 
-        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
         $this->inTransaction(fn () => $service->postDistributionSalesReturn(
             602,
             'SR-602',
