@@ -1121,12 +1121,44 @@ final class AccountingJournalIntegrationTest extends TestCase
     {
         $service = $this->service();
 
+        self::$db->query('DROP TABLE IF EXISTS customer_payment_allocations');
+        self::$db->query('DROP TABLE IF EXISTS deliveries');
+        self::$db->query(
+            'CREATE TABLE customer_payment_allocations (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                distribution_order_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL,
+                allocated_amount DECIMAL(18,2) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE deliveries (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                distribution_order_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->table('customer_payment_allocations')->insert([
+            'distribution_order_id' => 900,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'allocated_amount' => '400.00',
+        ]);
+        self::$db->table('deliveries')->insert([
+            'id' => 501,
+            'distribution_order_id' => 900,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
         $deliveryJournalId = $this->inTransaction(fn () => $service->postDistributionDelivery(
             501,
             'DLV-2026-000501',
             '2026-12-14',
             77,
-            0,
+            900,
             '1000.00',
             '110.00',
             '600.00',
