@@ -11,9 +11,9 @@ use RuntimeException;
 /**
  * Idempotency key storage & mutation runner.
  *
- * POLA OPSI A (WAJIB DIPATUHI):
+ * WAJIB DIPATUHI:
  * - Class ini TIDAK membuka transaksi sendiri.
- * - Method run() menerima $callback yang SUDAH berjalan di dalam
+ * - Semua method menerima $callback yang SUDAH berjalan di dalam
  *   transaksi yang dibuka oleh SalesService (facade) via TransactionManager.
  * - Guard nested transaction di TransactionManager tetap berlaku.
  *
@@ -22,9 +22,7 @@ use RuntimeException;
  * - SalesService::runIdempotentSaleMutation()
  * - SalesService::createCheckoutPayloadHash()
  * - helper normalizeHashValue()/canonicalDecimal() (via SaleHashNormalizer)
- *
- * Perubahan satu-satunya: hash computation dipanggil lewat SaleHashNormalizer,
- * dan body tidak lagi memanggil $this->transactional(...).
+ * - logika inline SalesService::checkout()
  */
 final class IdempotencyService
 {
@@ -46,98 +44,6 @@ final class IdempotencyService
         $this->clock = $clock;
         $this->hasher = $hasher;
         $this->branchResolver = $branchResolver;
-    }
-
-    /**
-     * Idempotency khusus checkout: saleId dihasilkan DI DALAM callback,
-     * bukan diterima sebagai parameter. Tidak melakukan update
-     * sale_sync_requests.sale_id sebelum callback selesai.
-     *
-     * Body identik dengan logika inline SalesService::checkout() lama.
-     */
-    public function runCheckout(
-        array $data,
-        array $payment,
-        int $userId,
-        string $idempotencyKey,
-        string $payloadHash,
-        array $branch,
-        callable $callback
-    ): int {
-        $now = $this->clock->nowString();
-        $storageKey = $this->resolveStorageKey($idempotencyKey, $branch, $userId);
-
-        $result = $this->db->query(
-            'INSERT INTO sale_sync_requests
-            (user_id, idempotency_key, payload_hash, organization_id,
-            organization_unit_id, sale_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
-        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)',
-            [
-                $userId,
-                $storageKey,
-                $payloadHash,
-                $branch['organization_id'],
-                $branch['unit_id'],
-                $now,
-                $now,
-            ]
-        );
-        if ($result === false) {
-            throw new RuntimeException(
-                'Gagal menyimpan kunci idempotensi checkout.'
-            );
-        }
-
-        $request = $this->db->query(
-            'SELECT id, payload_hash, sale_id
-             FROM sale_sync_requests
-             WHERE user_id = ?
-               AND idempotency_key = ?
-               AND organization_id = ?
-               AND organization_unit_id = ?
-             FOR UPDATE',
-            [$userId, $storageKey, $branch['organization_id'], $branch['unit_id']]
-        )->getRowArray();
-
-        if (!$request) {
-            throw new RuntimeException(
-                'Data idempotensi checkout tidak ditemukan.'
-            );
-        }
-
-        if (!hash_equals(
-            (string) $request['payload_hash'],
-            $payloadHash
-        )) {
-            throw new ConflictException(
-                'Idempotency-Key sudah digunakan untuk payload berbeda.'
-            );
-        }
-
-        if ($request['sale_id'] !== null) {
-            return (int) $request['sale_id'];
-        }
-
-        $saleId = (int) $callback();
-
-        $updated = $this->db->table('sale_sync_requests')
-            ->where('id', (int) $request['id'])
-            ->where('organization_id', $branch['organization_id'])
-            ->where('organization_unit_id', $branch['unit_id'])
-            ->where('sale_id', null)
-            ->update([
-                'sale_id'    => $saleId,
-                'updated_at' => $this->clock->nowString(),
-            ]);
-
-        if (!$updated || $this->db->affectedRows() !== 1) {
-            throw new RuntimeException(
-                'Gagal mengunci hasil checkout pada kunci idempotensi.'
-            );
-        }
-
-        return $saleId;
     }
 
     /**
@@ -348,5 +254,98 @@ final class IdempotencyService
         }
 
         return $resultSaleId;
+    }
+
+    /**
+     * Idempotency khusus checkout: saleId dihasilkan DI DALAM callback,
+     * bukan diterima sebagai parameter.
+     *
+     * Body identik dengan logika inline SalesService::checkout() lama.
+     *
+     * @param callable():int $callback
+     */
+    public function runCheckout(
+        array $data,
+        array $payment,
+        int $userId,
+        string $idempotencyKey,
+        string $payloadHash,
+        array $branch,
+        callable $callback
+    ): int {
+        $now = $this->clock->nowString();
+        $storageKey = $this->resolveStorageKey($idempotencyKey, $branch, $userId);
+
+        $result = $this->db->query(
+            'INSERT INTO sale_sync_requests
+            (user_id, idempotency_key, payload_hash, organization_id,
+            organization_unit_id, sale_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+        ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)',
+            [
+                $userId,
+                $storageKey,
+                $payloadHash,
+                $branch['organization_id'],
+                $branch['unit_id'],
+                $now,
+                $now,
+            ]
+        );
+        if ($result === false) {
+            throw new RuntimeException(
+                'Gagal menyimpan kunci idempotensi checkout.'
+            );
+        }
+
+        $request = $this->db->query(
+            'SELECT id, payload_hash, sale_id
+             FROM sale_sync_requests
+             WHERE user_id = ?
+               AND idempotency_key = ?
+               AND organization_id = ?
+               AND organization_unit_id = ?
+             FOR UPDATE',
+            [$userId, $storageKey, $branch['organization_id'], $branch['unit_id']]
+        )->getRowArray();
+
+        if (!$request) {
+            throw new RuntimeException(
+                'Data idempotensi checkout tidak ditemukan.'
+            );
+        }
+
+        if (!hash_equals(
+            (string) $request['payload_hash'],
+            $payloadHash
+        )) {
+            throw new ConflictException(
+                'Idempotency-Key sudah digunakan untuk payload berbeda.'
+            );
+        }
+
+        if ($request['sale_id'] !== null) {
+            return (int) $request['sale_id'];
+        }
+
+        $saleId = (int) $callback();
+
+        $updated = $this->db->table('sale_sync_requests')
+            ->where('id', (int) $request['id'])
+            ->where('organization_id', $branch['organization_id'])
+            ->where('organization_unit_id', $branch['unit_id'])
+            ->where('sale_id', null)
+            ->update([
+                'sale_id'    => $saleId,
+                'updated_at' => $this->clock->nowString(),
+            ]);
+
+        if (!$updated || $this->db->affectedRows() !== 1) {
+            throw new RuntimeException(
+                'Gagal mengunci hasil checkout pada kunci idempotensi.'
+            );
+        }
+
+        return $saleId;
     }
 }
