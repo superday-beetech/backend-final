@@ -97,7 +97,9 @@ final class AccountingJournalIntegrationTest extends TestCase
                 PRIMARY KEY (document_type)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
-        self::runMigration('2026-12-14-000009_CreateCashTransferWorkflow.php', 'Modules\\Core\\Database\\Migrations\\CreateCashTransferWorkflow');    }
+        self::runMigration('2026-12-14-000009_CreateCashTransferWorkflow.php', 'Modules\\Core\\Database\\Migrations\\CreateCashTransferWorkflow');
+        self::runMigration('2026-12-14-000010_CorrectCashTransferDraftDefault.php', 'Modules\\Core\\Database\\Migrations\\CorrectCashTransferDraftDefault');
+    }
 
     protected function setUp(): void
     {
@@ -365,6 +367,30 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->get()->getRowArray();
         self::assertNotEmpty($numberType);
         self::assertSame('CT', $numberType['prefix']);
+
+        $statusColumn = self::$db->query(
+            "SELECT COLUMN_DEFAULT
+             FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'cash_transfers'
+               AND COLUMN_NAME = 'status'"
+        )->getRowArray();
+        self::assertSame('draft', $statusColumn['COLUMN_DEFAULT']);
+
+        self::$db->table('cash_transfers')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'transfer_number' => 'CT-DEFAULT-001',
+            'transfer_date' => '2026-12-14',
+            'from_payment_method' => 'cash',
+            'to_payment_method' => 'transfer',
+            'amount' => '10.00',
+            'created_by' => 1,
+            'created_at' => '2026-12-14 12:00:00',
+        ]);
+        self::assertSame('draft', self::$db->table('cash_transfers')
+            ->where('transfer_number', 'CT-DEFAULT-001')
+            ->get()->getRowArray()['status']);
     }
 
     public function testPostedCashTransferSourceIsImmutable(): void
