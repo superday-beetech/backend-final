@@ -68,6 +68,19 @@ class FinanceApiController extends ApiController
     /**
      * GET /api/v1/finance/expenses
      */
+    /**
+     * GET /api/v1/finance/cash-transfers
+     */
+    public function cashTransfers(): ResponseInterface
+    {
+        return $this->getTransactions(
+            'cash_transfers',
+            'transfer_date',
+            'Daftar transfer kas/bank berhasil diambil.',
+            'Gagal mengambil transfer kas/bank.'
+        );
+    }
+
     public function expenses(): ResponseInterface
     {
         return $this->getTransactions(
@@ -161,6 +174,32 @@ class FinanceApiController extends ApiController
     /**
      * POST /api/v1/finance/customer-payments
      */
+    /**
+     * POST /api/v1/finance/cash-transfers
+     */
+    public function createCashTransfers(): ResponseInterface
+    {
+        try {
+            $data = $this->getRequestData();
+            if ($data instanceof ResponseInterface) {
+                return $data;
+            }
+
+            $userId = $this->requireUserId();
+            if ($userId instanceof ResponseInterface) {
+                return $userId;
+            }
+
+            $result = (new FinanceService())->createCashTransfer($data, $userId);
+            return $this->apiOk($result, 'Transfer kas/bank berhasil diposting.');
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::createCashTransfer] ' . $e->getMessage());
+            return $this->apiFail('Gagal memproses transfer kas/bank.', 500);
+        }
+    }
+
     public function createCustomerPayments(): ResponseInterface
     {
         try {
