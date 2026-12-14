@@ -16,6 +16,7 @@ use Modules\Core\Exceptions\InsufficientStockException;
 use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Sales\Services\SalesService;
+use Modules\Sales\Services\SalesServiceFactory;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Throwable;
@@ -60,7 +61,7 @@ class SalesApiController extends ApiController
 
         $this->initRequestId();
 
-        $this->salesService = new SalesService();
+        $this->salesService = SalesServiceFactory::build();
     }
 
     // =========================================================

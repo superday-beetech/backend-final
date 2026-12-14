@@ -66,6 +66,19 @@ class FinanceApiController extends ApiController
     }
 
     /**
+     * GET /api/v1/finance/cash-transfers
+     */
+    public function cashTransfers(): ResponseInterface
+    {
+        return $this->getTransactions(
+            'cash_transfers',
+            'transfer_date',
+            'Daftar transfer kas/bank berhasil diambil.',
+            'Gagal mengambil transfer kas/bank.'
+        );
+    }
+
+    /**
      * GET /api/v1/finance/expenses
      */
     public function expenses(): ResponseInterface
@@ -109,9 +122,38 @@ class FinanceApiController extends ApiController
                 return $userId;
             }
 
-            $paymentId = (new FinanceService())
-                ->createSupplierPayment($data, $userId);
+            $financeService = new FinanceService();
+            if (array_key_exists('allocations', $data)) {
+                if (!is_array($data['allocations'])) {
+                    return $this->apiFail('Daftar alokasi invoice harus berupa array.', 422);
+                }
 
+                $result = $financeService->createSupplierPaymentWithAllocations(
+                    $data,
+                    $data['allocations'],
+                    $userId
+                );
+
+                return $this->apiOk(
+                    $result,
+                    'Pembayaran supplier berhasil dicatat dan dialokasikan ke beberapa invoice.'
+                );
+            }
+
+            if (!empty($data['purchase_invoice_id'])) {
+                $result = $financeService->createSupplierPaymentForInvoice(
+                    $data,
+                    (int) $data['purchase_invoice_id'],
+                    $userId
+                );
+
+                return $this->apiOk(
+                    $result,
+                    'Pembayaran supplier berhasil dicatat dan dialokasikan ke invoice.'
+                );
+            }
+
+            $paymentId = $financeService->createSupplierPayment($data, $userId);
             return $this->apiOk(
                 ['id' => $paymentId],
                 'Pembayaran supplier berhasil dicatat.'
@@ -129,6 +171,33 @@ class FinanceApiController extends ApiController
                 'Gagal mencatat pembayaran supplier.',
                 500
             );
+        }
+    }
+
+
+    /**
+     * POST /api/v1/finance/cash-transfers
+     */
+    public function createCashTransfers(): ResponseInterface
+    {
+        try {
+            $data = $this->getRequestData();
+            if ($data instanceof ResponseInterface) {
+                return $data;
+            }
+
+            $userId = $this->requireUserId();
+            if ($userId instanceof ResponseInterface) {
+                return $userId;
+            }
+
+            $result = (new FinanceService())->createCashTransfer($data, $userId);
+            return $this->apiOk($result, 'Transfer kas/bank berhasil diposting.');
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::createCashTransfer] ' . $e->getMessage());
+            return $this->apiFail('Gagal memproses transfer kas/bank.', 500);
         }
     }
 
@@ -277,7 +346,24 @@ class FinanceApiController extends ApiController
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id']);
 
-            $dateFrom = trim((string) $this->request->getGet('date_from'));
+            
+            if ($table === 'supplier_payments') {
+                $builder->select(
+                    "supplier_payments.*,
+                     (SELECT GROUP_CONCAT(pi.invoice_number ORDER BY pi.invoice_date SEPARATOR ', ')
+                        FROM supplier_payment_allocations spa
+                        INNER JOIN purchase_invoices pi
+                            ON pi.id = spa.purchase_invoice_id
+                           AND pi.organization_id = spa.organization_id
+                           AND pi.organization_unit_id = spa.organization_unit_id
+                       WHERE spa.supplier_payment_id = supplier_payments.id
+                         AND spa.organization_id = supplier_payments.organization_id
+                         AND spa.organization_unit_id = supplier_payments.organization_unit_id
+                     ) AS invoice_numbers",
+                    false
+                );
+            }
+$dateFrom = trim((string) $this->request->getGet('date_from'));
             $dateTo   = trim((string) $this->request->getGet('date_to'));
 
             foreach (['date_from' => $dateFrom, 'date_to' => $dateTo] as $field => $value) {
@@ -346,6 +432,9 @@ class FinanceApiController extends ApiController
     public function expensesExportCsv(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'csv'); }
     public function expensesExportExcel(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'xlsx'); }
     public function expensesExportPdf(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'pdf'); }
+    public function cashTransfersExportCsv(): ResponseInterface { return $this->exportFinance('cash_transfers', 'transfer_date', 'Transfer Kas/Bank', 'csv'); }
+    public function cashTransfersExportExcel(): ResponseInterface { return $this->exportFinance('cash_transfers', 'transfer_date', 'Transfer Kas/Bank', 'xlsx'); }
+    public function cashTransfersExportPdf(): ResponseInterface { return $this->exportFinance('cash_transfers', 'transfer_date', 'Transfer Kas/Bank', 'pdf'); }
     public function cashTransactionsExportCsv(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'csv'); }
     public function cashTransactionsExportExcel(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'xlsx'); }
     public function cashTransactionsExportPdf(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'pdf'); }
@@ -407,6 +496,7 @@ class FinanceApiController extends ApiController
                 'customer_payments' => ['customer_payments.payment_number', 'customer_payments.reference_number', 'customer_payments.notes', 'customer_payments.payment_method', 'customer_payments.distribution_order_id', 'customers.name'],
                 'expenses' => ['expense_number', 'category', 'description', 'payment_method', 'reference_number', 'notes'],
                 'cash_transactions' => ['transaction_number', 'transaction_type', 'reference_type', 'reference_id', 'description', 'payment_method'],
+                'cash_transfers' => ['transfer_number', 'from_payment_method', 'to_payment_method', 'reference_number', 'notes'],
             ][$table] ?? [];
             if ($search !== '' && $table === 'customer_payments') {
                 // Customer dapat berupa master bersama (organization_id NULL)

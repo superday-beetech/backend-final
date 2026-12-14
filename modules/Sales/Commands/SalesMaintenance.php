@@ -6,7 +6,7 @@ namespace Modules\Sales\Commands;
 
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
-use Modules\Sales\Services\SalesService;
+use Modules\Sales\Services\SalesServiceFactory;
 
 class SalesMaintenance extends BaseCommand
 {
@@ -16,7 +16,7 @@ class SalesMaintenance extends BaseCommand
 
     public function run(array $params)
     {
-        $service = new SalesService();
+        $service = SalesServiceFactory::build();
 
         CLI::write('Reservasi dibatalkan: ' . $service->abandonStaleReservations());
         CLI::write('Kunci idempotensi dihapus: ' . $service->purgeOldSyncRequests());

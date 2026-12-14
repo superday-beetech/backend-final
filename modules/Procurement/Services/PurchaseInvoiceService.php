@@ -8,6 +8,7 @@ use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Exceptions\DomainException;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 
@@ -240,6 +241,7 @@ final class PurchaseInvoiceService
             $prepared = [];
             $allGrItemIds = [];
             $subtotal = '0.00';
+            $lineTaxTotal = '0.00';
             foreach ($items as $i => $line) {
                 if (!is_array($line)) {
                     throw DomainException::validation('Format item invoice tidak valid.');
@@ -263,6 +265,7 @@ final class PurchaseInvoiceService
                 }
                 $lineTotal = bcadd($lineSubtotal, $tax, 2);
                 $subtotal = bcadd($subtotal, $lineSubtotal, 2);
+                $lineTaxTotal = bcadd($lineTaxTotal, $tax, 2);
 
                 $poItemId = !empty($line['purchase_order_item_id']) ? (int) $line['purchase_order_item_id'] : null;
                 if ($poId !== null) {
@@ -381,7 +384,8 @@ final class PurchaseInvoiceService
             if (bccomp($discountHeader, $subtotal, 2) > 0) {
                 throw DomainException::validation('Diskon invoice melebihi subtotal.');
             }
-            $total = bcadd(bcsub(bcadd($subtotal, $taxHeader, 2), $discountHeader, 2), $other, 2);
+            $totalTax = bcadd($lineTaxTotal, $taxHeader, 2);
+            $total = bcadd(bcsub(bcadd($subtotal, $totalTax, 2), $discountHeader, 2), $other, 2);
             if (bccomp($total, '0', 2) <= 0) {
                 throw DomainException::validation('Total invoice harus lebih besar dari nol.');
             }
@@ -457,6 +461,7 @@ final class PurchaseInvoiceService
                 throw DomainException::conflict('Invoice draft telah berubah oleh proses lain.');
             }
             $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'receipt_verification_status' => 'verified', 'verified_by' => $userId,
                 'verified_at' => date('Y-m-d H:i:s'), 'status' => 'verified',
@@ -479,6 +484,61 @@ final class PurchaseInvoiceService
                 throw DomainException::conflict('Status invoice berubah sebelum posting.');
             }
             $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+
+            // Derive the GRNI amount from the exact receipt quantities allocated
+            // to this invoice, using the receipt's base-unit cost.
+            $allocationRows = $this->db->query(
+                'SELECT pia.quantity_base_allocated, gri.unit_cost, gri.conversion_factor
+                 FROM purchase_invoice_receipt_allocations pia
+                 INNER JOIN purchase_invoice_items pii ON pii.id = pia.purchase_invoice_item_id
+                 INNER JOIN goods_receipt_items gri ON gri.id = pia.goods_receipt_item_id
+                 WHERE pii.purchase_invoice_id = ?
+                   AND pia.organization_id = ?
+                   AND pia.organization_unit_id = ?
+                 ORDER BY pia.id ASC',
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getResultArray();
+
+            $grniAmount = '0.00000000';
+            foreach ($allocationRows as $allocation) {
+                $factor = bcadd((string) $allocation['conversion_factor'], '0', 8);
+                if (bccomp($factor, '0', 8) <= 0) {
+                    throw DomainException::conflict('Faktor konversi Goods Receipt tidak valid untuk akuntansi.');
+                }
+
+                $baseUnitCost = bcdiv((string) $allocation['unit_cost'], $factor, 8);
+                $allocatedValue = bcmul((string) $allocation['quantity_base_allocated'], $baseUnitCost, 8);
+                $grniAmount = bcadd($grniAmount, $allocatedValue, 8);
+            }
+
+            $lineTaxRow = $this->db->query(
+                'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax
+                 FROM purchase_invoice_items
+                 WHERE purchase_invoice_id = ?
+                   AND organization_id = ?
+                   AND organization_unit_id = ?',
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            $totalTaxAmount = bcadd(
+                (string) $invoice['tax_amount'],
+                (string) ($lineTaxRow['total_line_tax'] ?? '0'),
+                2
+            );
+
+            (new AccountingService($this->db))->postPurchaseInvoice(
+                $invoiceId,
+                (string) $invoice['invoice_number'],
+                (string) $invoice['invoice_date'],
+                (int) $invoice['supplier_id'],
+                (string) $invoice['subtotal'],
+                (string) $invoice['discount_amount'],
+                $totalTaxAmount,
+                (string) $invoice['other_charges'],
+                (string) $invoice['total_amount'],
+                $grniAmount,
+                $userId,
+                $tenant
+            );
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'status' => 'posted', 'posted_by' => $userId, 'posted_at' => date('Y-m-d H:i:s'),
                 'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
@@ -507,6 +567,13 @@ final class PurchaseInvoiceService
             if ($invoice['status'] === 'void') {
                 throw DomainException::conflict('Invoice sudah void.');
             }
+            (new AccountingService($this->db))->reversePurchaseInvoice(
+                $invoiceId,
+                (string) $invoice['invoice_number'],
+                $userId,
+                $tenant
+            );
+
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'status' => 'void', 'void_reason' => $reason,
                 'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
@@ -561,23 +628,65 @@ final class PurchaseInvoiceService
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->get()->getRowArray();
+            $accounting = new AccountingService($this->db);
+            $paymentJournalExists = $this->db->table('journal_entries')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('source_type', 'supplier_payment')
+                ->where('source_id', $paymentId)
+                ->where('journal_code', 'supplier_payment_post')
+                ->countAllResults() > 0;
+            $invoiceJournalExists = $this->db->table('journal_entries')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('source_type', 'purchase_invoice')
+                ->where('source_id', $invoiceId)
+                ->where('journal_code', 'purchase_invoice_post')
+                ->countAllResults() > 0;
+
+            if (!$paymentJournalExists || !$invoiceJournalExists) {
+                throw DomainException::conflict(
+                    'Jurnal pembayaran atau invoice belum tersedia. Jalankan Sinkronkan Transaksi Lama pada modul Accounting terlebih dahulu.'
+                );
+            }
+
             if ($existingAllocation) {
-                $this->db->table('supplier_payment_allocations')->where('id', (int) $existingAllocation['id'])->update([
-                    'allocated_amount' => bcadd((string) $existingAllocation['allocated_amount'], $amount, 2),
+                $allocationId = (int) $existingAllocation['id'];
+                $newAllocatedAmount = bcadd((string) $existingAllocation['allocated_amount'], $amount, 2);
+                $this->db->table('supplier_payment_allocations')->where('id', $allocationId)->update([
+                    'allocated_amount' => $newAllocatedAmount,
                     'allocation_date' => $date,
                     'notes' => $this->nullableString($data['notes'] ?? null),
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
-                return (int) $existingAllocation['id'];
+            } else {
+                $this->db->table('supplier_payment_allocations')->insert([
+                    'supplier_payment_id' => $paymentId, 'purchase_invoice_id' => $invoiceId,
+                    'allocated_amount' => $amount, 'allocation_date' => $date,
+                    'notes' => $this->nullableString($data['notes'] ?? null), 'created_by' => $userId,
+                    'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
+                    'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $allocationId = (int) $this->db->insertID();
+                $newAllocatedAmount = $amount;
             }
-            $this->db->table('supplier_payment_allocations')->insert([
-                'supplier_payment_id' => $paymentId, 'purchase_invoice_id' => $invoiceId,
-                'allocated_amount' => $amount, 'allocation_date' => $date,
-                'notes' => $this->nullableString($data['notes'] ?? null), 'created_by' => $userId,
-                'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
-                'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-            return (int) $this->db->insertID();
+
+            if ($allocationId < 1 || $this->db->transStatus() === false) {
+                throw new RuntimeException('Gagal menyimpan alokasi pembayaran supplier.');
+            }
+
+            $accounting->postSupplierPaymentAllocation(
+                $allocationId,
+                (string) $payment['payment_number'],
+                $date,
+                (int) $payment['supplier_id'],
+                $amount,
+                $newAllocatedAmount,
+                $userId,
+                $tenant
+            );
+
+            return $allocationId;
         });
     }
 

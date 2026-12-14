@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Sales\Services\Query;
+
+use CodeIgniter\Database\BaseConnection;
+use InvalidArgumentException;
+use Modules\Sales\Config\SalesPolicy;
+use Modules\Sales\Services\Support\BranchContextResolver;
+use Modules\Sales\Services\Support\SaleValidator;
+
+/**
+ * Query daftar penjualan dengan filter & pagination.
+ *
+ * Body identik dengan SalesService::getSales().
+ *
+ * Read-only — tidak perlu transaksi.
+ */
+final class SaleListQuery
+{
+    private const SALE_STATUSES = [
+        'draft',
+        'held',
+        'posted',
+        'cancelled',
+    ];
+
+    private BaseConnection $db;
+    private BranchContextResolver $branchResolver;
+    private SalesPolicy $policy;
+    private SaleValidator $validator;
+
+    public function __construct(
+        BaseConnection $db,
+        BranchContextResolver $branchResolver,
+        SalesPolicy $policy,
+        SaleValidator $validator
+    ) {
+        $this->db = $db;
+        $this->branchResolver = $branchResolver;
+        $this->policy = $policy;
+        $this->validator = $validator;
+    }
+
+    public function execute(array $filters, int $userId): array
+    {
+        $page = $this->validator->positiveInteger(
+            $filters['page'] ?? 1,
+            'Halaman',
+            1
+        );
+
+        $perPage = min(
+            100,
+            $this->validator->positiveInteger(
+                $filters['per_page'] ?? 10,
+                'Jumlah data per halaman',
+                10
+            )
+        );
+
+        $offset = ($page - 1) * $perPage;
+
+        $builder = $this->db->table('sales s')
+            ->select('s.*, c.name AS customer_name')
+            ->join(
+                'customers c',
+                'c.id = s.customer_id AND (c.organization_id IS NULL OR c.organization_id = s.organization_id)',
+                'left',
+                false
+            );
+
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        if ($search !== '') {
+            $builder->groupStart()
+                ->like('s.sale_number', $search)
+                ->orLike('c.name', $search)
+                ->groupEnd();
+        }
+
+        $status = trim((string) ($filters['status'] ?? ''));
+        $branch = $this->branchResolver->resolve($userId);
+
+        $units = $this->policy->readScope === 'memberships'
+            ? $branch['visible_unit_ids']
+            : [$branch['unit_id']];
+
+        $builder->where('s.organization_id', $branch['organization_id'])
+            ->whereIn('s.organization_unit_id', $units);
+
+        if ($this->policy->saleAccessPolicy === 'creator') {
+            $builder->where('s.created_by', $userId);
+        }
+        if ($status !== '') {
+            if (!in_array($status, self::SALE_STATUSES, true)) {
+                throw new InvalidArgumentException(
+                    'Filter status penjualan tidak valid.'
+                );
+            }
+
+            $builder->where('s.status', $status);
+        }
+
+        $total = (clone $builder)->countAllResults();
+
+        $data = $builder
+            ->orderBy('s.id', 'DESC')
+            ->limit($perPage, $offset)
+            ->get()
+            ->getResultArray();
+
+        return [
+            'data' => $data,
+            'pagination' => [
+                'current_page' => $page,
+                'per_page'     => $perPage,
+                'total'        => $total,
+                'last_page'    => max(
+                    1,
+                    (int) ceil($total / $perPage)
+                ),
+            ],
+        ];
+    }
+}
