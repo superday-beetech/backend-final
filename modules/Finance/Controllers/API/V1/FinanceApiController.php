@@ -110,7 +110,7 @@ class FinanceApiController extends ApiController
             }
 
             $financeService = new FinanceService();
-            if (isset($data['allocations']) && is_array($data['allocations']) && $data['allocations'] !== []) {
+            if (array_key_exists('allocations', $data)) {
                 $result = $financeService->createSupplierPaymentWithAllocations(
                     $data,
                     $data['allocations'],
