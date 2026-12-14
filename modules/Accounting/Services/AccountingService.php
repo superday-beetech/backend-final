@@ -742,7 +742,8 @@ final class AccountingService
                 COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS revenue,
                 COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS tax,
                 COALESCE(SUM(CASE WHEN account_id = ? THEN debit - credit ELSE 0 END), 0) AS receivable,
-                COALESCE(SUM(CASE WHEN account_id = ? THEN debit - credit ELSE 0 END), 0) AS customer_advance
+                COALESCE(SUM(CASE WHEN account_id = ? THEN debit - credit ELSE 0 END), 0) AS customer_advance,
+                COALESCE(SUM(CASE WHEN account_id = ? THEN debit - credit ELSE 0 END), 0) AS cogs
              FROM journal_lines
              WHERE journal_entry_id = ?
                AND organization_id = ?
@@ -752,6 +753,7 @@ final class AccountingService
                 $taxAccount,
                 $receivableAccount,
                 $advanceAccount,
+                $this->accountId('cogs', $tenant),
                 (int) $original['id'],
                 $tenant['organization_id'],
                 $tenant['organization_unit_id'],
@@ -762,6 +764,7 @@ final class AccountingService
         $originalTax = $this->money($originalAmounts['tax'] ?? '0');
         $originalReceivable = $this->money($originalAmounts['receivable'] ?? '0');
         $originalAdvance = $this->money($originalAmounts['customer_advance'] ?? '0');
+        $originalCogs = $this->money($originalAmounts['cogs'] ?? '0');
         $originalGross = bcadd($originalRevenue, $originalTax, self::MONEY_SCALE);
         $settlementGross = bcadd($originalReceivable, $originalAdvance, self::MONEY_SCALE);
 
@@ -772,6 +775,47 @@ final class AccountingService
         if (bccomp($originalGross, '0.00', self::MONEY_SCALE) <= 0
             || bccomp($returnGross, $originalGross, self::MONEY_SCALE) > 0) {
             throw DomainException::validation('Nilai retur melebihi nilai pengiriman yang telah diakui.');
+        }
+
+        $priorReturns = $this->db->query(
+            'SELECT
+                COALESCE(SUM(CASE WHEN jl.account_id = ? THEN jl.debit - jl.credit ELSE 0 END), 0) AS revenue_reversed,
+                COALESCE(SUM(CASE WHEN jl.account_id = ? THEN jl.debit - jl.credit ELSE 0 END), 0) AS tax_reversed,
+                COALESCE(SUM(CASE WHEN jl.account_id = ? THEN jl.credit - jl.debit ELSE 0 END), 0) AS cogs_reversed
+             FROM journal_entries je
+             INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+             WHERE je.organization_id = ?
+               AND je.organization_unit_id = ?
+               AND je.source_type = ?
+               AND je.journal_code = ?
+               AND je.status = ?
+               AND je.reversed_from_id = ?
+               AND je.source_id <> ?',
+            [
+                $revenueAccount,
+                $taxAccount,
+                $this->accountId('cogs', $tenant),
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                'sales_return',
+                'sales_return_post',
+                'posted',
+                (int) $original['id'],
+                $returnId,
+            ]
+        )->getRowArray();
+
+        $priorReturnGross = bcadd(
+            $this->money($priorReturns['revenue_reversed'] ?? '0'),
+            $this->money($priorReturns['tax_reversed'] ?? '0'),
+            self::MONEY_SCALE
+        );
+        $priorCogsReversed = $this->money($priorReturns['cogs_reversed'] ?? '0');
+        if (
+            bccomp(bcadd($priorReturnGross, $returnGross, self::MONEY_SCALE), $originalGross, self::MONEY_SCALE) > 0
+            || bccomp(bcadd($priorCogsReversed, $restockedCogs, self::MONEY_SCALE), $originalCogs, self::MONEY_SCALE) > 0
+        ) {
+            throw DomainException::validation('Akumulasi nilai Sales Return melebihi pendapatan atau HPP Delivery asal.');
         }
 
         $ratio = bcdiv($returnGross, $originalGross, 8);
