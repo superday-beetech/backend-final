@@ -839,6 +839,11 @@ class InventoryServiceRefactor
                 $batchId = (int) $item['batch_id'];
                 $productId = (int) $item['product_id'];
                 $quantity = round((float) $item['quantity'], 3);
+                $policy = $this->inventoryPolicies->resolve(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    $productId
+                );
                 $batch = $this->db->query(
                     'SELECT id FROM product_batches
                      WHERE id = ? AND product_id = ?
