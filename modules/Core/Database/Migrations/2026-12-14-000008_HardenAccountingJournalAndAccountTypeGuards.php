@@ -175,6 +175,7 @@ final class HardenAccountingJournalAndAccountTypeGuards extends Migration
             FOR EACH ROW
             BEGIN
                 DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
+                DECLARE v_is_referenced TINYINT(1) DEFAULT 0;
 
                 SELECT id
                   INTO v_coa_id
@@ -183,9 +184,9 @@ final class HardenAccountingJournalAndAccountTypeGuards extends Migration
                  LIMIT 1
                  FOR UPDATE;
 
-                SET @account_type_is_referenced = (v_coa_id IS NOT NULL);
+                SET v_is_referenced = (v_coa_id IS NOT NULL);
 
-                IF @account_type_is_referenced = 1
+                IF v_is_referenced = 1
                    AND (
                        OLD.id <> NEW.id
                        OR BINARY OLD.code <> BINARY NEW.code
