@@ -127,6 +127,8 @@ final class AccountingJournalIntegrationTest extends TestCase
     private static function dropAccountingSchema(): void
     {
         foreach ([
+            'trg_cash_transfers_guard_delete',
+            'trg_cash_transfers_guard_update',
             'trg_account_types_guard_delete',
             'trg_account_types_guard_update',
             'trg_coa_account_type_guard_update',
@@ -362,6 +364,35 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->get()->getRowArray();
         self::assertNotEmpty($numberType);
         self::assertSame('CT', $numberType['prefix']);
+    }
+
+    public function testPostedCashTransferSourceIsImmutable(): void
+    {
+        self::$db->table('cash_transfers')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'transfer_number' => 'CT-IMMUTABLE-001',
+            'transfer_date' => '2026-12-14',
+            'from_payment_method' => 'cash',
+            'to_payment_method' => 'transfer',
+            'amount' => '100.00',
+            'fee_amount' => '0.00',
+            'status' => 'posted',
+            'posted_at' => '2026-12-14 12:00:00',
+            'posted_by' => 1,
+            'created_by' => 1,
+            'created_at' => '2026-12-14 12:00:00',
+        ]);
+        $transferId = (int) self::$db->insertID();
+        self::assertGreaterThan(0, $transferId);
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('cash_transfers')
+            ->where('id', $transferId)
+            ->update(['notes' => 'Tidak boleh diubah']));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('cash_transfers')
+            ->where('id', $transferId)
+            ->delete());
     }
 
     public function testCashTransferPostsBalancedMovementAndFee(): void
