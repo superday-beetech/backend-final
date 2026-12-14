@@ -246,18 +246,27 @@ final class AccountingJournalIntegrationTest extends TestCase
         fclose($pipes[0]);
         stream_set_timeout($pipes[1], 10);
         $ready = trim((string) fgets($pipes[1]));
-        self::assertSame('READY', $ready, 'Worker did not establish its pre-commit snapshot.');
+        if ($ready !== 'READY') {
+            self::$db->transRollback();
+            $errorOutput = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($process);
+            self::fail('Worker did not establish its pre-commit snapshot. ' . $errorOutput);
+        }
 
         // The worker has observed no journal and now contends on the period
         // lock held by this transaction.
         usleep(300000);
-        self::assertTrue(self::$db->transCommit());
+        $committed = self::$db->transCommit();
 
         $resultLine = trim((string) fgets($pipes[1]));
         $errorOutput = stream_get_contents($pipes[2]);
         fclose($pipes[1]);
         fclose($pipes[2]);
         $exitCode = proc_close($process);
+
+        self::assertTrue($committed, 'Parent posting transaction did not commit.');
 
         self::assertSame(0, $exitCode, $errorOutput);
         self::assertStringStartsWith('ID=', $resultLine, $errorOutput);
