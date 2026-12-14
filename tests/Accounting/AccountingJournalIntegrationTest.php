@@ -31,7 +31,8 @@ final class AccountingJournalIntegrationTest extends TestCase
 
         self::runMigration('2026-12-13-000002_CreateAccountingCore.php', 'Modules\Core\Database\Migrations\CreateAccountingCore');
         self::runMigration('2026-12-14-000001_CreateAccountTypes.php', 'Modules\Core\Database\Migrations\CreateAccountTypes');
-        self::runMigration('2026-12-14-000002_AddAccountTypeIdToChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddAccountTypeIdToChartOfAccounts');
+        self::runMigration('2026-12-14-000002_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
+        self::runMigration('2026-12-14-000003_AddAccountTypeIdToChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddAccountTypeIdToChartOfAccounts');
 
         // Simulate an existing installation where the master table and legacy
         // COA column have different utf8mb4 collations.
@@ -51,7 +52,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'is_active' => 1,
         ]);
 
-        self::runMigration('2026-12-14-000003_BackfillAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\BackfillAccountTypeIdOnChartOfAccounts');
+        self::runMigration('2026-12-14-000004_BackfillAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\BackfillAccountTypeIdOnChartOfAccounts');
         $legacy = self::$db->table('chart_of_accounts')
             ->select('account_type_id')
             ->where('organization_id', 2)
@@ -62,8 +63,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             throw new RuntimeException('Legacy chart-of-accounts rows were not backfilled to account_type_id.');
         }
 
-        self::runMigration('2026-12-14-000004_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
-        self::runMigration('2026-12-14-000005_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
+        self::runMigration('2026-12-14-000005_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
         self::runMigration('2026-12-14-000006_AddAccountingJournalImmutabilityGuards.php', 'Modules\Core\Database\Migrations\AddAccountingJournalImmutabilityGuards');
         self::runMigration('2026-12-14-000007_EnforceChartOfAccountsTypeConsistency.php', 'Modules\Core\Database\Migrations\EnforceChartOfAccountsTypeConsistency');
     }
