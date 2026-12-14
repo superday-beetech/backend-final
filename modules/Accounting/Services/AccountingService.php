@@ -2389,13 +2389,22 @@ final class AccountingService
             && bccomp((string) $existing['total_credit'], $totalCredit, self::MONEY_SCALE) === 0
             && (int) ($existing['reversed_from_id'] ?? 0) === (int) ($reversedFromId ?? 0);
 
-        $actualLines = $this->db->table('journal_lines')
-            ->where('journal_entry_id', (int) $existing['id'])
-            ->where('organization_id', (int) $existing['organization_id'])
-            ->where('organization_unit_id', (int) $existing['organization_unit_id'])
-            ->orderBy('line_number', 'ASC')
-            ->get()
-            ->getResultArray();
+        // Use a locking/current read so a retry that waited on a competing
+        // transaction sees its committed lines even under REPEATABLE READ.
+        $actualLines = $this->db->query(
+            'SELECT *
+               FROM journal_lines
+              WHERE journal_entry_id = ?
+                AND organization_id = ?
+                AND organization_unit_id = ?
+              ORDER BY line_number ASC
+              FOR UPDATE',
+            [
+                (int) $existing['id'],
+                (int) $existing['organization_id'],
+                (int) $existing['organization_unit_id'],
+            ]
+        )->getResultArray();
 
         if (!$headerMatches || count($actualLines) !== count($expectedLines)) {
             throw DomainException::conflict('Identitas jurnal sudah digunakan dengan payload berbeda. Jurnal lama tidak diubah.');
