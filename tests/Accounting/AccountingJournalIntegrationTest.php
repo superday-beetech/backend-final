@@ -1178,19 +1178,18 @@ final class AccountingJournalIntegrationTest extends TestCase
                 organization_unit_id BIGINT UNSIGNED NOT NULL
             ) ENGINE=InnoDB'
         );
-        self::$db->table('distribution_orders')
-            ->where('id', 900)
-            ->delete();
+        self::$db->query('DROP TABLE IF EXISTS distribution_orders');
+        self::$db->query(
+            'CREATE TABLE distribution_orders (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                customer_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
         self::$db->table('distribution_orders')->insert([
             'id' => 900,
-            'order_number' => 'DST-TEST-900',
             'customer_id' => 77,
-            'order_date' => '2026-12-14',
-            'status' => 'draft',
-            'subtotal' => '1000.00',
-            'discount_amount' => '0.00',
-            'tax_amount' => '110.00',
-            'total_amount' => '1110.00',
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
         ]);
