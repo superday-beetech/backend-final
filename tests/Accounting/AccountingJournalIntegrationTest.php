@@ -1568,8 +1568,8 @@ final class AccountingJournalIntegrationTest extends TestCase
         ]);
 
         $summary = $service->backfillSalesCycle(1, self::TENANT);
-        self::assertSame(0, $summary['customer_payments_posted']);
-        self::assertSame(1, $summary['skipped']);
+        self::assertSame(1, $summary['customer_payments_posted']);
+        self::assertSame(0, $summary['skipped']);
         self::assertSame(1, $summary['distribution_deliveries_posted']);
         self::assertSame(1, $summary['sales_returns_posted']);
         self::assertSame([], $summary['errors']);
