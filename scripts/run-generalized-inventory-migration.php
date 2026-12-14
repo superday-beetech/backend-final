@@ -48,13 +48,14 @@ foreach (['products', 'product_batches', 'inventory_balances', 'inventory_locati
     }
 }
 
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
 
 echo "Target databases: cakra + cakra_apps\n";
-echo "Applying generic inventory ledger migration...\n";
+echo "Applying generic inventory transfer and ledger migrations...\n";
 
-$migration = new Modules\Core\Database\Migrations\GeneralizeInventoryLedger();
-$migration->up();
+(new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
+(new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
 
 if (!$apps->tableExists('inventory_layers')) {
     throw new RuntimeException('Migration did not create inventory_layers.');
