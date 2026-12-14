@@ -110,10 +110,7 @@ class InventoryTransferService
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
-            $rawBatchId = $item['batch_id'] ?? null;
-            $batchId = $rawBatchId === null
-                ? null
-                : $this->positiveInteger($rawBatchId, 'Batch');
+            $batchId = $this->nullablePositiveInteger($item['batch_id'] ?? null, 'Batch');
             $productId = $batchId !== null
                 ? null
                 : $this->positiveInteger($item['product_id'] ?? null, 'Produk');
