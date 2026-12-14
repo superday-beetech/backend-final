@@ -377,7 +377,8 @@ class InventoryTransferService
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FIFO
+                    InventoryBalanceService::METHOD_FIFO,
+                    $policy['costing_method'] === 'weighted_average' ? 'weighted_average' : 'fifo'
                 );
 
                 $isWeightedAverage = $policy['costing_method'] === 'weighted_average';
