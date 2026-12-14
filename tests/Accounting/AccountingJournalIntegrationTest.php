@@ -1396,6 +1396,7 @@ final class AccountingJournalIntegrationTest extends TestCase
                 return_date DATE NOT NULL,
                 delivery_id BIGINT UNSIGNED NOT NULL,
                 customer_id BIGINT UNSIGNED NOT NULL,
+                total_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
                 status VARCHAR(20) NOT NULL,
                 organization_id BIGINT UNSIGNED NOT NULL,
                 organization_unit_id BIGINT UNSIGNED NOT NULL
@@ -1519,6 +1520,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'return_date' => '2026-12-14',
             'delivery_id' => 501,
             'customer_id' => 77,
+            'total_amount' => '500.00',
             'status' => 'posted',
             'organization_id' => self::TENANT['organization_id'],
             'organization_unit_id' => self::TENANT['organization_unit_id'],
