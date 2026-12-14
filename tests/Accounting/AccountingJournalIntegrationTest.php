@@ -333,6 +333,102 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->countAllResults());
     }
 
+    public function testDraftJournalLinesRemainEditableUntilPosting(): void
+    {
+        $service = $this->service();
+        $service->ensureDefaultSetup(self::TENANT);
+
+        $period = self::$db->table('accounting_periods')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->where('period_year', 2026)
+            ->where('period_month', 12)
+            ->get()->getRowArray();
+        self::assertNotEmpty($period, 'Default accounting period must exist for the test.');
+
+        $accounts = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('is_active', 1)
+            ->where('allow_posting', 1)
+            ->orderBy('id', 'ASC')
+            ->limit(2)
+            ->get()->getResultArray();
+        self::assertCount(2, $accounts, 'Two active posting accounts are required.');
+
+        self::$db->table('journal_entries')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'journal_number' => 'DRAFT-EDIT-001',
+            'journal_date' => '2026-12-14',
+            'period_id' => (int) $period['id'],
+            'description' => 'Draft journal guard test',
+            'source_type' => 'integration_test',
+            'source_id' => 9001,
+            'source_number' => 'DRAFT-EDIT-001',
+            'journal_code' => 'draft_edit_test',
+            'status' => 'draft',
+            'total_debit' => '0.00',
+            'total_credit' => '0.00',
+            'posted_at' => '2026-12-14 12:00:00',
+            'posted_by' => 1,
+            'created_at' => '2026-12-14 12:00:00',
+            'created_by' => 1,
+        ]);
+        $journalId = (int) self::$db->insertID();
+        self::assertGreaterThan(0, $journalId);
+
+        self::$db->table('journal_lines')->insertBatch([
+            [
+                'journal_entry_id' => $journalId,
+                'organization_id' => self::TENANT['organization_id'],
+                'organization_unit_id' => self::TENANT['organization_unit_id'],
+                'line_number' => 1,
+                'account_id' => (int) $accounts[0]['id'],
+                'description' => 'Draft debit',
+                'debit' => '10.00',
+                'credit' => '0.00',
+                'created_at' => '2026-12-14 12:00:00',
+            ],
+            [
+                'journal_entry_id' => $journalId,
+                'organization_id' => self::TENANT['organization_id'],
+                'organization_unit_id' => self::TENANT['organization_unit_id'],
+                'line_number' => 2,
+                'account_id' => (int) $accounts[1]['id'],
+                'description' => 'Draft credit',
+                'debit' => '0.00',
+                'credit' => '10.00',
+                'created_at' => '2026-12-14 12:00:00',
+            ],
+        ]);
+
+        $lines = self::$db->table('journal_lines')
+            ->select('id, line_number')
+            ->where('journal_entry_id', $journalId)
+            ->orderBy('line_number', 'ASC')
+            ->get()->getResultArray();
+        self::assertCount(2, $lines);
+
+        self::$db->table('journal_lines')
+            ->where('id', (int) $lines[0]['id'])
+            ->update(['debit' => '12.00']);
+        self::assertSame(1, self::$db->affectedRows());
+
+        self::$db->table('journal_lines')
+            ->where('id', (int) $lines[1]['id'])
+            ->delete();
+        self::assertSame(1, self::$db->affectedRows());
+
+        self::assertSame(
+            1,
+            self::$db->table('journal_lines')
+                ->where('journal_entry_id', $journalId)
+                ->countAllResults()
+        );
+    }
+
     public function testPostedJournalAndItsLinesAreImmutable(): void
     {
         $journalId = $this->inTransaction(fn () => $this->service()->postExpense(
