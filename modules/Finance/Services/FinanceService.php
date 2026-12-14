@@ -742,6 +742,157 @@ class FinanceService
     }
 
     /**
+     * Record a cash/bank transfer, paired cash movements and its GL journal atomically.
+     *
+     * @return array<string,mixed>
+     */
+    public function createCashTransfer(array $data, int $userId): array
+    {
+        $tenant = $this->currentTenant();
+        $transferDate = trim((string) ($data['transfer_date'] ?? ''));
+        $fromMethod = trim((string) ($data['from_payment_method'] ?? ''));
+        $toMethod = trim((string) ($data['to_payment_method'] ?? ''));
+        $rawAmount = $data['amount'] ?? null;
+        $amountString = is_scalar($rawAmount) && !is_bool($rawAmount)
+            ? trim((string) $rawAmount)
+            : '';
+        $rawFee = $data['fee_amount'] ?? '0';
+        $feeString = is_scalar($rawFee) && !is_bool($rawFee)
+            ? trim((string) $rawFee)
+            : '';
+        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $transferDate);
+
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $transferDate) {
+            throw new RuntimeException('Tanggal transfer harus menggunakan format YYYY-MM-DD.');
+        }
+        if ($fromMethod === '' || $toMethod === '') {
+            throw new RuntimeException('Rekening asal dan tujuan wajib dipilih.');
+        }
+        if (
+            preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $amountString) !== 1
+            || preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $feeString) !== 1
+        ) {
+            throw new RuntimeException('Nominal transfer atau biaya tidak valid. Gunakan maksimal dua desimal.');
+        }
+
+        $amount = bcadd($amountString, '0', 2);
+        $fee = bcadd($feeString, '0', 2);
+        if (bccomp($amount, '0.00', 2) <= 0 || bccomp($fee, '0.00', 2) < 0) {
+            throw new RuntimeException('Nominal transfer harus positif dan biaya tidak boleh negatif.');
+        }
+        $feeMethod = trim((string) ($data['fee_payment_method'] ?? ''));
+        if ($feeMethod === '') {
+            $feeMethod = $fromMethod;
+        }
+
+        $this->db->transBegin();
+        try {
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw new RuntimeException('Kode unit aktif belum tersedia.');
+            }
+            $transferNumber = service('DocumentNumberService')->next(
+                'cash_transfer',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
+
+            $now = date('Y-m-d H:i:s');
+            $this->db->table('cash_transfers')->insert([
+                'organization_id' => $tenant['organization_id'],
+                'organization_unit_id' => $tenant['organization_unit_id'],
+                'transfer_number' => $transferNumber,
+                'transfer_date' => $transferDate,
+                'from_payment_method' => $fromMethod,
+                'to_payment_method' => $toMethod,
+                'amount' => $amount,
+                'fee_amount' => $fee,
+                'fee_payment_method' => bccomp($fee, '0.00', 2) > 0 ? $feeMethod : null,
+                'reference_number' => isset($data['reference_number']) && trim((string) $data['reference_number']) !== ''
+                    ? trim((string) $data['reference_number'])
+                    : null,
+                'notes' => isset($data['notes']) && trim((string) $data['notes']) !== ''
+                    ? trim((string) $data['notes'])
+                    : null,
+                'status' => 'posted',
+                'posted_at' => $now,
+                'posted_by' => $userId,
+                'created_by' => $userId,
+                'created_at' => $now,
+            ]);
+            $transferId = (int) $this->db->insertID();
+            if ($transferId < 1) {
+                throw new RuntimeException('Gagal menyimpan dokumen transfer kas/bank.');
+            }
+
+            $this->createCashTransaction([
+                'transaction_number' => $this->makeCashTransactionNumber('CT' . $transferId . '-OUT'),
+                'transaction_date' => $transferDate,
+                'transaction_type' => 'out',
+                'reference_type' => 'cash_transfer_out',
+                'reference_id' => $transferId,
+                'description' => 'Transfer keluar ' . $transferNumber,
+                'amount' => $amount,
+                'payment_method' => $fromMethod,
+                'created_by' => $userId,
+            ]);
+            $this->createCashTransaction([
+                'transaction_number' => $this->makeCashTransactionNumber('CT' . $transferId . '-IN'),
+                'transaction_date' => $transferDate,
+                'transaction_type' => 'in',
+                'reference_type' => 'cash_transfer_in',
+                'reference_id' => $transferId,
+                'description' => 'Transfer masuk ' . $transferNumber,
+                'amount' => $amount,
+                'payment_method' => $toMethod,
+                'created_by' => $userId,
+            ]);
+
+            if (bccomp($fee, '0.00', 2) > 0) {
+                $this->createCashTransaction([
+                    'transaction_number' => $this->makeCashTransactionNumber('CT' . $transferId . '-FEE'),
+                    'transaction_date' => $transferDate,
+                    'transaction_type' => 'out',
+                    'reference_type' => 'cash_transfer_fee',
+                    'reference_id' => $transferId,
+                    'description' => 'Biaya transfer ' . $transferNumber,
+                    'amount' => $fee,
+                    'payment_method' => $feeMethod,
+                    'created_by' => $userId,
+                ]);
+            }
+
+            (new AccountingService($this->db))->postCashTransfer(
+                $transferId,
+                $transferNumber,
+                $transferDate,
+                $fromMethod,
+                $toMethod,
+                $amount,
+                $fee,
+                bccomp($fee, '0.00', 2) > 0 ? $feeMethod : null,
+                $userId,
+                $tenant
+            );
+
+            $this->completeTransaction();
+            return [
+                'id' => $transferId,
+                'transfer_number' => $transferNumber,
+                'amount' => $amount,
+                'fee_amount' => $fee,
+                'status' => 'posted',
+            ];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+
+    /**
      * Mencatat pengeluaran operasional.
      */
     public function createExpense(
