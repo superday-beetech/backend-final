@@ -1114,6 +1114,7 @@ final class AccountingService
         $summary = [
             'goods_receipts_posted' => 0,
             'purchase_invoices_posted' => 0,
+            'purchase_invoice_reversals_posted' => 0,
             'supplier_payments_posted' => 0,
             'supplier_payment_allocations_posted' => 0,
             'purchase_returns_posted' => 0,
@@ -1122,7 +1123,12 @@ final class AccountingService
             'errors' => [],
         ];
 
-        $process = function (string $kind, int $sourceId, callable $callback) use (&$summary): void {
+        $process = function (
+            string $kind,
+            int $sourceId,
+            bool $alreadyPosted,
+            callable $callback
+        ) use (&$summary): void {
             $this->db->transBegin();
             try {
                 $posted = $callback();
@@ -1130,10 +1136,10 @@ final class AccountingService
                     throw new RuntimeException('Transaksi backfill gagal disimpan.');
                 }
 
-                if ($posted) {
-                    $summary[$kind]++;
-                } else {
+                if ($alreadyPosted || !$posted) {
                     $summary['skipped']++;
+                } else {
+                    $summary[$kind]++;
                 }
             } catch (Throwable $e) {
                 $this->db->transRollback();
@@ -1158,12 +1164,8 @@ final class AccountingService
         $policyService = new \Modules\Inventory\Services\InventoryPolicyService($this->db);
         foreach ($receipts as $receipt) {
             $receiptId = (int) $receipt['id'];
-            if ($this->hasJournal('goods_receipt', $receiptId, 'goods_receipt_post', $tenant)) {
-                $summary['skipped']++;
-                continue;
-            }
-
-            $process('goods_receipts_posted', $receiptId, function () use ($receipt, $receiptId, $tenant, $userId, $policyService): bool {
+            $alreadyPosted = $this->hasJournal('goods_receipt', $receiptId, 'goods_receipt_post', $tenant);
+            $process('goods_receipts_posted', $receiptId, $alreadyPosted, function () use ($receipt, $receiptId, $tenant, $userId, $policyService): bool {
                 $items = $this->db->table('goods_receipt_items')
                     ->where('goods_receipt_id', $receiptId)
                     ->where('organization_id', $tenant['organization_id'])
@@ -1210,22 +1212,8 @@ final class AccountingService
             $invoiceId = (int) $invoice['id'];
             $hasOriginal = $this->hasJournal('purchase_invoice', $invoiceId, 'purchase_invoice_post', $tenant);
             $hasReversal = $this->hasJournal('purchase_invoice', $invoiceId, 'purchase_invoice_void', $tenant);
-            if ($hasOriginal && ($invoice['status'] !== 'void' || $hasReversal)) {
-                $summary['skipped']++;
-                continue;
-            }
 
-            $process('purchase_invoices_posted', $invoiceId, function () use ($invoice, $invoiceId, $tenant, $userId, $hasOriginal): bool {
-                if ($hasOriginal) {
-                    $this->reversePurchaseInvoice(
-                        $invoiceId,
-                        (string) $invoice['invoice_number'],
-                        $userId,
-                        $tenant
-                    );
-                    return true;
-                }
-
+            $process('purchase_invoices_posted', $invoiceId, $hasOriginal, function () use ($invoice, $invoiceId, $tenant, $userId): bool {
                 $grniAmount = $this->invoiceGrniAmount($invoiceId, $tenant);
                 $lineTax = $this->db->table('purchase_invoice_items')
                     ->selectSum('tax_amount', 'total_line_tax')
@@ -1256,17 +1244,25 @@ final class AccountingService
                     $tenant
                 );
 
-                if ($invoice['status'] === 'void') {
+                return true;
+            });
+
+            if ($invoice['status'] === 'void') {
+                $process('purchase_invoice_reversals_posted', $invoiceId, $hasReversal, function () use (
+                    $invoice,
+                    $invoiceId,
+                    $tenant,
+                    $userId
+                ): bool {
                     $this->reversePurchaseInvoice(
                         $invoiceId,
                         (string) $invoice['invoice_number'],
                         $userId,
                         $tenant
                     );
-                }
-
-                return true;
-            });
+                    return true;
+                });
+            }
         }
 
         $payments = $this->db->table('supplier_payments')
@@ -1280,12 +1276,38 @@ final class AccountingService
 
         foreach ($payments as $payment) {
             $paymentId = (int) $payment['id'];
-            if ($this->hasJournal('supplier_payment', $paymentId, 'supplier_payment_post', $tenant)) {
-                $summary['skipped']++;
-                continue;
+            $alreadyPosted = $this->hasJournal('supplier_payment', $paymentId, 'supplier_payment_post', $tenant);
+            if ($alreadyPosted) {
+                $existing = $this->db->table('journal_entries')
+                    ->select('total_debit, total_credit')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('source_type', 'supplier_payment')
+                    ->where('source_id', $paymentId)
+                    ->where('journal_code', 'supplier_payment_post')
+                    ->where('status', 'posted')
+                    ->get()
+                    ->getRowArray();
+
+                if (
+                    !$existing
+                    || bccomp($this->money($existing['total_debit']), $this->money($payment['amount']), self::MONEY_SCALE) !== 0
+                    || bccomp($this->money($existing['total_credit']), $this->money($payment['amount']), self::MONEY_SCALE) !== 0
+                ) {
+                    $summary['errors'][] = [
+                        'source_type' => 'supplier_payments',
+                        'source_id' => $paymentId,
+                        'message' => 'Nominal jurnal pembayaran supplier tidak cocok dengan transaksi sumber.',
+                    ];
+                    continue;
+                }
             }
 
-            $process('supplier_payments_posted', $paymentId, function () use ($payment, $paymentId, $tenant, $userId): bool {
+            $process('supplier_payments_posted', $paymentId, $alreadyPosted, function () use ($payment, $paymentId, $tenant, $userId, $alreadyPosted): bool {
+                if ($alreadyPosted) {
+                    return false;
+                }
+
                 $allocation = $this->db->table('supplier_payment_allocations')
                     ->selectSum('allocated_amount', 'allocated_total')
                     ->where('supplier_payment_id', $paymentId)
@@ -1478,12 +1500,7 @@ final class AccountingService
         foreach ($purchaseReturns as $return) {
             $returnId = (int) $return['id'];
             $alreadyPosted = $this->hasJournal('purchase_return', $returnId, 'purchase_return_post', $tenant);
-            if ($alreadyPosted) {
-                $summary['skipped']++;
-                continue;
-            }
-
-            $process('purchase_returns_posted', $returnId, false, function () use (
+            $process('purchase_returns_posted', $returnId, $alreadyPosted, function () use (
                 $return,
                 $returnId,
                 $tenant,
@@ -1514,16 +1531,13 @@ final class AccountingService
 
         foreach ($opnames as $opname) {
             $opnameId = (int) $opname['id'];
-            if ($this->hasJournal('stock_opname', $opnameId, 'stock_opname_post', $tenant)) {
-                $summary['skipped']++;
-                continue;
-            }
-
-            $process('stock_opnames_posted', $opnameId, false, function () use (
+            $alreadyPosted = $this->hasJournal('stock_opname', $opnameId, 'stock_opname_post', $tenant);
+            $process('stock_opnames_posted', $opnameId, $alreadyPosted, function () use (
                 $opname,
                 $opnameId,
                 $tenant,
-                $userId
+                $userId,
+                $alreadyPosted
             ): bool {
                 $movementTotals = $this->db->query(
                     "SELECT
@@ -1537,7 +1551,7 @@ final class AccountingService
                     [$opnameId, $tenant['organization_id'], $tenant['organization_unit_id']]
                 )->getRowArray();
 
-                return $this->postStockAdjustment(
+                $journalId = $this->postStockAdjustment(
                     $opnameId,
                     (string) $opname['opname_number'],
                     (string) $opname['opname_date'],
@@ -1545,7 +1559,13 @@ final class AccountingService
                     (string) ($movementTotals['loss_amount'] ?? '0'),
                     $userId,
                     $tenant
-                ) !== null;
+                );
+
+                if ($alreadyPosted && $journalId === null) {
+                    throw DomainException::conflict('Jurnal stock opname ada, tetapi mutasi sumber tidak lagi memiliki selisih nilai.');
+                }
+
+                return $journalId !== null;
             });
         }
 
