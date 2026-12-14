@@ -663,6 +663,16 @@ final class AccountingJournalIntegrationTest extends TestCase
 
         self::assertEqualsWithDelta(50.0, (float) $apDebit['total'], 0.01);
         self::assertEqualsWithDelta(30.0, (float) $advanceCredit['total'], 0.01);
+
+        $retrySummary = $service->backfillPurchaseCycle(1, self::TENANT);
+        self::assertSame([], $retrySummary['errors']);
+        self::assertSame(2, $retrySummary['skipped']);
+        self::assertSame(1, self::$db->table('journal_entries')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->where('source_type', 'supplier_payment_allocation_backfill')
+            ->where('source_id', 701)
+            ->countAllResults());
     }
 
     public function testPurchaseInvoiceReversalIsBalancedAndLinked(): void
