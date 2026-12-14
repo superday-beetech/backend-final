@@ -14,6 +14,7 @@ use Modules\Inventory\Models\StockMovementModel;
 use Modules\Inventory\Models\StockOpnameModel;
 use Modules\Inventory\Models\StockOpnameItemModel;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Accounting\Services\AccountingService;
 use Modules\Inventory\Services\InventoryScopeService;
 use Modules\Inventory\Services\Support\InventoryTenantContext;
 use Modules\Inventory\Services\Support\InventoryValidationHelpers;
@@ -484,6 +485,8 @@ class StockOpnameService
         }
 
         $tenant = $this->tenant->current();
+        $adjustmentGain = '0.00';
+        $adjustmentLoss = '0.00';
         $this->db->transBegin();
 
         try {
@@ -656,6 +659,28 @@ class StockOpnameService
                 }
 
                 $unitCost = (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
+                if ($difference > 0) {
+                    $adjustmentGain = bcadd(
+                        $adjustmentGain,
+                        bcmul(
+                            number_format($difference, 3, '.', ''),
+                            number_format($unitCost, 6, '.', ''),
+                            2
+                        ),
+                        2
+                    );
+                } elseif ($difference < 0) {
+                    $adjustmentLoss = bcadd(
+                        $adjustmentLoss,
+                        bcmul(
+                            number_format(abs($difference), 3, '.', ''),
+                            number_format($unitCost, 6, '.', ''),
+                            2
+                        ),
+                        2
+                    );
+                }
+
                 $this->inventoryBalances->syncBatchBalance(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -730,6 +755,17 @@ class StockOpnameService
                     throw new RuntimeException("Gagal mencatat mutasi {$identityLabel}.");
                 }
             }
+
+            // Catat selisih nilai persediaan dalam ledger pada transaksi yang sama.
+            (new AccountingService($this->db))->postStockAdjustment(
+                $opnameId,
+                (string) $opname['opname_number'],
+                (string) $opname['opname_date'],
+                $adjustmentGain,
+                $adjustmentLoss,
+                $userId,
+                $tenant
+            );
 
             if (!$this->stockOpnameModel->update(
                 $opnameId,
