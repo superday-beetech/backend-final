@@ -12,6 +12,8 @@ declare(strict_types=1);
 define('FCPATH', dirname(__DIR__) . DIRECTORY_SEPARATOR);
 chdir(FCPATH);
 
+defined('SUPPORTPATH') || define('SUPPORTPATH', FCPATH . 'tests' . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR);
+
 require FCPATH . 'app/Config/Paths.php';
 
 $pathsConfig = new Config\Paths();
