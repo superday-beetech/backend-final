@@ -2248,7 +2248,306 @@ final class AccountingService
             });
         }
 
+        // Distribution delivery recognition is backfilled after customer
+        // advances so order-linked prepayments can be applied in delivery order.
+        $summary['distribution_deliveries_posted'] = 0;
+        $summary['sales_returns_posted'] = 0;
+
+        $deliveries = $this->db->query(
+            "SELECT d.id, d.delivery_number, d.delivery_date, d.distribution_order_id,
+                    o.customer_id
+               FROM deliveries d
+               INNER JOIN distribution_orders o
+                 ON o.id = d.distribution_order_id
+                AND o.organization_id = d.organization_id
+                AND o.organization_unit_id = d.organization_unit_id
+              WHERE d.organization_id = ?
+                AND d.organization_unit_id = ?
+                AND d.status = 'posted'
+              ORDER BY d.delivery_date ASC, d.id ASC",
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        foreach ($deliveries as $delivery) {
+            $deliveryId = (int) $delivery['id'];
+            $alreadyPosted = $this->hasJournal(
+                'delivery',
+                $deliveryId,
+                'distribution_delivery_post',
+                $tenant
+            );
+
+            $process('distribution_deliveries_posted', $deliveryId, $alreadyPosted, function () use (
+                $delivery,
+                $deliveryId,
+                $tenant,
+                $userId
+            ): void {
+                $amounts = $this->distributionDeliveryAccountingAmounts($deliveryId, $tenant);
+                $this->postDistributionDelivery(
+                    $deliveryId,
+                    (string) $delivery['delivery_number'],
+                    (string) $delivery['delivery_date'],
+                    (int) $delivery['customer_id'],
+                    (int) $delivery['distribution_order_id'],
+                    $amounts['net_revenue'],
+                    $amounts['tax_amount'],
+                    $amounts['cogs_amount'],
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
+        // Returns depend on the source Delivery journal and therefore run only
+        // after all eligible Delivery postings have been attempted.
+        $salesReturns = $this->db->query(
+            "SELECT sr.id, sr.return_number, sr.return_date, sr.delivery_id, sr.customer_id
+               FROM sales_returns sr
+               INNER JOIN deliveries d
+                 ON d.id = sr.delivery_id
+                AND d.organization_id = sr.organization_id
+                AND d.organization_unit_id = sr.organization_unit_id
+              WHERE sr.organization_id = ?
+                AND sr.organization_unit_id = ?
+                AND sr.status = 'posted'
+              ORDER BY sr.return_date ASC, sr.id ASC",
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        foreach ($salesReturns as $salesReturn) {
+            $returnId = (int) $salesReturn['id'];
+            $alreadyPosted = $this->hasJournal(
+                'sales_return',
+                $returnId,
+                'sales_return_post',
+                $tenant
+            );
+
+            $process('sales_returns_posted', $returnId, $alreadyPosted, function () use (
+                $salesReturn,
+                $returnId,
+                $tenant,
+                $userId
+            ): void {
+                $amounts = $this->distributionReturnAccountingAmounts($returnId, $tenant);
+                $this->postDistributionSalesReturn(
+                    $returnId,
+                    (string) $salesReturn['return_number'],
+                    (string) $salesReturn['return_date'],
+                    (int) $salesReturn['delivery_id'],
+                    (int) $salesReturn['customer_id'],
+                    $amounts['return_gross'],
+                    $amounts['restocked_cogs'],
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
         return $summary;
+    }
+
+    /**
+     * Rebuild the exact revenue/tax/COGS payload for a posted delivery using
+     * immutable delivery lines and stock movement costs.
+     *
+     * @return array{net_revenue:string,tax_amount:string,cogs_amount:string}
+     */
+    private function distributionDeliveryAccountingAmounts(int $deliveryId, array $tenant): array
+    {
+        $delivery = $this->db->query(
+            'SELECT d.id, d.distribution_order_id, o.subtotal, o.discount_amount, o.tax_amount
+               FROM deliveries d
+               INNER JOIN distribution_orders o
+                 ON o.id = d.distribution_order_id
+                AND o.organization_id = d.organization_id
+                AND o.organization_unit_id = d.organization_unit_id
+              WHERE d.id = ? AND d.organization_id = ? AND d.organization_unit_id = ?',
+            [$deliveryId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+
+        if (!$delivery) {
+            throw DomainException::validation('Delivery sumber backfill tidak ditemukan.');
+        }
+
+        $orderItems = $this->db->table('distribution_items')
+            ->select('quantity, subtotal, discount_amount')
+            ->where('distribution_order_id', (int) $delivery['distribution_order_id'])
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $allItemSubtotal = '0.00';
+        $itemDiscountTotal = '0.00';
+        foreach ($orderItems as $item) {
+            $allItemSubtotal = bcadd($allItemSubtotal, (string) $item['subtotal'], 2);
+            $itemDiscountTotal = bcadd($itemDiscountTotal, (string) $item['discount_amount'], 2);
+        }
+
+        $deliveryLines = $this->db->query(
+            'SELECT di.quantity_dispatched, oi.quantity, oi.subtotal
+               FROM delivery_items di
+               INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
+              WHERE di.delivery_id = ?
+              ORDER BY di.id ASC',
+            [$deliveryId]
+        )->getResultArray();
+
+        $deliveredSubtotal = 0.0;
+        foreach ($deliveryLines as $line) {
+            $orderedQuantity = (float) $line['quantity'];
+            if ($orderedQuantity <= 0) {
+                throw DomainException::validation('Kuantitas item Delivery tidak valid untuk backfill.');
+            }
+            $deliveredSubtotal += ((float) $line['subtotal'] / $orderedQuantity)
+                * (float) $line['quantity_dispatched'];
+        }
+
+        $allSubtotal = (float) $allItemSubtotal;
+        if ($allSubtotal <= 0 || $deliveredSubtotal <= 0) {
+            throw DomainException::validation('Nilai item Delivery tidak valid untuk backfill.');
+        }
+
+        $headerDiscount = max(
+            0.0,
+            (float) $delivery['discount_amount'] - (float) $itemDiscountTotal
+        );
+        $netRevenue = max(
+            0.0,
+            $deliveredSubtotal - ($headerDiscount * ($deliveredSubtotal / $allSubtotal))
+        );
+        $totalNetOrder = max(
+            0.0,
+            (float) $delivery['subtotal'] - (float) $delivery['discount_amount']
+        );
+        if ($netRevenue <= 0 || $totalNetOrder <= 0) {
+            throw DomainException::validation('Nilai bersih Delivery tidak valid untuk backfill.');
+        }
+
+        $taxAmount = (float) $delivery['tax_amount'] * ($netRevenue / $totalNetOrder);
+        $cogs = $this->db->query(
+            "SELECT COALESCE(SUM(quantity_out * unit_cost), 0) AS total
+               FROM stock_movements
+              WHERE reference_type = 'delivery'
+                AND reference_id = ?
+                AND movement_type = 'out'
+                AND organization_id = ?
+                AND organization_unit_id = ?",
+            [$deliveryId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+
+        return [
+            'net_revenue' => number_format($netRevenue, 2, '.', ''),
+            'tax_amount' => number_format($taxAmount, 2, '.', ''),
+            'cogs_amount' => $this->money($cogs['total'] ?? '0'),
+        ];
+    }
+
+    /**
+     * Calculate a return credit note from original order discounts and tax.
+     * Only stock movements created by restockable returns reverse COGS.
+     *
+     * @return array{return_gross:string,restocked_cogs:string}
+     */
+    private function distributionReturnAccountingAmounts(int $returnId, array $tenant): array
+    {
+        $return = $this->db->query(
+            'SELECT sr.id, sr.delivery_id, sr.total_amount,
+                    o.id AS order_id, o.subtotal AS order_subtotal,
+                    o.discount_amount AS order_discount, o.tax_amount AS order_tax
+               FROM sales_returns sr
+               INNER JOIN deliveries d
+                 ON d.id = sr.delivery_id
+                AND d.organization_id = sr.organization_id
+                AND d.organization_unit_id = sr.organization_unit_id
+               INNER JOIN distribution_orders o
+                 ON o.id = d.distribution_order_id
+                AND o.organization_id = d.organization_id
+                AND o.organization_unit_id = d.organization_unit_id
+              WHERE sr.id = ? AND sr.organization_id = ? AND sr.organization_unit_id = ?',
+            [$returnId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+
+        if (!$return) {
+            throw DomainException::validation('Sales Return sumber backfill tidak ditemukan.');
+        }
+
+        $orderItems = $this->db->table('distribution_items')
+            ->select('subtotal, discount_amount')
+            ->where('distribution_order_id', (int) $return['order_id'])
+            ->get()
+            ->getResultArray();
+
+        $allItemSubtotal = 0.0;
+        $itemDiscountTotal = 0.0;
+        foreach ($orderItems as $item) {
+            $allItemSubtotal += (float) $item['subtotal'];
+            $itemDiscountTotal += (float) $item['discount_amount'];
+        }
+        if ($allItemSubtotal <= 0) {
+            throw DomainException::validation('Nilai pesanan asal Sales Return tidak valid.');
+        }
+
+        $returnLines = $this->db->query(
+            'SELECT sri.quantity, sri.unit_price, sri.subtotal,
+                    oi.quantity AS ordered_quantity, oi.discount_amount
+               FROM sales_return_items sri
+               INNER JOIN delivery_items di ON di.id = sri.delivery_item_id
+               INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
+              WHERE sri.sales_return_id = ?
+              ORDER BY sri.delivery_item_id ASC',
+            [$returnId]
+        )->getResultArray();
+
+        if (!$returnLines) {
+            throw DomainException::validation('Detail Sales Return sumber kosong.');
+        }
+
+        $returnBeforeHeaderDiscount = 0.0;
+        foreach ($returnLines as $line) {
+            $orderedQuantity = (float) $line['ordered_quantity'];
+            if ($orderedQuantity <= 0) {
+                throw DomainException::validation('Kuantitas item asal Sales Return tidak valid.');
+            }
+            $ratio = (float) $line['quantity'] / $orderedQuantity;
+            $returnBeforeHeaderDiscount += (float) $line['subtotal']
+                - ((float) $line['discount_amount'] * $ratio);
+        }
+
+        $headerDiscount = max(
+            0.0,
+            (float) $return['order_discount'] - $itemDiscountTotal
+        );
+        $returnNet = max(
+            0.0,
+            $returnBeforeHeaderDiscount
+                - ($headerDiscount * ($returnBeforeHeaderDiscount / $allItemSubtotal))
+        );
+        $totalNetOrder = max(
+            0.0,
+            (float) $return['order_subtotal'] - (float) $return['order_discount']
+        );
+        if ($returnNet <= 0 || $totalNetOrder <= 0) {
+            throw DomainException::validation('Nilai bersih Sales Return tidak valid untuk backfill.');
+        }
+
+        $returnTax = (float) $return['order_tax'] * ($returnNet / $totalNetOrder);
+        $restocked = $this->db->query(
+            "SELECT COALESCE(SUM(quantity_in * unit_cost), 0) AS total
+               FROM stock_movements
+              WHERE reference_type = 'sales_return'
+                AND reference_id = ?
+                AND movement_type = 'in'
+                AND organization_id = ?
+                AND organization_unit_id = ?",
+            [$returnId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+
+        return [
+            'return_gross' => number_format($returnNet + $returnTax, 2, '.', ''),
+            'restocked_cogs' => $this->money($restocked['total'] ?? '0'),
+        ];
     }
 
     private function hasJournal(string $sourceType, int $sourceId, string $journalCode, array $tenant): bool
