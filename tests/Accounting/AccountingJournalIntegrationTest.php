@@ -1178,6 +1178,20 @@ final class AccountingJournalIntegrationTest extends TestCase
                 organization_unit_id BIGINT UNSIGNED NOT NULL
             ) ENGINE=InnoDB'
         );
+        self::$db->query(
+            'CREATE TABLE distribution_orders (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                customer_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->table('distribution_orders')->insert([
+            'id' => 900,
+            'customer_id' => 77,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
         self::$db->table('customer_payments')->insert(['id' => 700, 'customer_id' => 77]);
         $this->inTransaction(fn () => $service->postCustomerAdvance(
             700,
