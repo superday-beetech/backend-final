@@ -627,15 +627,22 @@ final class AccountingService
         $name = trim((string) ($data['name'] ?? ''));
         $type = strtolower(trim((string) ($data['account_type'] ?? '')));
         $normalBalance = strtolower(trim((string) ($data['normal_balance'] ?? '')));
-        $allowedTypes = ['asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'expense'];
+        $normalBalances = [
+            'asset' => 'debit',
+            'liability' => 'credit',
+            'equity' => 'credit',
+            'revenue' => 'credit',
+            'contra_revenue' => 'debit',
+            'expense' => 'debit',
+        ];
         if (
             preg_match('/^[A-Z0-9._-]{2,30}$/', $code) !== 1
             || $name === ''
             || strlen($name) > 150
-            || !in_array($type, $allowedTypes, true)
-            || !in_array($normalBalance, ['debit', 'credit'], true)
+            || !isset($normalBalances[$type])
+            || $normalBalances[$type] !== $normalBalance
         ) {
-            throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid.');
+            throw DomainException::validation('Kode, nama, kelompok, atau saldo normal akun tidak valid. Saldo normal harus sesuai kelompok akun.');
         }
 
         $existing = $this->db->table('chart_of_accounts')
@@ -1095,6 +1102,19 @@ final class AccountingService
             throw DomainException::notFound('Akun tidak ditemukan atau tidak dapat menerima posting pada organisasi aktif.');
         }
 
+        $expected = $this->mappingAccountRule($mappingKey);
+        if (
+            $account['account_type'] !== $expected['account_type']
+            || $account['normal_balance'] !== $expected['normal_balance']
+        ) {
+            throw DomainException::validation(sprintf(
+                'Mapping %s harus menggunakan akun %s dengan saldo normal %s.',
+                $mappingKey,
+                $expected['account_type'],
+                $expected['normal_balance']
+            ));
+        }
+
         $scopeUnitId = $unitSpecific ? $tenant['organization_unit_id'] : 0;
         $this->db->query(
             'INSERT INTO accounting_account_mappings
@@ -1446,10 +1466,13 @@ final class AccountingService
     private function accountId(string $mappingKey, array $tenant): int
     {
         $row = $this->db->query(
-            'SELECT account_id FROM accounting_account_mappings
-             WHERE organization_id = ? AND organization_unit_id IN (0, ?)
-               AND mapping_key = ?
-             ORDER BY organization_unit_id DESC
+            'SELECT m.account_id, a.account_type, a.normal_balance, a.is_active, a.allow_posting
+             FROM accounting_account_mappings m
+             INNER JOIN chart_of_accounts a
+                ON a.id = m.account_id AND a.organization_id = m.organization_id
+             WHERE m.organization_id = ? AND m.organization_unit_id IN (0, ?)
+               AND m.mapping_key = ?
+             ORDER BY m.organization_unit_id DESC
              LIMIT 1',
             [$tenant['organization_id'], $tenant['organization_unit_id'], $mappingKey]
         )->getRowArray();
@@ -1458,13 +1481,23 @@ final class AccountingService
             throw DomainException::conflict('Pemetaan akun belum tersedia: ' . $mappingKey . '. Atur pemetaan pada modul Accounting.');
         }
 
+        $expected = $this->mappingAccountRule($mappingKey);
+        if (
+            (int) $row['is_active'] !== 1
+            || (int) $row['allow_posting'] !== 1
+            || $row['account_type'] !== $expected['account_type']
+            || $row['normal_balance'] !== $expected['normal_balance']
+        ) {
+            throw DomainException::conflict('Pemetaan akun ' . $mappingKey . ' tidak valid atau akun tidak dapat menerima posting. Periksa konfigurasi Accounting.');
+        }
+
         return (int) $row['account_id'];
     }
 
     private function assertPostingAccount(int $accountId, array $tenant): void
     {
         $account = $this->db->table('chart_of_accounts')
-            ->select('id')
+            ->select('id, account_type, normal_balance')
             ->where('id', $accountId)
             ->where('organization_id', $tenant['organization_id'])
             ->where('is_active', 1)
@@ -1474,6 +1507,21 @@ final class AccountingService
 
         if (!$account) {
             throw DomainException::validation('Akun jurnal tidak aktif, tidak dapat menerima posting, atau bukan milik organisasi aktif.');
+        }
+
+        $normalBalances = [
+            'asset' => 'debit',
+            'liability' => 'credit',
+            'equity' => 'credit',
+            'revenue' => 'credit',
+            'contra_revenue' => 'debit',
+            'expense' => 'debit',
+        ];
+        if (
+            !isset($normalBalances[$account['account_type']])
+            || $normalBalances[$account['account_type']] !== $account['normal_balance']
+        ) {
+            throw DomainException::validation('Kelompok dan saldo normal akun jurnal tidak konsisten.');
         }
     }
 
@@ -1522,6 +1570,41 @@ final class AccountingService
         }
 
         return $rounded;
+    }
+
+    /**
+     * The mapping contract follows the actual debit/credit role used by
+     * the posting methods. Purchase price variance may be credited for a
+     * favorable variance, but its account remains an expense account.
+     *
+     * @return array{account_type:string,normal_balance:string}
+     */
+    private function mappingAccountRule(string $key): array
+    {
+        if (str_starts_with($key, 'cash_account:')) {
+            return ['account_type' => 'asset', 'normal_balance' => 'debit'];
+        }
+
+        $rules = [
+            'inventory_asset' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'grni' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'accounts_payable' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'supplier_advance' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'input_tax' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'purchase_price_variance' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'purchase_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'purchase_other_charges' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+            'accounts_receivable' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'sales_revenue' => ['account_type' => 'revenue', 'normal_balance' => 'credit'],
+            'output_tax' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
+            'cogs' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
+        ];
+
+        if (!isset($rules[$key])) {
+            throw DomainException::validation('Jenis mapping akun tidak dikenal: ' . $key);
+        }
+
+        return $rules[$key];
     }
 
     private function isAllowedMappingKey(string $key): bool
