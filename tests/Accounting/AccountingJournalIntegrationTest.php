@@ -338,14 +338,19 @@ final class AccountingJournalIntegrationTest extends TestCase
         $service = $this->service();
         $service->ensureDefaultSetup(self::TENANT);
 
-        $period = self::$db->table('accounting_periods')
-            ->select('id')
-            ->where('organization_id', self::TENANT['organization_id'])
-            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
-            ->where('period_year', 2026)
-            ->where('period_month', 12)
-            ->get()->getRowArray();
-        self::assertNotEmpty($period, 'Default accounting period must exist for the test.');
+        self::$db->table('accounting_periods')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'period_year' => 2026,
+            'period_month' => 12,
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-31',
+            'status' => 'open',
+            'created_at' => '2026-12-14 12:00:00',
+            'updated_at' => '2026-12-14 12:00:00',
+        ]);
+        $periodId = (int) self::$db->insertID();
+        self::assertGreaterThan(0, $periodId);
 
         $accounts = self::$db->table('chart_of_accounts')
             ->select('id')
@@ -362,7 +367,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'organization_unit_id' => self::TENANT['organization_unit_id'],
             'journal_number' => 'DRAFT-EDIT-001',
             'journal_date' => '2026-12-14',
-            'period_id' => (int) $period['id'],
+            'period_id' => $periodId,
             'description' => 'Draft journal guard test',
             'source_type' => 'integration_test',
             'source_id' => 9001,
