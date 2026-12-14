@@ -59,6 +59,15 @@ class FinanceService
      */
     public function createSupplierPayment(array $data, int $userId): int
     {
+        // The shared Finance form may select a posted invoice. Route that
+        // payload through the atomic invoice-allocation workflow instead of
+        // silently recording it as an unallocated supplier advance.
+        $invoiceId = (int) ($data['purchase_invoice_id'] ?? 0);
+        if ($invoiceId > 0) {
+            $result = $this->createSupplierPaymentForInvoice($data, $invoiceId, $userId);
+            return (int) $result['payment_id'];
+        }
+
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
         $supplierId = (int) ($data['supplier_id'] ?? 0);
