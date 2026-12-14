@@ -607,8 +607,8 @@ final class AccountingJournalIntegrationTest extends TestCase
             'SP-701',
             '2026-12-14',
             77,
-            '0.00',
-            '100.00',
+            '20.00',
+            '80.00',
             'cash',
             1,
             self::TENANT
@@ -662,7 +662,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         )->getRowArray();
 
         self::assertEqualsWithDelta(50.0, (float) $apDebit['total'], 0.01);
-        self::assertEqualsWithDelta(50.0, (float) $advanceCredit['total'], 0.01);
+        self::assertEqualsWithDelta(30.0, (float) $advanceCredit['total'], 0.01);
     }
 
     public function testPurchaseInvoiceReversalIsBalancedAndLinked(): void
