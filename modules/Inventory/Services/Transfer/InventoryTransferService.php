@@ -110,15 +110,18 @@ class InventoryTransferService
             if (!is_array($item)) {
                 throw new InvalidArgumentException('Format item transfer tidak valid.');
             }
-            $batchId = $this->nonNegativeInteger($item['batch_id'] ?? null, 'Batch');
-            $productId = $batchId > 0
+            $rawBatchId = $item['batch_id'] ?? null;
+            $batchId = $rawBatchId === null
+                ? null
+                : $this->positiveInteger($rawBatchId, 'Batch');
+            $productId = $batchId !== null
                 ? null
                 : $this->positiveInteger($item['product_id'] ?? null, 'Produk');
             $quantity = $item['quantity'] ?? null;
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
-            $lineKey = ($productId ?? 0) . ':' . $batchId;
+            $lineKey = ($productId ?? 0) . ':' . ($batchId === null ? 'none' : (string) $batchId);
             if (isset($normalized[$lineKey])) {
                 throw new InvalidArgumentException('Produk/batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
             }
@@ -157,10 +160,10 @@ class InventoryTransferService
             $transferId = (int) $this->db->insertID();
 
             foreach ($normalized as $line) {
-                $batchId = (int) $line['batch_id'];
+                $batchId = $line['batch_id'];
                 $batch = null;
 
-                if ($batchId > 0) {
+                if ($batchId !== null) {
                     $batch = $this->db->query(
                         'SELECT id, product_id, unit_cost, serial_number, quantity_remaining, status
                          FROM product_batches
@@ -189,7 +192,7 @@ class InventoryTransferService
                 }
 
                 if ($policy['tracking_method'] === 'none') {
-                    if ($batchId > 0) {
+                    if ($batchId !== null) {
                         throw new RuntimeException('Produk tanpa tracking tidak boleh memakai referensi lot/serial.');
                     }
                     $balance = $this->db->table('inventory_balances')
@@ -201,13 +204,13 @@ class InventoryTransferService
                         ->get()->getRowArray();
                     $unitCost = (float) ($balance['unit_cost'] ?? 0);
                 } elseif ($policy['tracking_method'] === 'lot') {
-                    if ($batchId < 1 || !empty($batch['serial_number'])) {
+                    if ($batchId === null || !empty($batch['serial_number'])) {
                         throw new RuntimeException('Produk tracking lot harus memakai lot yang valid, bukan serial.');
                     }
                     $unitCost = (float) $batch['unit_cost'];
                 } else {
                     if (
-                        $batchId < 1
+                        $batchId === null
                         || empty($batch['serial_number'])
                         || abs((float) $line['quantity'] - 1.0) > 0.0001
                         || (float) $batch['quantity_remaining'] < 1
@@ -222,7 +225,7 @@ class InventoryTransferService
                     'organization_id' => $tenant['organization_id'],
                     'organization_unit_id' => $tenant['organization_unit_id'],
                     'product_id' => $productId,
-                    'batch_id' => $batchId > 0 ? $batchId : null,
+                    'batch_id' => $batchId,
                     'quantity' => $line['quantity'],
                     'unit_cost' => $unitCost,
                     'notes' => $line['notes'],
@@ -302,7 +305,7 @@ class InventoryTransferService
                     throw new RuntimeException('Produk non-persediaan tidak dapat ditransfer.');
                 }
 
-                if ($batchId > 0) {
+                if ($batchId !== null) {
                     $batch = $this->db->query(
                         'SELECT id, serial_number, quantity_remaining, status, expired_at
                          FROM product_batches
