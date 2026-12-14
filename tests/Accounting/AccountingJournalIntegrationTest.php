@@ -1126,6 +1126,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             'DLV-2026-000501',
             '2026-12-14',
             77,
+            0,
             '1000.00',
             '110.00',
             '600.00',
