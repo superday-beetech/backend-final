@@ -8,7 +8,7 @@ use CodeIgniter\Database\Migration;
 use Config\Database;
 
 /**
- * Tabel master tipe akun (asset, liability, equity, revenue, expense).
+ * Tabel master tipe akun termasuk kontra-pendapatan dengan saldo normal debit.
  *
  * Aditif: tidak mengubah chart_of_accounts.
  * Seed idempotent: bisa dijalankan berulang tanpa duplikasi.
@@ -45,7 +45,8 @@ final class CreateAccountTypes extends Migration
                 ('liability', 'Liabilitas', 'credit', 'Kewajiban kepada pihak ketiga',     2),
                 ('equity',    'Ekuitas',    'credit', 'Hak pemilik atas aset',             3),
                 ('revenue',   'Pendapatan', 'credit', 'Arus masuk manfaat ekonomi',        4),
-                ('expense',   'Beban',      'debit',  'Arus keluar manfaat ekonomi',       5)
+                ('contra_revenue', 'Kontra Pendapatan', 'debit', 'Pengurang pendapatan, seperti retur penjualan', 5),
+                ('expense',   'Beban',      'debit',  'Arus keluar manfaat ekonomi',       6)
              ON DUPLICATE KEY UPDATE
                 name           = VALUES(name),
                 normal_balance = VALUES(normal_balance),
