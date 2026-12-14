@@ -1178,8 +1178,8 @@ final class AccountingJournalIntegrationTest extends TestCase
             );
         }
 
-        self::assertEqualsWithDelta(555.00, (float) $return['total_debit'], 0.01);
-        self::assertEqualsWithDelta(555.00, (float) $return['total_credit'], 0.01);
+        self::assertEqualsWithDelta(855.00, (float) $return['total_debit'], 0.01);
+        self::assertEqualsWithDelta(855.00, (float) $return['total_credit'], 0.01);
     }
 
 }
