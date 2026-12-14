@@ -377,14 +377,45 @@ final class AccountingJournalIntegrationTest extends TestCase
             'to_payment_method' => 'transfer',
             'amount' => '100.00',
             'fee_amount' => '0.00',
-            'status' => 'posted',
-            'posted_at' => '2026-12-14 12:00:00',
-            'posted_by' => 1,
+            'status' => 'draft',
+            'posted_at' => null,
+            'posted_by' => null,
             'created_by' => 1,
             'created_at' => '2026-12-14 12:00:00',
         ]);
         $transferId = (int) self::$db->insertID();
         self::assertGreaterThan(0, $transferId);
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('cash_transfers')
+            ->where('id', $transferId)
+            ->update([
+                'status' => 'posted',
+                'posted_at' => '2026-12-14 12:01:00',
+                'posted_by' => 1,
+            ]));
+
+        $journalId = $this->inTransaction(fn () => $this->service()->postCashTransfer(
+            $transferId,
+            'CT-IMMUTABLE-001',
+            '2026-12-14',
+            'cash',
+            'transfer',
+            '100.00',
+            '0.00',
+            null,
+            1,
+            self::TENANT
+        ));
+        self::assertGreaterThan(0, $journalId);
+
+        self::$db->table('cash_transfers')
+            ->where('id', $transferId)
+            ->update([
+                'status' => 'posted',
+                'posted_at' => '2026-12-14 12:02:00',
+                'posted_by' => 1,
+            ]);
+        self::assertSame(1, self::$db->affectedRows());
 
         $this->assertDatabaseFailure(fn () => self::$db->table('cash_transfers')
             ->where('id', $transferId)
