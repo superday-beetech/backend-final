@@ -508,12 +508,27 @@ final class AccountingService
         if ($distributionOrderId > 0) {
             $advanceAccount = $this->accountId('customer_advance', $tenant);
             $allocated = $this->db->query(
-                'SELECT COALESCE(SUM(allocated_amount), 0) AS total
-                   FROM customer_payment_allocations
-                  WHERE distribution_order_id = ?
-                    AND organization_id = ?
-                    AND organization_unit_id = ?',
-                [$distributionOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                'SELECT COALESCE(SUM(cpa.allocated_amount), 0) AS total
+                   FROM customer_payment_allocations cpa
+                   INNER JOIN customer_payments cp ON cp.id = cpa.customer_payment_id
+                   INNER JOIN journal_entries payment_journal
+                     ON payment_journal.source_type = ?
+                    AND payment_journal.source_id = cp.id
+                    AND payment_journal.journal_code = ?
+                    AND payment_journal.status = ?
+                    AND payment_journal.organization_id = cpa.organization_id
+                    AND payment_journal.organization_unit_id = cpa.organization_unit_id
+                  WHERE cpa.distribution_order_id = ?
+                    AND cpa.organization_id = ?
+                    AND cpa.organization_unit_id = ?',
+                [
+                    'customer_payment',
+                    'customer_payment_post',
+                    'posted',
+                    $distributionOrderId,
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                ]
             )->getRowArray();
 
             $previouslyApplied = $this->db->query(
