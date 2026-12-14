@@ -428,6 +428,9 @@ $dateFrom = trim((string) $this->request->getGet('date_from'));
     public function expensesExportCsv(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'csv'); }
     public function expensesExportExcel(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'xlsx'); }
     public function expensesExportPdf(): ResponseInterface { return $this->exportFinance('expenses', 'expense_date', 'Pengeluaran', 'pdf'); }
+    public function cashTransfersExportCsv(): ResponseInterface { return $this->exportFinance('cash_transfers', 'transfer_date', 'Transfer Kas/Bank', 'csv'); }
+    public function cashTransfersExportExcel(): ResponseInterface { return $this->exportFinance('cash_transfers', 'transfer_date', 'Transfer Kas/Bank', 'xlsx'); }
+    public function cashTransfersExportPdf(): ResponseInterface { return $this->exportFinance('cash_transfers', 'transfer_date', 'Transfer Kas/Bank', 'pdf'); }
     public function cashTransactionsExportCsv(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'csv'); }
     public function cashTransactionsExportExcel(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'xlsx'); }
     public function cashTransactionsExportPdf(): ResponseInterface { return $this->exportFinance('cash_transactions', 'transaction_date', 'Transaksi Kas', 'pdf'); }
@@ -489,6 +492,7 @@ $dateFrom = trim((string) $this->request->getGet('date_from'));
                 'customer_payments' => ['customer_payments.payment_number', 'customer_payments.reference_number', 'customer_payments.notes', 'customer_payments.payment_method', 'customer_payments.distribution_order_id', 'customers.name'],
                 'expenses' => ['expense_number', 'category', 'description', 'payment_method', 'reference_number', 'notes'],
                 'cash_transactions' => ['transaction_number', 'transaction_type', 'reference_type', 'reference_id', 'description', 'payment_method'],
+                'cash_transfers' => ['transfer_number', 'from_payment_method', 'to_payment_method', 'reference_number', 'notes'],
             ][$table] ?? [];
             if ($search !== '' && $table === 'customer_payments') {
                 // Customer dapat berupa master bersama (organization_id NULL)
