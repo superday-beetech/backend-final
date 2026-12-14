@@ -1116,6 +1116,8 @@ final class AccountingService
             'purchase_invoices_posted' => 0,
             'supplier_payments_posted' => 0,
             'supplier_payment_allocations_posted' => 0,
+            'purchase_returns_posted' => 0,
+            'stock_opnames_posted' => 0,
             'skipped' => 0,
             'errors' => [],
         ];
@@ -1448,7 +1450,7 @@ final class AccountingService
                 $currentAllocated,
                 $tenant,
                 $userId
-            ): void {
+            ): bool {
                 $this->postSupplierPaymentAllocationBackfill(
                     $paymentId,
                     (string) $state['payment_number'],
@@ -1459,6 +1461,91 @@ final class AccountingService
                     $userId,
                     $tenant
                 );
+                return true;
+            });
+        }
+
+        $purchaseReturns = $this->db->table('purchase_returns')
+            ->select('id, return_number, return_date, supplier_id, total_amount')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'posted')
+            ->orderBy('return_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($purchaseReturns as $return) {
+            $returnId = (int) $return['id'];
+            $alreadyPosted = $this->hasJournal('purchase_return', $returnId, 'purchase_return_post', $tenant);
+            if ($alreadyPosted) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            $process('purchase_returns_posted', $returnId, false, function () use (
+                $return,
+                $returnId,
+                $tenant,
+                $userId
+            ): bool {
+                $this->postPurchaseReturn(
+                    $returnId,
+                    (string) $return['return_number'],
+                    (string) $return['return_date'],
+                    (int) $return['supplier_id'],
+                    (string) $return['total_amount'],
+                    $userId,
+                    $tenant
+                );
+                return true;
+            });
+        }
+
+        $opnames = $this->db->table('stock_opnames')
+            ->select('id, opname_number, opname_date')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('status', 'posted')
+            ->orderBy('opname_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($opnames as $opname) {
+            $opnameId = (int) $opname['id'];
+            if ($this->hasJournal('stock_opname', $opnameId, 'stock_opname_post', $tenant)) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            $process('stock_opnames_posted', $opnameId, false, function () use (
+                $opname,
+                $opnameId,
+                $tenant,
+                $userId
+            ): bool {
+                $movementTotals = $this->db->query(
+                    "SELECT
+                        COALESCE(SUM(CASE WHEN movement_type = 'in' THEN quantity_in * unit_cost ELSE 0 END), 0) AS gain_amount,
+                        COALESCE(SUM(CASE WHEN movement_type = 'out' THEN quantity_out * unit_cost ELSE 0 END), 0) AS loss_amount
+                     FROM stock_movements
+                     WHERE reference_type = 'stock_opname'
+                       AND reference_id = ?
+                       AND organization_id = ?
+                       AND organization_unit_id = ?",
+                    [$opnameId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+
+                return $this->postStockAdjustment(
+                    $opnameId,
+                    (string) $opname['opname_number'],
+                    (string) $opname['opname_date'],
+                    (string) ($movementTotals['gain_amount'] ?? '0'),
+                    (string) ($movementTotals['loss_amount'] ?? '0'),
+                    $userId,
+                    $tenant
+                ) !== null;
             });
         }
 
