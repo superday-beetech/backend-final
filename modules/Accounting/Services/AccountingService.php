@@ -482,6 +482,7 @@ final class AccountingService
         string $deliveryNumber,
         string $deliveryDate,
         int $customerId,
+        int $distributionOrderId,
         string $netRevenue,
         string $taxAmount,
         string $cogsAmount,
@@ -503,22 +504,83 @@ final class AccountingService
             throw DomainException::validation('Nilai pengakuan pengiriman distribusi tidak valid.');
         }
 
-        $lines = [
-            $this->line(
+        $advanceApplied = '0.00';
+        if ($distributionOrderId > 0) {
+            $advanceAccount = $this->accountId('customer_advance', $tenant);
+            $allocated = $this->db->query(
+                'SELECT COALESCE(SUM(allocated_amount), 0) AS total
+                   FROM customer_payment_allocations
+                  WHERE distribution_order_id = ?
+                    AND organization_id = ?
+                    AND organization_unit_id = ?',
+                [$distributionOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+
+            $previouslyApplied = $this->db->query(
+                'SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS total
+                   FROM journal_entries je
+                   INNER JOIN journal_lines jl ON jl.journal_entry_id = je.id
+                   INNER JOIN deliveries d
+                     ON d.id = je.source_id
+                    AND d.organization_id = je.organization_id
+                    AND d.organization_unit_id = je.organization_unit_id
+                  WHERE je.organization_id = ?
+                    AND je.organization_unit_id = ?
+                    AND je.source_type = ?
+                    AND je.journal_code = ?
+                    AND d.distribution_order_id = ?
+                    AND jl.account_id = ?',
+                [
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    'delivery',
+                    'distribution_delivery_post',
+                    $distributionOrderId,
+                    $advanceAccount,
+                ]
+            )->getRowArray();
+
+            $availableAdvance = bcsub(
+                $this->money($allocated['total'] ?? '0'),
+                $this->money($previouslyApplied['total'] ?? '0'),
+                self::MONEY_SCALE
+            );
+            if (bccomp($availableAdvance, '0.00', self::MONEY_SCALE) < 0) {
+                $availableAdvance = '0.00';
+            }
+            $advanceApplied = bccomp($availableAdvance, $gross, self::MONEY_SCALE) >= 0
+                ? $gross
+                : $availableAdvance;
+        }
+
+        $receivable = bcsub($gross, $advanceApplied, self::MONEY_SCALE);
+        $lines = [];
+        if (bccomp($advanceApplied, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('customer_advance', $tenant),
+                $advanceApplied,
+                '0.00',
+                'Pemakaian uang muka pelanggan untuk Delivery ' . $deliveryNumber,
+                'customer',
+                $customerId
+            );
+        }
+        if (bccomp($receivable, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
                 $this->accountId('accounts_receivable', $tenant),
-                $gross,
+                $receivable,
                 '0.00',
                 'Piutang pelanggan atas pengiriman ' . $deliveryNumber,
                 'customer',
                 $customerId
-            ),
-            $this->line(
-                $this->accountId('sales_revenue', $tenant),
-                '0.00',
-                $revenue,
-                'Pendapatan distribusi ' . $deliveryNumber
-            ),
-        ];
+            );
+        }
+        $lines[] = $this->line(
+            $this->accountId('sales_revenue', $tenant),
+            '0.00',
+            $revenue,
+            'Pendapatan distribusi ' . $deliveryNumber
+        );
 
         if (bccomp($tax, '0.00', self::MONEY_SCALE) > 0) {
             $lines[] = $this->line(
