@@ -457,10 +457,24 @@ class FinanceService
                 'created_by'         => $userId,
             ]);
 
+            $accounting = new AccountingService($this->db);
             if ($saleId !== null) {
-                (new AccountingService($this->db))->postCustomerPayment(
+                $accounting->postCustomerPayment(
                     $paymentId,
                     $saleId,
+                    (string) $paymentNumber,
+                    (string) $data['payment_date'],
+                    $customerId,
+                    number_format($amount, 2, '.', ''),
+                    (string) $data['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            } else {
+                // Distribution-order and unallocated receipts are customer
+                // advances until a sale/receivable is formally recognized.
+                $accounting->postCustomerAdvance(
+                    $paymentId,
                     (string) $paymentNumber,
                     (string) $data['payment_date'],
                     $customerId,
