@@ -150,7 +150,7 @@ class GoodsReceiptApiController extends ApiController
         }
 
         // Expose the resolved generic inventory policy to the receipt UI.
-        $inventoryPolicies = new \\Modules\\Inventory\\Services\\InventoryPolicyService($this->db);
+        $inventoryPolicies = new \Modules\Inventory\Services\InventoryPolicyService($this->db);
         foreach ($items as &$item) {
             $policy = $inventoryPolicies->resolve(
                 (int) $tenant['organization_id'],
