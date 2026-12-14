@@ -824,9 +824,9 @@ class FinanceService
                 'fee_payment_method' => bccomp($fee, '0.00', 2) > 0 ? $feeMethod : null,
                 'reference_number' => $referenceNumber !== '' ? $referenceNumber : null,
                 'notes' => $notes !== '' ? $notes : null,
-                'status' => 'posted',
-                'posted_at' => $now,
-                'posted_by' => $userId,
+                'status' => 'draft',
+                'posted_at' => null,
+                'posted_by' => null,
                 'created_by' => $userId,
                 'created_at' => $now,
             ]);
@@ -884,6 +884,20 @@ class FinanceService
                 $userId,
                 $tenant
             );
+
+            $this->db->table('cash_transfers')
+                ->where('id', $transferId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', 'draft')
+                ->update([
+                    'status' => 'posted',
+                    'posted_at' => $now,
+                    'posted_by' => $userId,
+                ]);
+            if ($this->db->affectedRows() !== 1 || $this->db->transStatus() === false) {
+                throw new RuntimeException('Dokumen transfer gagal diposting setelah jurnal dibuat.');
+            }
 
             $this->completeTransaction();
             return [
