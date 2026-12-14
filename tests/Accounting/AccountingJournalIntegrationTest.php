@@ -1302,4 +1302,295 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::assertEqualsWithDelta(355.00, (float) $returnReceivableCredit['total'], 0.01);
     }
 
+    public function testDistributionBackfillPostsInDependencyOrderAndRetriesSafely(): void
+    {
+        $service = $this->service();
+
+        foreach ([
+            'customer_payment_allocations',
+            'customer_payments',
+            'deliveries',
+            'distribution_orders',
+            'distribution_items',
+            'delivery_items',
+            'sales_returns',
+            'sales_return_items',
+            'stock_movements',
+            'sales',
+            'sale_items',
+            'cash_transactions',
+        ] as $table) {
+            self::$db->query('DROP TABLE IF EXISTS ' . $table);
+        }
+
+        self::$db->query(
+            'CREATE TABLE customer_payments (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                payment_number VARCHAR(50) NOT NULL,
+                payment_date DATE NOT NULL,
+                customer_id BIGINT UNSIGNED NOT NULL,
+                sale_id BIGINT UNSIGNED NULL,
+                distribution_order_id BIGINT UNSIGNED NULL,
+                amount DECIMAL(18,2) NOT NULL,
+                payment_method VARCHAR(40) NOT NULL,
+                notes VARCHAR(255) NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE customer_payment_allocations (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                customer_payment_id BIGINT UNSIGNED NOT NULL,
+                distribution_order_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL,
+                allocated_amount DECIMAL(18,2) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE distribution_orders (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                customer_id BIGINT UNSIGNED NOT NULL,
+                subtotal DECIMAL(18,2) NOT NULL,
+                discount_amount DECIMAL(18,2) NOT NULL,
+                tax_amount DECIMAL(18,2) NOT NULL,
+                total_amount DECIMAL(18,2) NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE distribution_items (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                distribution_order_id BIGINT UNSIGNED NOT NULL,
+                quantity DECIMAL(18,3) NOT NULL,
+                subtotal DECIMAL(18,2) NOT NULL,
+                discount_amount DECIMAL(18,2) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE deliveries (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                delivery_number VARCHAR(50) NOT NULL,
+                delivery_date DATE NOT NULL,
+                distribution_order_id BIGINT UNSIGNED NOT NULL,
+                status VARCHAR(20) NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE delivery_items (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                delivery_id BIGINT UNSIGNED NOT NULL,
+                distribution_item_id BIGINT UNSIGNED NOT NULL,
+                quantity_dispatched DECIMAL(18,3) NOT NULL,
+                unit_price DECIMAL(18,2) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE sales_returns (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                return_number VARCHAR(50) NOT NULL,
+                return_date DATE NOT NULL,
+                delivery_id BIGINT UNSIGNED NOT NULL,
+                customer_id BIGINT UNSIGNED NOT NULL,
+                status VARCHAR(20) NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE sales_return_items (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                sales_return_id BIGINT UNSIGNED NOT NULL,
+                delivery_item_id BIGINT UNSIGNED NOT NULL,
+                quantity DECIMAL(18,3) NOT NULL,
+                unit_price DECIMAL(18,2) NOT NULL,
+                subtotal DECIMAL(18,2) NOT NULL,
+                restockable TINYINT(1) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE stock_movements (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                reference_type VARCHAR(40) NOT NULL,
+                reference_id BIGINT UNSIGNED NOT NULL,
+                movement_type VARCHAR(20) NOT NULL,
+                quantity_in DECIMAL(18,3) NOT NULL DEFAULT 0,
+                quantity_out DECIMAL(18,3) NOT NULL DEFAULT 0,
+                unit_cost DECIMAL(18,6) NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE sales (
+                id BIGINT UNSIGNED PRIMARY KEY,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL,
+                sale_number VARCHAR(50) NOT NULL,
+                sale_date DATE NOT NULL,
+                customer_id BIGINT UNSIGNED NULL,
+                total_amount DECIMAL(18,2) NOT NULL,
+                tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+                paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+                payment_method VARCHAR(40) NULL,
+                status VARCHAR(20) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE sale_items (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                sale_id BIGINT UNSIGNED NOT NULL,
+                product_id BIGINT UNSIGNED NOT NULL,
+                quantity DECIMAL(18,3) NOT NULL,
+                unit_cost DECIMAL(18,6) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+        self::$db->query(
+            'CREATE TABLE cash_transactions (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                reference_type VARCHAR(40) NOT NULL,
+                reference_id BIGINT UNSIGNED NOT NULL,
+                organization_id BIGINT UNSIGNED NOT NULL,
+                organization_unit_id BIGINT UNSIGNED NOT NULL,
+                amount DECIMAL(18,2) NOT NULL
+            ) ENGINE=InnoDB'
+        );
+
+        self::$db->table('customer_payments')->insert([
+            'id' => 700,
+            'payment_number' => 'CP-700',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 77,
+            'sale_id' => null,
+            'distribution_order_id' => 900,
+            'amount' => '400.00',
+            'payment_method' => 'cash',
+            'notes' => 'Uang muka Distribution',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('customer_payment_allocations')->insert([
+            'customer_payment_id' => 700,
+            'distribution_order_id' => 900,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'allocated_amount' => '400.00',
+        ]);
+        self::$db->table('distribution_orders')->insert([
+            'id' => 900,
+            'customer_id' => 77,
+            'subtotal' => '1000.00',
+            'discount_amount' => '0.00',
+            'tax_amount' => '110.00',
+            'total_amount' => '1110.00',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('distribution_items')->insert([
+            'id' => 701,
+            'distribution_order_id' => 900,
+            'quantity' => '10.000',
+            'subtotal' => '1000.00',
+            'discount_amount' => '0.00',
+        ]);
+        self::$db->table('deliveries')->insert([
+            'id' => 501,
+            'delivery_number' => 'DLV-2026-000501',
+            'delivery_date' => '2026-12-14',
+            'distribution_order_id' => 900,
+            'status' => 'posted',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('delivery_items')->insert([
+            'id' => 801,
+            'delivery_id' => 501,
+            'distribution_item_id' => 701,
+            'quantity_dispatched' => '10.000',
+            'unit_price' => '100.00',
+        ]);
+        self::$db->table('sales_returns')->insert([
+            'id' => 601,
+            'return_number' => 'SR-601',
+            'return_date' => '2026-12-14',
+            'delivery_id' => 501,
+            'customer_id' => 77,
+            'status' => 'posted',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('sales_return_items')->insert([
+            'id' => 901,
+            'sales_return_id' => 601,
+            'delivery_item_id' => 801,
+            'quantity' => '5.000',
+            'unit_price' => '100.00',
+            'subtotal' => '500.00',
+            'restockable' => 1,
+        ]);
+        self::$db->table('stock_movements')->insertBatch([
+            [
+                'reference_type' => 'delivery',
+                'reference_id' => 501,
+                'movement_type' => 'out',
+                'quantity_in' => '0.000',
+                'quantity_out' => '10.000',
+                'unit_cost' => '60.000000',
+                'organization_id' => self::TENANT['organization_id'],
+                'organization_unit_id' => self::TENANT['organization_unit_id'],
+            ],
+            [
+                'reference_type' => 'sales_return',
+                'reference_id' => 601,
+                'movement_type' => 'in',
+                'quantity_in' => '5.000',
+                'quantity_out' => '0.000',
+                'unit_cost' => '60.000000',
+                'organization_id' => self::TENANT['organization_id'],
+                'organization_unit_id' => self::TENANT['organization_unit_id'],
+            ],
+        ]);
+
+        $summary = $service->backfillSalesCycle(1, self::TENANT);
+        self::assertSame(1, $summary['customer_payments_posted']);
+        self::assertSame(1, $summary['distribution_deliveries_posted']);
+        self::assertSame(1, $summary['sales_returns_posted']);
+        self::assertSame([], $summary['errors']);
+
+        $deliveryJournal = self::$db->table('journal_entries')
+            ->where('source_type', 'delivery')
+            ->where('source_id', 501)
+            ->where('journal_code', 'distribution_delivery_post')
+            ->get()->getRowArray();
+        $returnJournal = self::$db->table('journal_entries')
+            ->where('source_type', 'sales_return')
+            ->where('source_id', 601)
+            ->where('journal_code', 'sales_return_post')
+            ->get()->getRowArray();
+
+        self::assertSame('posted', $deliveryJournal['status']);
+        self::assertSame('posted', $returnJournal['status']);
+        self::assertSame((int) $deliveryJournal['id'], (int) $returnJournal['reversed_from_id']);
+
+        $retry = $service->backfillSalesCycle(1, self::TENANT);
+        self::assertSame([], $retry['errors']);
+        self::assertSame(0, $retry['distribution_deliveries_posted']);
+        self::assertSame(0, $retry['sales_returns_posted']);
+        self::assertSame(3, $retry['skipped']);
+        self::assertSame(1, self::$db->table('journal_entries')
+            ->where('source_type', 'delivery')
+            ->where('source_id', 501)
+            ->where('journal_code', 'distribution_delivery_post')
+            ->countAllResults());
+        self::assertSame(1, self::$db->table('journal_entries')
+            ->where('source_type', 'sales_return')
+            ->where('source_id', 601)
+            ->where('journal_code', 'sales_return_post')
+            ->countAllResults());
+    }
+
 }
