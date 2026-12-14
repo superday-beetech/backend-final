@@ -9,7 +9,7 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * Location-level inventory operations supporting FIFO, FEFO, and LIFO.
+ * Location-level inventory operations with independent issue strategy (FIFO/FEFO/manual) and costing (FIFO/weighted average).
  *
  * - inventory_balances: Authoritative for total quantity & reservation per location/batch.
  * - inventory_layers: Authoritative for cost valuation (FIFO/FEFO/LIFO).
@@ -19,7 +19,6 @@ final class InventoryBalanceService
 {
     public const METHOD_FIFO = 'FIFO';
     public const METHOD_FEFO = 'FEFO';
-    public const METHOD_LIFO = 'LIFO';
 
     public function __construct(private BaseConnection $db)
     {
@@ -128,7 +127,7 @@ final class InventoryBalanceService
     }
 
     /**
-     * 2. PENGELUARAN BARANG (CONSUME) - Mendukung FIFO, FEFO, LIFO
+     * 2. PENGELUARAN BARANG (CONSUME) - Strategi FIFO/FEFO + costing FIFO/weighted average
      *
      * @return array Detail layer yang terpakai untuk pencatatan HPP/COGS yang akurat.
      *               Contoh: [['layer_id' => 1, 'qty' => 5, 'cost' => 10000], ...]
@@ -178,7 +177,7 @@ final class InventoryBalanceService
         $this->db->transStart();
 
         $balance = $this->db->query(
-            'SELECT id, quantity_available
+            'SELECT id, quantity_available, unit_cost
              FROM inventory_balances
              WHERE organization_id = ?
                AND organization_unit_id = ?
