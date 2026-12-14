@@ -1196,6 +1196,16 @@ final class AccountingJournalIntegrationTest extends TestCase
             'organization_unit_id' => self::TENANT['organization_unit_id'],
             'allocated_amount' => '400.00',
         ]);
+        $this->inTransaction(fn () => $service->postCustomerAdvance(
+            700,
+            'CP-700',
+            '2026-12-14',
+            77,
+            '400.00',
+            'cash',
+            1,
+            self::TENANT
+        ));
         self::$db->table('deliveries')->insert([
             'id' => 501,
             'distribution_order_id' => 900,
@@ -1558,7 +1568,8 @@ final class AccountingJournalIntegrationTest extends TestCase
         ]);
 
         $summary = $service->backfillSalesCycle(1, self::TENANT);
-        self::assertSame(1, $summary['customer_payments_posted'], json_encode($summary));
+        self::assertSame(0, $summary['customer_payments_posted']);
+        self::assertSame(1, $summary['skipped']);
         self::assertSame(1, $summary['distribution_deliveries_posted']);
         self::assertSame(1, $summary['sales_returns_posted']);
         self::assertSame([], $summary['errors']);
