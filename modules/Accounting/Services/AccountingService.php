@@ -84,6 +84,7 @@ final class AccountingService
             ['2200', 'Utang Pajak Keluaran', 'liability', 'credit'],
             ['2110', 'Barang Diterima Belum Ditagih (GRNI)', 'liability', 'credit'],
             ['2120', 'Uang Muka Pembelian', 'asset', 'debit'],
+            ['2300', 'Uang Muka Pelanggan', 'liability', 'credit'],
             ['3000', 'Modal', 'equity', 'credit'],
             ['4000', 'Penjualan', 'revenue', 'credit'],
             ['4100', 'Retur Penjualan', 'contra_revenue', 'debit'],
@@ -111,6 +112,7 @@ final class AccountingService
             'output_tax' => '2200',
             'cogs' => '5000',
             'supplier_advance' => '2120',
+            'customer_advance' => '2300',
             'input_tax' => '1300',
             'purchase_price_variance' => '5100',
             'purchase_expense' => '6000',
@@ -211,6 +213,58 @@ final class AccountingService
             [
                 $this->line($this->accountId('cash_account:' . $methodKey, $tenant), $amount, '0.00', 'Penerimaan pembayaran pelanggan', 'customer', $customerId),
                 $this->line($this->accountId('accounts_receivable', $tenant), '0.00', $amount, 'Pengurangan piutang pelanggan', 'customer', $customerId),
+            ],
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Payments received before a sale/receivable is recognized are held as
+     * customer advances (liabilities), not credited to an unrecognized AR.
+     */
+    public function postCustomerAdvance(
+        int $paymentId,
+        string $paymentNumber,
+        string $paymentDate,
+        int $customerId,
+        string $amount,
+        string $paymentMethod,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $amount = $this->money($amount);
+        if ($paymentId < 1 || $customerId < 1 || $userId < 1 || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0) {
+            throw DomainException::validation('Pembayaran uang muka pelanggan tidak valid untuk jurnal.');
+        }
+
+        $methodKey = $this->normalizeCashMethod($paymentMethod);
+
+        return $this->postJournal(
+            'customer_payment',
+            $paymentId,
+            'customer_payment_post',
+            $paymentNumber,
+            $paymentDate,
+            'Uang muka pelanggan ' . $paymentNumber,
+            [
+                $this->line(
+                    $this->accountId('cash_account:' . $methodKey, $tenant),
+                    $amount,
+                    '0.00',
+                    'Penerimaan uang muka pelanggan',
+                    'customer',
+                    $customerId
+                ),
+                $this->line(
+                    $this->accountId('customer_advance', $tenant),
+                    '0.00',
+                    $amount,
+                    'Kewajiban uang muka pelanggan',
+                    'customer',
+                    $customerId
+                ),
             ],
             $userId,
             $tenant
@@ -1224,6 +1278,43 @@ final class AccountingService
             });
         }
 
+        $advancePayments = $this->db->table('customer_payments')
+            ->select('id, payment_number, payment_date, customer_id, amount, payment_method')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('sale_id', null)
+            ->orderBy('payment_date', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($advancePayments as $payment) {
+            $paymentId = (int) $payment['id'];
+            $alreadyPosted = $this->hasJournal(
+                'customer_payment',
+                $paymentId,
+                'customer_payment_post',
+                $tenant
+            );
+
+            $process('customer_payments_posted', $paymentId, $alreadyPosted, function () use (
+                $payment,
+                $tenant,
+                $userId
+            ): void {
+                $this->postCustomerAdvance(
+                    (int) $payment['id'],
+                    (string) $payment['payment_number'],
+                    (string) $payment['payment_date'],
+                    (int) $payment['customer_id'],
+                    (string) $payment['amount'],
+                    (string) $payment['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            });
+        }
+
         return $summary;
     }
 
@@ -1905,6 +1996,7 @@ final class AccountingService
             'grni' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'accounts_payable' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'supplier_advance' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
+            'customer_advance' => ['account_type' => 'liability', 'normal_balance' => 'credit'],
             'input_tax' => ['account_type' => 'asset', 'normal_balance' => 'debit'],
             'purchase_price_variance' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
             'purchase_expense' => ['account_type' => 'expense', 'normal_balance' => 'debit'],
@@ -1930,6 +2022,7 @@ final class AccountingService
             'grni',
             'accounts_payable',
             'supplier_advance',
+            'customer_advance',
             'input_tax',
             'purchase_price_variance',
             'purchase_expense',
