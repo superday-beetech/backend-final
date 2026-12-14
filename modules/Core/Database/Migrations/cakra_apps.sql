@@ -3941,7 +3941,7 @@ CREATE TABLE IF NOT EXISTS `journal_entries` (
   `source_id` bigint UNSIGNED NOT NULL,
   `source_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
   `journal_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'posted',
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
   `total_debit` decimal(18,2) NOT NULL DEFAULT '0.00',
   `total_credit` decimal(18,2) NOT NULL DEFAULT '0.00',
   `reversed_from_id` bigint UNSIGNED DEFAULT NULL,
