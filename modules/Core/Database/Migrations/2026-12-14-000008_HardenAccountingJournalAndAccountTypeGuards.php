@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 /**
  * Serialize journal-line writes against journal posting and protect the
@@ -174,14 +174,18 @@ final class HardenAccountingJournalAndAccountTypeGuards extends Migration
             BEFORE UPDATE ON account_types
             FOR EACH ROW
             BEGIN
-                DECLARE v_usage BIGINT DEFAULT 0;
+                DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
 
-                SELECT COUNT(*)
-                  INTO v_usage
+                SELECT id
+                  INTO v_coa_id
                   FROM chart_of_accounts
-                 WHERE account_type_id = OLD.id;
+                 WHERE account_type_id = OLD.id
+                 LIMIT 1
+                 FOR UPDATE;
 
-                IF v_usage > 0
+                SET @account_type_is_referenced = (v_coa_id IS NOT NULL);
+
+                IF @account_type_is_referenced = 1
                    AND (
                        OLD.id <> NEW.id
                        OR BINARY OLD.code <> BINARY NEW.code
@@ -199,14 +203,16 @@ final class HardenAccountingJournalAndAccountTypeGuards extends Migration
             BEFORE DELETE ON account_types
             FOR EACH ROW
             BEGIN
-                DECLARE v_usage BIGINT DEFAULT 0;
+                DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
 
-                SELECT COUNT(*)
-                  INTO v_usage
+                SELECT id
+                  INTO v_coa_id
                   FROM chart_of_accounts
-                 WHERE account_type_id = OLD.id;
+                 WHERE account_type_id = OLD.id
+                 LIMIT 1
+                 FOR UPDATE;
 
-                IF v_usage > 0 THEN
+                IF v_coa_id IS NOT NULL THEN
                     SIGNAL SQLSTATE '45000'
                         SET MESSAGE_TEXT = 'Account type is referenced by chart of accounts and cannot be deleted';
                 END IF;
