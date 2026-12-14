@@ -550,7 +550,8 @@ final class AccountingService
                     AND je.source_type = ?
                     AND je.journal_code = ?
                     AND d.distribution_order_id = ?
-                    AND jl.account_id = ?',
+                    AND jl.account_id = ?
+                    AND je.source_id <> ?',
                 [
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -558,6 +559,7 @@ final class AccountingService
                     'distribution_delivery_post',
                     $distributionOrderId,
                     $advanceAccount,
+                    $deliveryId,
                 ]
             )->getRowArray();
 
