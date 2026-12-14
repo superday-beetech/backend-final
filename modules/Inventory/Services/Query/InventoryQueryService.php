@@ -106,7 +106,17 @@ class InventoryQueryService
                         ELSE 0
                     END
                 ), 0) AS expired_stock,
-                COUNT(DISTINCT pb.id) AS batch_count
+                COUNT(DISTINCT pb.id) AS batch_count,
+                COALESCE(SUM(ib.quantity_on_hand * ib.unit_cost), 0) AS weighted_average_stock_value,
+                COALESCE((
+                    SELECT SUM(il.quantity_on_hand * il.unit_cost)
+                    FROM inventory_layers il
+                    WHERE il.organization_id = " . (int) $tenant['organization_id'] . "
+                      AND il.organization_unit_id = " . (int) $tenant['organization_unit_id'] . "
+                      AND il.product_id = p.id
+                      AND il.quantity_on_hand > 0
+                      " . ($locationId !== null ? ' AND il.location_id = ' . (int) $locationId : '') . "
+                ), 0) AS fifo_stock_value
             ", false)
             ->join(
                 'inventory_balances ib',
@@ -161,6 +171,13 @@ class InventoryQueryService
             );
             $item['tracking_method'] = $policy['tracking_method'];
             $item['stock_managed'] = $policy['stock_managed'];
+            $item['costing_method'] = $policy['costing_method'];
+            $item['stock_value'] = (float) (
+                $policy['costing_method'] === 'weighted_average'
+                    ? $item['weighted_average_stock_value']
+                    : $item['fifo_stock_value']
+            );
+            unset($item['weighted_average_stock_value'], $item['fifo_stock_value']);
         }
         unset($item);
 
