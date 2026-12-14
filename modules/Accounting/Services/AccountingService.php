@@ -2527,10 +2527,14 @@ final class AccountingService
             0.0,
             (float) $return['order_discount'] - $itemDiscountTotal
         );
+        $netBeforeHeaderDiscount = $allItemSubtotal - $itemDiscountTotal;
+        if ($netBeforeHeaderDiscount <= 0) {
+            throw DomainException::validation('Dasar alokasi diskon pesanan tidak valid untuk backfill Sales Return.');
+        }
         $returnNet = max(
             0.0,
             $returnBeforeHeaderDiscount
-                - ($headerDiscount * ($returnBeforeHeaderDiscount / $allItemSubtotal))
+                - ($headerDiscount * ($returnBeforeHeaderDiscount / $netBeforeHeaderDiscount))
         );
         $totalNetOrder = max(
             0.0,
