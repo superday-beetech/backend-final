@@ -834,6 +834,36 @@ final class AccountingJournalIntegrationTest extends TestCase
             organization_unit_id BIGINT UNSIGNED NOT NULL
         ) ENGINE=InnoDB");
 
+        self::$db->query("CREATE TABLE distribution_orders (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            customer_id BIGINT UNSIGNED NOT NULL,
+            subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
+            discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            total_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE deliveries (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            delivery_number VARCHAR(50) NOT NULL,
+            delivery_date DATE NOT NULL,
+            distribution_order_id BIGINT UNSIGNED NOT NULL,
+            status VARCHAR(20) NOT NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE sales_returns (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            return_number VARCHAR(50) NOT NULL,
+            return_date DATE NOT NULL,
+            delivery_id BIGINT UNSIGNED NOT NULL,
+            customer_id BIGINT UNSIGNED NOT NULL,
+            status VARCHAR(20) NOT NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+
         self::$db->table('sales')->insert([
             'id' => 401,
             'organization_id' => self::TENANT['organization_id'],
