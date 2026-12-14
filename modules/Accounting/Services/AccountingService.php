@@ -472,6 +472,229 @@ final class AccountingService
     }
 
     /**
+     * Recognize a posted Distribution delivery. Revenue and tax are accrued
+     * to the customer receivable; inventory is relieved at the batch cost
+     * captured by the delivery service. Source document and journal share
+     * the caller's transaction.
+     */
+    public function postDistributionDelivery(
+        int $deliveryId,
+        string $deliveryNumber,
+        string $deliveryDate,
+        int $customerId,
+        string $netRevenue,
+        string $taxAmount,
+        string $cogsAmount,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $revenue = $this->money($netRevenue);
+        $tax = $this->money($taxAmount);
+        $cogs = $this->money($cogsAmount);
+        $gross = bcadd($revenue, $tax, self::MONEY_SCALE);
+
+        if (
+            $deliveryId < 1 || $customerId < 1 || $userId < 1
+            || bccomp($revenue, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($tax, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($cogs, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai pengakuan pengiriman distribusi tidak valid.');
+        }
+
+        $lines = [
+            $this->line(
+                $this->accountId('accounts_receivable', $tenant),
+                $gross,
+                '0.00',
+                'Piutang pelanggan atas pengiriman ' . $deliveryNumber,
+                'customer',
+                $customerId
+            ),
+            $this->line(
+                $this->accountId('sales_revenue', $tenant),
+                '0.00',
+                $revenue,
+                'Pendapatan distribusi ' . $deliveryNumber
+            ),
+        ];
+
+        if (bccomp($tax, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('output_tax', $tenant),
+                '0.00',
+                $tax,
+                'Pajak keluaran pengiriman ' . $deliveryNumber
+            );
+        }
+
+        if (bccomp($cogs, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('cogs', $tenant),
+                $cogs,
+                '0.00',
+                'HPP pengiriman ' . $deliveryNumber
+            );
+            $lines[] = $this->line(
+                $this->accountId('inventory_asset', $tenant),
+                '0.00',
+                $cogs,
+                'Pengurangan persediaan pengiriman ' . $deliveryNumber
+            );
+        }
+
+        return $this->postJournal(
+            'delivery',
+            $deliveryId,
+            'distribution_delivery_post',
+            $deliveryNumber,
+            substr($deliveryDate, 0, 10),
+            'Pengakuan pendapatan dan HPP pengiriman ' . $deliveryNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
+     * Recognize a Distribution sales return as a customer credit note.
+     * Revenue and output tax are reversed proportionally to the original
+     * delivery journal; only saleable goods restore inventory and reverse COGS.
+     */
+    public function postDistributionSalesReturn(
+        int $returnId,
+        string $returnNumber,
+        string $returnDate,
+        int $deliveryId,
+        int $customerId,
+        string $returnGrossAmount,
+        string $restockedCogsAmount,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $returnGross = $this->money($returnGrossAmount);
+        $restockedCogs = $this->money($restockedCogsAmount);
+
+        if (
+            $returnId < 1 || $deliveryId < 1 || $customerId < 1 || $userId < 1
+            || bccomp($returnGross, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($restockedCogs, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai retur penjualan distribusi tidak valid.');
+        }
+
+        $original = $this->db->query(
+            'SELECT id, status
+               FROM journal_entries
+              WHERE organization_id = ?
+                AND organization_unit_id = ?
+                AND source_type = ?
+                AND source_id = ?
+                AND journal_code = ?
+              LIMIT 1
+              FOR UPDATE',
+            [
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                'delivery',
+                $deliveryId,
+                'distribution_delivery_post',
+            ]
+        )->getRowArray();
+
+        if (!$original || $original['status'] !== 'posted') {
+            throw DomainException::conflict('Jurnal pengakuan Delivery asal belum tersedia. Posting Delivery harus dilakukan sebelum Sales Return.');
+        }
+
+        $revenueAccount = $this->accountId('sales_revenue', $tenant);
+        $taxAccount = $this->accountId('output_tax', $tenant);
+        $originalAmounts = $this->db->query(
+            'SELECT
+                COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS revenue,
+                COALESCE(SUM(CASE WHEN account_id = ? THEN credit - debit ELSE 0 END), 0) AS tax
+             FROM journal_lines
+             WHERE journal_entry_id = ?
+               AND organization_id = ?
+               AND organization_unit_id = ?',
+            [
+                $revenueAccount,
+                $taxAccount,
+                (int) $original['id'],
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+            ]
+        )->getRowArray();
+
+        $originalRevenue = $this->money($originalAmounts['revenue'] ?? '0');
+        $originalTax = $this->money($originalAmounts['tax'] ?? '0');
+        $originalGross = bcadd($originalRevenue, $originalTax, self::MONEY_SCALE);
+
+        if (bccomp($originalGross, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($returnGross, $originalGross, self::MONEY_SCALE) > 0) {
+            throw DomainException::validation('Nilai retur melebihi nilai pengiriman yang telah diakui.');
+        }
+
+        $ratio = bcdiv($returnGross, $originalGross, 8);
+        $revenueReversal = $this->money(bcmul($originalRevenue, $ratio, 8));
+        $taxReversal = $this->money(bcmul($originalTax, $ratio, 8));
+        $lines = [
+            $this->line(
+                $revenueAccount,
+                $revenueReversal,
+                '0.00',
+                'Pembalikan pendapatan Sales Return ' . $returnNumber
+            ),
+            $this->line(
+                $this->accountId('accounts_receivable', $tenant),
+                '0.00',
+                $returnGross,
+                'Nota kredit pelanggan Sales Return ' . $returnNumber,
+                'customer',
+                $customerId
+            ),
+        ];
+
+        if (bccomp($taxReversal, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $taxAccount,
+                $taxReversal,
+                '0.00',
+                'Pembalikan pajak keluaran Sales Return ' . $returnNumber
+            );
+        }
+
+        if (bccomp($restockedCogs, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('inventory_asset', $tenant),
+                $restockedCogs,
+                '0.00',
+                'Persediaan barang layak jual dari Sales Return ' . $returnNumber
+            );
+            $lines[] = $this->line(
+                $this->accountId('cogs', $tenant),
+                '0.00',
+                $restockedCogs,
+                'Pembalikan HPP barang yang diretur ' . $returnNumber
+            );
+        }
+
+        return $this->postJournal(
+            'sales_return',
+            $returnId,
+            'sales_return_post',
+            $returnNumber,
+            substr($returnDate, 0, 10),
+            'Retur penjualan distribusi ' . $returnNumber,
+            $lines,
+            $userId,
+            $tenant,
+            (int) $original['id']
+        );
+    }
+
+    /**
      * Recognize a supplier return as a receivable/credit-note claim while
      * reducing the inventory value at the original receipt cost.
      */
