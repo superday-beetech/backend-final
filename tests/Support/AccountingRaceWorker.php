@@ -7,9 +7,20 @@ use Modules\Accounting\Services\AccountingService;
 
 require_once __DIR__ . '/../bootstrap.php';
 
+$testDatabase = trim((string) getenv('ACN_ACCOUNTING_TEST_DB'));
+if (
+    $testDatabase === ''
+    || preg_match('/^[a-zA-Z0-9_]+$/', $testDatabase) !== 1
+    || !preg_match('/_test$/i', $testDatabase)
+) {
+    fwrite(STDERR, "ACN_ACCOUNTING_TEST_DB must name a dedicated database ending in _test.\\n");
+    exit(2);
+}
+
 $databaseConfig = config('Database');
 $databaseConfig->apps['hostname'] = '127.0.0.1';
 $databaseConfig->apps['port'] = 3306;
+$databaseConfig->apps['database'] = $testDatabase;
 $db = Database::connect('apps', false);
 $tenant = ['organization_id' => 2, 'organization_unit_id' => 3];
 
