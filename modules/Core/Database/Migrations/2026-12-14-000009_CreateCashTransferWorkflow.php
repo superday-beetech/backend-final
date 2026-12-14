@@ -85,6 +85,18 @@ final class CreateCashTransferWorkflow extends Migration
                         SET MESSAGE_TEXT = 'Cash transfer details are immutable after creation';
                 END IF;
 
+                IF NEW.status <> OLD.status
+                   AND NOT (OLD.status = 'draft' AND NEW.status = 'posted') THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Cash transfer status transition is not allowed';
+                END IF;
+
+                IF NEW.status = 'posted'
+                   AND (NEW.posted_at IS NULL OR NEW.posted_by IS NULL) THEN
+                    SIGNAL SQLSTATE '45000'
+                        SET MESSAGE_TEXT = 'Posted cash transfer requires posting metadata';
+                END IF;
+
                 IF NEW.status = 'posted' THEN
                     SELECT COUNT(*)
                       INTO v_journal_count
