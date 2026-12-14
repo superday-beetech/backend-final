@@ -1115,6 +1115,7 @@ final class AccountingService
             'goods_receipts_posted' => 0,
             'purchase_invoices_posted' => 0,
             'supplier_payments_posted' => 0,
+            'supplier_payment_allocations_posted' => 0,
             'skipped' => 0,
             'errors' => [],
         ];
@@ -1310,6 +1311,154 @@ final class AccountingService
                 );
 
                 return true;
+            });
+        }
+
+        // Reconcile allocations created after a supplier payment journal was
+        // originally posted as an advance. Only the unrepresented delta is
+        // reclassified, avoiding a second AP debit for allocations already
+        // included in the original payment journal.
+        $allocationStates = $this->db->query(
+            "SELECT sp.id, sp.payment_number, sp.payment_date, sp.supplier_id,
+                    sp.amount,
+                    COALESCE(SUM(spa.allocated_amount), 0) AS current_allocated,
+                    COALESCE(MAX(spa.allocation_date), sp.payment_date) AS allocation_date
+             FROM supplier_payments sp
+             INNER JOIN journal_entries base
+                ON base.organization_id = sp.organization_id
+               AND base.organization_unit_id = sp.organization_unit_id
+               AND base.source_type = 'supplier_payment'
+               AND base.source_id = sp.id
+               AND base.journal_code = 'supplier_payment_post'
+               AND base.status = 'posted'
+             LEFT JOIN supplier_payment_allocations spa
+                ON spa.supplier_payment_id = sp.id
+               AND spa.organization_id = sp.organization_id
+               AND spa.organization_unit_id = sp.organization_unit_id
+             WHERE sp.organization_id = ?
+               AND sp.organization_unit_id = ?
+             GROUP BY sp.id, sp.payment_number, sp.payment_date, sp.supplier_id, sp.amount
+             HAVING current_allocated > 0",
+            [$tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getResultArray();
+
+        $payableAccountId = $this->accountId('accounts_payable', $tenant);
+        foreach ($allocationStates as $state) {
+            $paymentId = (int) $state['id'];
+            $baseJournal = $this->db->table('journal_entries')
+                ->select('id')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('source_type', 'supplier_payment')
+                ->where('source_id', $paymentId)
+                ->where('journal_code', 'supplier_payment_post')
+                ->where('status', 'posted')
+                ->get()
+                ->getRowArray();
+
+            if (!$baseJournal) {
+                continue;
+            }
+
+            $baseAllocatedRow = $this->db->table('journal_lines')
+                ->selectSum('debit', 'total')
+                ->where('journal_entry_id', (int) $baseJournal['id'])
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('account_id', $payableAccountId)
+                ->get()
+                ->getRowArray();
+            $baseAllocated = $this->money($baseAllocatedRow['total'] ?? '0');
+
+            $allocationJournalRow = $this->db->query(
+                "SELECT COALESCE(SUM(jl.debit), 0) AS total
+                 FROM journal_entries je
+                 INNER JOIN journal_lines jl
+                    ON jl.journal_entry_id = je.id
+                   AND jl.organization_id = je.organization_id
+                   AND jl.organization_unit_id = je.organization_unit_id
+                 INNER JOIN supplier_payment_allocations spa
+                    ON spa.id = je.source_id
+                   AND spa.supplier_payment_id = ?
+                   AND spa.organization_id = je.organization_id
+                   AND spa.organization_unit_id = je.organization_unit_id
+                 WHERE je.organization_id = ?
+                   AND je.organization_unit_id = ?
+                   AND je.source_type = 'supplier_payment_allocation'
+                   AND je.status = 'posted'
+                   AND jl.account_id = ?",
+                [$paymentId, $tenant['organization_id'], $tenant['organization_unit_id'], $payableAccountId]
+            )->getRowArray();
+
+            $backfillJournalRow = $this->db->query(
+                "SELECT COALESCE(SUM(jl.debit), 0) AS total
+                 FROM journal_entries je
+                 INNER JOIN journal_lines jl
+                    ON jl.journal_entry_id = je.id
+                   AND jl.organization_id = je.organization_id
+                   AND jl.organization_unit_id = je.organization_unit_id
+                 WHERE je.organization_id = ?
+                   AND je.organization_unit_id = ?
+                   AND je.source_type = 'supplier_payment_allocation_backfill'
+                   AND je.source_id = ?
+                   AND je.status = 'posted'
+                   AND jl.account_id = ?",
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $paymentId, $payableAccountId]
+            )->getRowArray();
+
+            $alreadyReclassified = bcadd(
+                $this->money($allocationJournalRow['total'] ?? '0'),
+                $this->money($backfillJournalRow['total'] ?? '0'),
+                self::MONEY_SCALE
+            );
+            $currentAllocated = $this->money($state['current_allocated']);
+            $delta = bcsub(
+                bcsub($currentAllocated, $baseAllocated, self::MONEY_SCALE),
+                $alreadyReclassified,
+                self::MONEY_SCALE
+            );
+
+            if (bccomp($delta, '0.00', self::MONEY_SCALE) < 0) {
+                $summary['errors'][] = [
+                    'source_type' => 'supplier_payment_allocations',
+                    'source_id' => $paymentId,
+                    'message' => 'Alokasi historis lebih kecil daripada nilai yang sudah tercermin pada jurnal pembayaran/alokasi. Perlu pemeriksaan manual.',
+                ];
+                continue;
+            }
+
+            if (bccomp($delta, '0.00', self::MONEY_SCALE) === 0) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            if (bccomp($currentAllocated, $this->money($state['amount']), self::MONEY_SCALE) > 0) {
+                $summary['errors'][] = [
+                    'source_type' => 'supplier_payment_allocations',
+                    'source_id' => $paymentId,
+                    'message' => 'Total alokasi historis melebihi nominal pembayaran supplier.',
+                ];
+                continue;
+            }
+
+            $process('supplier_payment_allocations_posted', $paymentId, false, function () use (
+                $state,
+                $paymentId,
+                $delta,
+                $currentAllocated,
+                $tenant,
+                $userId
+            ): void {
+                $this->postSupplierPaymentAllocationBackfill(
+                    $paymentId,
+                    (string) $state['payment_number'],
+                    (string) $state['allocation_date'],
+                    (int) $state['supplier_id'],
+                    $delta,
+                    $currentAllocated,
+                    $userId,
+                    $tenant
+                );
             });
         }
 
