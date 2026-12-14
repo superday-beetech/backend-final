@@ -324,6 +324,129 @@ final class AccountingJournalIntegrationTest extends TestCase
         ));
     }
 
+    public function testSalesBackfillDoesNotDoubleCountLaterSettlementsAsPosCash(): void
+    {
+        foreach (['sales', 'sale_items', 'cash_transactions', 'customer_payments'] as $table) {
+            self::$db->query('DROP TABLE IF EXISTS ' . $table);
+        }
+
+        self::$db->query("CREATE TABLE sales (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL,
+            sale_number VARCHAR(50) NOT NULL,
+            sale_date DATE NOT NULL,
+            customer_id BIGINT UNSIGNED NULL,
+            total_amount DECIMAL(18,2) NOT NULL,
+            tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            payment_method VARCHAR(40) NULL,
+            status VARCHAR(20) NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE sale_items (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            sale_id BIGINT UNSIGNED NOT NULL,
+            product_id BIGINT UNSIGNED NOT NULL,
+            quantity DECIMAL(18,3) NOT NULL,
+            unit_cost DECIMAL(18,6) NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE cash_transactions (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            reference_type VARCHAR(40) NOT NULL,
+            reference_id BIGINT UNSIGNED NOT NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL,
+            amount DECIMAL(18,2) NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE customer_payments (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            payment_number VARCHAR(50) NOT NULL,
+            payment_date DATE NOT NULL,
+            customer_id BIGINT UNSIGNED NOT NULL,
+            sale_id BIGINT UNSIGNED NULL,
+            distribution_order_id BIGINT UNSIGNED NULL,
+            amount DECIMAL(18,2) NOT NULL,
+            payment_method VARCHAR(40) NOT NULL,
+            notes VARCHAR(255) NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+
+        self::$db->table('sales')->insert([
+            'id' => 401,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'sale_number' => 'POS-401',
+            'sale_date' => '2026-12-14',
+            'customer_id' => 44,
+            'total_amount' => '100.00',
+            'tax_amount' => '0.00',
+            'paid_amount' => '70.00',
+            'payment_method' => 'cash',
+            'status' => 'posted',
+        ]);
+        self::$db->table('cash_transactions')->insert([
+            'reference_type' => 'sale',
+            'reference_id' => 401,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'amount' => '20.00',
+        ]);
+        self::$db->table('customer_payments')->insert([
+            'id' => 501,
+            'payment_number' => 'CP-501',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 44,
+            'sale_id' => 401,
+            'distribution_order_id' => null,
+            'amount' => '20.00',
+            'payment_method' => 'cash',
+            'notes' => 'Pembayaran POS POS-401',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('customer_payments')->insert([
+            'id' => 502,
+            'payment_number' => 'CP-502',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 44,
+            'sale_id' => 401,
+            'distribution_order_id' => null,
+            'amount' => '50.00',
+            'payment_method' => 'transfer',
+            'notes' => 'Pelunasan susulan',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
+        $summary = $this->inTransaction(fn () => $this->service()->backfillSalesCycle(1, self::TENANT));
+
+        self::assertSame(1, $summary['sales_posted']);
+        self::assertSame(1, $summary['customer_payments_posted']);
+        self::assertSame([], $summary['errors']);
+
+        $saleJournal = self::$db->table('journal_entries')
+            ->where('source_type', 'sale')
+            ->where('source_id', 401)
+            ->where('journal_code', 'sale_post')
+            ->get()->getRowArray();
+        self::assertEqualsWithDelta(100.0, (float) $saleJournal['total_debit'], 0.01);
+
+        $cashAccount = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '1010')
+            ->get()->getRowArray();
+        $cashDebit = self::$db->table('journal_lines')
+            ->selectSum('debit', 'total')
+            ->where('account_id', (int) $cashAccount['id'])
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->get()->getRowArray();
+
+        self::assertEqualsWithDelta(70.0, (float) $cashDebit['total'], 0.01);
+    }
+
     public function testPurchaseInvoiceReversalIsBalancedAndLinked(): void
     {
         $service = $this->service();
