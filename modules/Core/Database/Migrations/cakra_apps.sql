@@ -4008,9 +4008,13 @@ CREATE TABLE IF NOT EXISTS `cash_transfers` (
   KEY `idx_cash_transfer_date` (`organization_id`,`organization_unit_id`,`transfer_date`,`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO `document_number_types`
+INSERT INTO `document_number_types`
   (`document_type`,`prefix`,`is_active`,`created_at`,`updated_at`)
-VALUES ('cash_transfer','CFT',1,NOW(),NOW());
+VALUES ('cash_transfer','CFT',1,NOW(),NOW())
+ON DUPLICATE KEY UPDATE
+  `prefix` = VALUES(`prefix`),
+  `is_active` = VALUES(`is_active`),
+  `updated_at` = VALUES(`updated_at`);
 
 
 ALTER TABLE inventory_balances
