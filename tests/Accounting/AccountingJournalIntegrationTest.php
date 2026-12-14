@@ -1263,6 +1263,43 @@ final class AccountingJournalIntegrationTest extends TestCase
 
         self::assertEqualsWithDelta(855.00, (float) $return['total_debit'], 0.01);
         self::assertEqualsWithDelta(855.00, (float) $return['total_credit'], 0.01);
+
+        $advanceAccount = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '2300')
+            ->get()->getRowArray();
+        $receivableAccount = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '1100')
+            ->get()->getRowArray();
+
+        $deliveryAdvanceDebit = self::$db->table('journal_lines')
+            ->selectSum('debit', 'total')
+            ->where('journal_entry_id', $deliveryJournalId)
+            ->where('account_id', (int) $advanceAccount['id'])
+            ->get()->getRowArray();
+        $returnAdvanceCredit = self::$db->table('journal_lines')
+            ->selectSum('credit', 'total')
+            ->where('journal_entry_id', $returnJournalId)
+            ->where('account_id', (int) $advanceAccount['id'])
+            ->get()->getRowArray();
+        $deliveryReceivableDebit = self::$db->table('journal_lines')
+            ->selectSum('debit', 'total')
+            ->where('journal_entry_id', $deliveryJournalId)
+            ->where('account_id', (int) $receivableAccount['id'])
+            ->get()->getRowArray();
+        $returnReceivableCredit = self::$db->table('journal_lines')
+            ->selectSum('credit', 'total')
+            ->where('journal_entry_id', $returnJournalId)
+            ->where('account_id', (int) $receivableAccount['id'])
+            ->get()->getRowArray();
+
+        self::assertEqualsWithDelta(400.00, (float) $deliveryAdvanceDebit['total'], 0.01);
+        self::assertEqualsWithDelta(200.00, (float) $returnAdvanceCredit['total'], 0.01);
+        self::assertEqualsWithDelta(710.00, (float) $deliveryReceivableDebit['total'], 0.01);
+        self::assertEqualsWithDelta(355.00, (float) $returnReceivableCredit['total'], 0.01);
     }
 
 }
