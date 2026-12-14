@@ -1,0 +1,843 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Accounting;
+
+use CodeIgniter\Database\BaseConnection;
+use Config\Database;
+use Modules\Accounting\Services\AccountingService;
+use PHPUnit\Framework\TestCase;
+use Throwable;
+
+final class AccountingJournalIntegrationTest extends TestCase
+{
+    private static BaseConnection $db;
+
+    private const TENANT = [
+        'organization_id' => 2,
+        'organization_unit_id' => 3,
+    ];
+
+    public static function setUpBeforeClass(): void
+    {
+        parent::setUpBeforeClass();
+
+        $databaseConfig = config('Database');
+        $databaseConfig->apps['hostname'] = '127.0.0.1';
+        $databaseConfig->apps['port'] = 3306;
+        self::$db = Database::connect('apps');
+        self::dropAccountingSchema();
+
+        self::runMigration('2026-12-13-000002_CreateAccountingCore.php', 'Modules\Core\Database\Migrations\CreateAccountingCore');
+        self::runMigration('2026-12-14-000001_CreateAccountTypes.php', 'Modules\Core\Database\Migrations\CreateAccountTypes');
+
+        // Simulate an already-recorded legacy account type seed that predates
+        // contra_revenue. The dedicated migration repairs it before COA
+        // backfill; the backfill also has a defensive idempotent repair.
+        self::$db->table('account_types')
+            ->where('code', 'contra_revenue')
+            ->delete();
+        self::runMigration('2026-12-14-000002_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
+        self::runMigration('2026-12-14-000003_AddAccountTypeIdToChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddAccountTypeIdToChartOfAccounts');
+
+        // Simulate an existing installation where the master table and legacy
+        // COA column have different utf8mb4 collations.
+        self::$db->query(
+            'ALTER TABLE account_types
+             MODIFY code VARCHAR(30)
+             CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL'
+        );
+        self::$db->table('chart_of_accounts')->insert([
+            'organization_id' => 2,
+            'code' => 'LEGACY-ASSET',
+            'name' => 'Legacy asset',
+            'account_type' => 'asset',
+            'normal_balance' => 'debit',
+            'is_system' => 0,
+            'allow_posting' => 1,
+            'is_active' => 1,
+        ]);
+
+        self::runMigration('2026-12-14-000004_BackfillAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\BackfillAccountTypeIdOnChartOfAccounts');
+        $legacy = self::$db->table('chart_of_accounts')
+            ->select('account_type_id')
+            ->where('organization_id', 2)
+            ->where('code', 'LEGACY-ASSET')
+            ->get()
+            ->getRowArray();
+        if (!$legacy || (int) $legacy['account_type_id'] < 1) {
+            throw new RuntimeException('Legacy chart-of-accounts rows were not backfilled to account_type_id.');
+        }
+
+        self::runMigration('2026-12-14-000004_AddForeignKeyAccountTypeIdOnChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddForeignKeyAccountTypeIdOnChartOfAccounts');
+        self::runMigration('2026-12-14-000005_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
+        self::runMigration('2026-12-14-000006_AddAccountingJournalImmutabilityGuards.php', 'Modules\Core\Database\Migrations\AddAccountingJournalImmutabilityGuards');
+        self::runMigration('2026-12-14-000007_EnforceChartOfAccountsTypeConsistency.php', 'Modules\Core\Database\Migrations\EnforceChartOfAccountsTypeConsistency');
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        self::$db->query('SET FOREIGN_KEY_CHECKS = 0');
+        foreach ([
+            'journal_lines',
+            'journal_entries',
+            'accounting_account_mappings',
+            'chart_of_accounts',
+            'accounting_periods',
+        ] as $table) {
+            self::$db->query('TRUNCATE TABLE ' . $table);
+        }
+        self::$db->query('SET FOREIGN_KEY_CHECKS = 1');
+    }
+
+    private static function runMigration(string $filename, string $class): void
+    {
+        $path = ROOTPATH . 'modules/Core/Database/Migrations/' . $filename;
+        require_once $path;
+        (new $class())->up();
+    }
+
+    private static function dropAccountingSchema(): void
+    {
+        foreach ([
+            'trg_coa_account_type_guard_update',
+            'trg_coa_account_type_guard_insert',
+            'trg_journal_lines_guard_delete',
+            'trg_journal_lines_guard_update',
+            'trg_journal_lines_guard_insert',
+            'trg_journal_entries_no_posted_delete',
+            'trg_journal_entries_guard_update',
+            'trg_journal_entries_no_posted_insert',
+        ] as $trigger) {
+            self::$db->query('DROP TRIGGER IF EXISTS ' . $trigger);
+        }
+
+        self::$db->query('SET FOREIGN_KEY_CHECKS = 0');
+        foreach ([
+            'journal_lines',
+            'journal_entries',
+            'accounting_periods',
+            'accounting_account_mappings',
+            'chart_of_accounts',
+            'account_types',
+        ] as $table) {
+            self::$db->query('DROP TABLE IF EXISTS ' . $table);
+        }
+        self::$db->query('SET FOREIGN_KEY_CHECKS = 1');
+    }
+
+    private function inTransaction(callable $callback): mixed
+    {
+        self::$db->transBegin();
+        try {
+            $result = $callback();
+            if (self::$db->transStatus() === false || !self::$db->transCommit()) {
+                throw new \RuntimeException('Integration test transaction failed.');
+            }
+            return $result;
+        } catch (Throwable $e) {
+            self::$db->transRollback();
+            throw $e;
+        }
+    }
+
+    private function service(): AccountingService
+    {
+        return new AccountingService(self::$db);
+    }
+
+    private function assertDatabaseFailure(callable $callback): void
+    {
+        try {
+            $callback();
+        } catch (Throwable $e) {
+            self::assertNotSame('', $e->getMessage());
+            return;
+        }
+
+        self::fail('Expected the database guard to reject the operation.');
+    }
+
+    public function testPostingIsBalancedIdempotentAndRejectsChangedPayload(): void
+    {
+        self::$db->query('DROP TABLE IF EXISTS expenses');
+        self::$db->query("CREATE TABLE expenses (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            expense_number VARCHAR(50) NOT NULL,
+            amount DECIMAL(18,2) NOT NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->table('expenses')->insert([
+            'id' => 101,
+            'expense_number' => 'EXP-101',
+            'amount' => '125000.00',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
+        $service = $this->service();
+
+        $journalId = $this->inTransaction(fn () => $service->postExpense(
+            101,
+            'EXP-101',
+            '2026-12-14',
+            '125000.00',
+            'cash',
+            'Biaya operasional pengujian',
+            1,
+            self::TENANT
+        ));
+
+        $retryId = $this->inTransaction(fn () => $service->postExpense(
+            101,
+            'EXP-101',
+            '2026-12-14',
+            '125000.00',
+            'cash',
+            'Biaya operasional pengujian',
+            1,
+            self::TENANT
+        ));
+
+        self::assertSame($journalId, $retryId);
+
+        $header = self::$db->table('journal_entries')->where('id', $journalId)->get()->getRowArray();
+        $lines = self::$db->table('journal_lines')->where('journal_entry_id', $journalId)->get()->getResultArray();
+
+        self::assertSame('posted', $header['status']);
+        self::assertCount(2, $lines);
+        self::assertSame('125000.00', number_format((float) $header['total_debit'], 2, '.', ''));
+        self::assertSame('125000.00', number_format((float) $header['total_credit'], 2, '.', ''));
+
+        $source = self::$db->table('expenses')->where('id', 101)->get()->getRowArray();
+        self::assertSame(
+            number_format((float) $source['amount'], 2, '.', ''),
+            number_format((float) $header['total_debit'], 2, '.', ''),
+            'Journal debit total must reconcile to the source expense amount.'
+        );
+
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
+        $this->inTransaction(fn () => $service->postExpense(
+            101,
+            'EXP-101',
+            '2026-12-14',
+            '130000.00',
+            'cash',
+            'Payload berbeda',
+            1,
+            self::TENANT
+        ));
+    }
+
+    public function testConcurrentPostingOfTheSameSourceReturnsOneJournal(): void
+    {
+        if (!function_exists('proc_open')) {
+            self::markTestSkipped('proc_open is unavailable in this PHP runtime.');
+        }
+
+        $service = $this->service();
+        $this->inTransaction(fn () => $service->postExpense(
+            105,
+            'EXP-105',
+            '2026-12-14',
+            '100.00',
+            'cash',
+            'Prepare accounting period lock',
+            1,
+            self::TENANT
+        ));
+
+        self::$db->transBegin();
+        $parentJournalId = $service->postExpense(
+            106,
+            'EXP-106',
+            '2026-12-14',
+            '500.00',
+            'cash',
+            'Concurrent idempotency test',
+            1,
+            self::TENANT
+        );
+
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+        $process = proc_open(
+            [PHP_BINARY, ROOTPATH . 'tests/Support/AccountingRaceWorker.php'],
+            $descriptors,
+            $pipes,
+            ROOTPATH
+        );
+
+        if (!is_resource($process)) {
+            self::$db->transRollback();
+            self::fail('Could not start concurrent accounting worker.');
+        }
+
+        fclose($pipes[0]);
+        stream_set_timeout($pipes[1], 10);
+        $ready = trim((string) fgets($pipes[1]));
+        if ($ready !== 'READY') {
+            self::$db->transRollback();
+            $errorOutput = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            proc_close($process);
+            self::fail('Worker did not establish its pre-commit snapshot. ' . $errorOutput);
+        }
+
+        // The worker has observed no journal and now contends on the period
+        // lock held by this transaction.
+        usleep(300000);
+        $committed = self::$db->transCommit();
+
+        $resultLine = trim((string) fgets($pipes[1]));
+        $errorOutput = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+
+        self::assertTrue($committed, 'Parent posting transaction did not commit.');
+
+        self::assertSame(0, $exitCode, 'Worker failed: ' . $resultLine . ' ' . $errorOutput);
+        self::assertStringStartsWith('ID=', $resultLine, $errorOutput);
+        $workerJournalId = (int) substr($resultLine, 3);
+
+        self::assertSame($parentJournalId, $workerJournalId);
+        self::assertSame(1, self::$db->table('journal_entries')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->where('source_type', 'expense')
+            ->where('source_id', 106)
+            ->where('journal_code', 'expense_post')
+            ->countAllResults());
+    }
+
+    public function testPostedJournalAndItsLinesAreImmutable(): void
+    {
+        $journalId = $this->inTransaction(fn () => $this->service()->postExpense(
+            102,
+            'EXP-102',
+            '2026-12-14',
+            '50000.00',
+            'cash',
+            'Tes immutability',
+            1,
+            self::TENANT
+        ));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_entries')
+            ->where('id', $journalId)
+            ->update(['description' => 'Tidak boleh diubah']));
+
+        $existingLine = self::$db->table('journal_lines')
+            ->select('id, account_id')
+            ->where('journal_entry_id', $journalId)
+            ->get()->getRowArray();
+        $lineId = (int) $existingLine['id'];
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_lines')->insert([
+            'journal_entry_id' => $journalId,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'line_number' => 999,
+            'account_id' => (int) $existingLine['account_id'],
+            'debit' => '0.01',
+            'credit' => '0.00',
+            'description' => 'Tidak boleh menambah baris ke jurnal posted',
+        ]));
+
+        $period = self::$db->table('journal_entries')
+            ->select('period_id, journal_date')
+            ->where('id', $journalId)
+            ->get()->getRowArray();
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_entries')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'journal_number' => 'BAD-POSTED-INSERT',
+            'journal_date' => $period['journal_date'],
+            'period_id' => (int) $period['period_id'],
+            'description' => 'Direct posted insert must fail',
+            'source_type' => 'expense',
+            'source_id' => 999,
+            'source_number' => 'EXP-999',
+            'journal_code' => 'expense_post',
+            'total_debit' => '1.00',
+            'total_credit' => '1.00',
+            'status' => 'posted',
+            'posted_at' => date('Y-m-d H:i:s'),
+            'posted_by' => 1,
+            'created_by' => 1,
+        ]));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_lines')
+            ->where('id', $lineId)
+            ->update(['debit' => 1]));
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_lines')
+            ->where('id', $lineId)
+            ->delete());
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_entries')
+            ->where('id', $journalId)
+            ->delete());
+    }
+
+    public function testAccountTypeMasterRejectsInvalidNormalBalanceAndMapping(): void
+    {
+        $service = $this->service();
+        $service->ensureDefaultSetup(self::TENANT);
+
+        try {
+            $service->createAccount([
+                'code' => 'BAD-ASSET',
+                'name' => 'Aset dengan saldo kredit',
+                'account_type' => 'asset',
+                'normal_balance' => 'credit',
+            ], self::TENANT);
+            self::fail('Asset-credit account must be rejected.');
+        } catch (\Modules\Core\Exceptions\DomainException $e) {
+            self::assertNotSame('', $e->getMessage());
+        }
+
+        $revenue = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '4000')
+            ->get()->getRowArray();
+
+        try {
+            $service->updateAccountMapping('inventory_asset', (int) $revenue['id'], false, self::TENANT);
+            self::fail('Revenue account must not be accepted for inventory_asset.');
+        } catch (\Modules\Core\Exceptions\DomainException $e) {
+            self::assertNotSame('', $e->getMessage());
+        }
+
+        $assetType = self::$db->table('account_types')
+            ->select('id')
+            ->where('code', 'asset')
+            ->get()->getRowArray();
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('chart_of_accounts')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'code' => 'BAD-DB',
+            'name' => 'Invalid direct SQL account',
+            'account_type' => 'asset',
+            'account_type_id' => (int) $assetType['id'],
+            'normal_balance' => 'credit',
+            'is_system' => 0,
+            'allow_posting' => 1,
+            'is_active' => 1,
+        ]));
+    }
+
+    public function testTrialBalanceMatchesGeneralLedgerAndTenantScope(): void
+    {
+        $this->inTransaction(fn () => $this->service()->postExpense(
+            103,
+            'EXP-103',
+            '2026-12-14',
+            '75000.00',
+            'cash',
+            'Tes laporan akuntansi',
+            1,
+            self::TENANT
+        ));
+
+        $service = $this->service();
+        $trialBalance = $service->getTrialBalance('2026-12-01', '2026-12-31', self::TENANT);
+        $periodDebit = array_sum(array_map(static fn (array $row): float => (float) $row['period_debit'], $trialBalance));
+        $periodCredit = array_sum(array_map(static fn (array $row): float => (float) $row['period_credit'], $trialBalance));
+
+        self::assertEqualsWithDelta(75000.0, $periodDebit, 0.01);
+        self::assertEqualsWithDelta(75000.0, $periodCredit, 0.01);
+
+        $cash = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '1010')
+            ->get()->getRowArray();
+
+        $ledger = $service->getGeneralLedger(
+            (int) $cash['id'],
+            '2026-12-01',
+            '2026-12-31',
+            self::TENANT
+        );
+
+        self::assertEqualsWithDelta(-75000.0, (float) $ledger['closing_balance'], 0.01);
+        self::assertCount(1, $ledger['items']);
+
+        $otherTenant = ['organization_id' => 9, 'organization_unit_id' => 9];
+        self::assertSame([], $service->getTrialBalance('2026-12-01', '2026-12-31', $otherTenant));
+    }
+
+    public function testClosedPeriodRejectsNewJournal(): void
+    {
+        $service = $this->service();
+        $this->inTransaction(fn () => $service->postExpense(
+            104,
+            'EXP-104',
+            '2026-12-14',
+            '25000.00',
+            'cash',
+            'Tes periode tertutup',
+            1,
+            self::TENANT
+        ));
+
+        $closed = $service->closePeriod(2026, 12, 1, self::TENANT);
+        self::assertSame('closed', $closed['status']);
+
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
+        $this->inTransaction(fn () => $service->postExpense(
+            105,
+            'EXP-105',
+            '2026-12-14',
+            '10000.00',
+            'cash',
+            'Harus ditolak',
+            1,
+            self::TENANT
+        ));
+    }
+
+    public function testSalesBackfillDoesNotDoubleCountLaterSettlementsAsPosCash(): void
+    {
+        foreach (['sales', 'sale_items', 'cash_transactions', 'customer_payments'] as $table) {
+            self::$db->query('DROP TABLE IF EXISTS ' . $table);
+        }
+
+        self::$db->query("CREATE TABLE sales (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL,
+            sale_number VARCHAR(50) NOT NULL,
+            sale_date DATE NOT NULL,
+            customer_id BIGINT UNSIGNED NULL,
+            total_amount DECIMAL(18,2) NOT NULL,
+            tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            paid_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+            payment_method VARCHAR(40) NULL,
+            status VARCHAR(20) NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE sale_items (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            sale_id BIGINT UNSIGNED NOT NULL,
+            product_id BIGINT UNSIGNED NOT NULL,
+            quantity DECIMAL(18,3) NOT NULL,
+            unit_cost DECIMAL(18,6) NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE cash_transactions (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            reference_type VARCHAR(40) NOT NULL,
+            reference_id BIGINT UNSIGNED NOT NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL,
+            amount DECIMAL(18,2) NOT NULL
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE customer_payments (
+            id BIGINT UNSIGNED PRIMARY KEY,
+            payment_number VARCHAR(50) NOT NULL,
+            payment_date DATE NOT NULL,
+            customer_id BIGINT UNSIGNED NOT NULL,
+            sale_id BIGINT UNSIGNED NULL,
+            distribution_order_id BIGINT UNSIGNED NULL,
+            amount DECIMAL(18,2) NOT NULL,
+            payment_method VARCHAR(40) NOT NULL,
+            notes VARCHAR(255) NULL,
+            organization_id BIGINT UNSIGNED NOT NULL,
+            organization_unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+
+        self::$db->table('sales')->insert([
+            'id' => 401,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'sale_number' => 'POS-401',
+            'sale_date' => '2026-12-14',
+            'customer_id' => 44,
+            'total_amount' => '100.00',
+            'tax_amount' => '0.00',
+            'paid_amount' => '70.00',
+            'payment_method' => 'cash',
+            'status' => 'posted',
+        ]);
+        self::$db->table('cash_transactions')->insert([
+            'reference_type' => 'sale',
+            'reference_id' => 401,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'amount' => '20.00',
+        ]);
+        self::$db->table('customer_payments')->insert([
+            'id' => 501,
+            'payment_number' => 'CP-501',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 44,
+            'sale_id' => 401,
+            'distribution_order_id' => null,
+            'amount' => '20.00',
+            'payment_method' => 'cash',
+            'notes' => 'Pembayaran POS POS-401',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('customer_payments')->insert([
+            'id' => 503,
+            'payment_number' => 'CP-503',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 44,
+            'sale_id' => null,
+            'distribution_order_id' => 700,
+            'amount' => '30.00',
+            'payment_method' => 'cash',
+            'notes' => 'Uang muka pesanan distribusi',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('customer_payments')->insert([
+            'id' => 502,
+            'payment_number' => 'CP-502',
+            'payment_date' => '2026-12-14',
+            'customer_id' => 44,
+            'sale_id' => 401,
+            'distribution_order_id' => null,
+            'amount' => '50.00',
+            'payment_method' => 'cash',
+            'notes' => 'Pelunasan susulan',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
+        $summary = $this->inTransaction(fn () => $this->service()->backfillSalesCycle(1, self::TENANT));
+
+        self::assertSame(1, $summary['sales_posted']);
+        self::assertSame(2, $summary['customer_payments_posted']);
+        self::assertSame([], $summary['errors']);
+
+        $saleJournal = self::$db->table('journal_entries')
+            ->where('source_type', 'sale')
+            ->where('source_id', 401)
+            ->where('journal_code', 'sale_post')
+            ->get()->getRowArray();
+        self::assertEqualsWithDelta(100.0, (float) $saleJournal['total_debit'], 0.01);
+
+        $cashAccount = self::$db->table('chart_of_accounts')
+            ->select('id')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '1010')
+            ->get()->getRowArray();
+        $cashDebit = self::$db->table('journal_lines')
+            ->selectSum('debit', 'total')
+            ->where('account_id', (int) $cashAccount['id'])
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->get()->getRowArray();
+
+        self::assertEqualsWithDelta(100.0, (float) $cashDebit['total'], 0.01);
+
+        $advanceAccount = self::$db->table('chart_of_accounts')
+            ->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '2300')->get()->getRowArray();
+        $advanceCredit = self::$db->table('journal_lines')
+            ->selectSum('credit', 'total')
+            ->where('account_id', (int) $advanceAccount['id'])
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->get()->getRowArray();
+        self::assertEqualsWithDelta(30.0, (float) $advanceCredit['total'], 0.01);
+
+        $retrySummary = $this->service()->backfillSalesCycle(1, self::TENANT);
+        self::assertSame([], $retrySummary['errors']);
+        self::assertSame(3, $retrySummary['skipped']);
+        self::assertSame(0, $retrySummary['sales_posted']);
+        self::assertSame(0, $retrySummary['customer_payments_posted']);
+    }
+
+    public function testPurchaseBackfillReclassifiesOnlySupplierAdvanceAllocationDelta(): void
+    {
+        $schemas = [
+            'goods_receipts' => "CREATE TABLE goods_receipts (id BIGINT UNSIGNED PRIMARY KEY, receipt_number VARCHAR(50), received_date DATE, organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED, status VARCHAR(20)) ENGINE=InnoDB",
+            'goods_receipt_items' => "CREATE TABLE goods_receipt_items (id BIGINT UNSIGNED PRIMARY KEY, goods_receipt_id BIGINT UNSIGNED, product_id BIGINT UNSIGNED, quantity_received DECIMAL(18,3), unit_cost DECIMAL(18,6), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'purchase_invoices' => "CREATE TABLE purchase_invoices (id BIGINT UNSIGNED PRIMARY KEY, invoice_number VARCHAR(50), invoice_date DATE, supplier_id BIGINT UNSIGNED, subtotal DECIMAL(18,2), discount_amount DECIMAL(18,2), tax_amount DECIMAL(18,2), other_charges DECIMAL(18,2), total_amount DECIMAL(18,2), status VARCHAR(20), posted_at DATETIME NULL, organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'purchase_invoice_items' => "CREATE TABLE purchase_invoice_items (id BIGINT UNSIGNED PRIMARY KEY, purchase_invoice_id BIGINT UNSIGNED, tax_amount DECIMAL(18,2), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'supplier_payments' => "CREATE TABLE supplier_payments (id BIGINT UNSIGNED PRIMARY KEY, payment_number VARCHAR(50), payment_date DATE, supplier_id BIGINT UNSIGNED, amount DECIMAL(18,2), payment_method VARCHAR(40), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'supplier_payment_allocations' => "CREATE TABLE supplier_payment_allocations (id BIGINT UNSIGNED PRIMARY KEY, supplier_payment_id BIGINT UNSIGNED, purchase_invoice_id BIGINT UNSIGNED, allocated_amount DECIMAL(18,2), allocation_date DATE, organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'purchase_returns' => "CREATE TABLE purchase_returns (id BIGINT UNSIGNED PRIMARY KEY, return_number VARCHAR(50), return_date DATE, supplier_id BIGINT UNSIGNED, total_amount DECIMAL(18,2), status VARCHAR(20), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'stock_opnames' => "CREATE TABLE stock_opnames (id BIGINT UNSIGNED PRIMARY KEY, opname_number VARCHAR(50), opname_date DATE, status VARCHAR(20), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+            'stock_movements' => "CREATE TABLE stock_movements (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, reference_type VARCHAR(40), reference_id BIGINT UNSIGNED, movement_type VARCHAR(20), quantity_in DECIMAL(18,3), quantity_out DECIMAL(18,3), unit_cost DECIMAL(18,6), organization_id BIGINT UNSIGNED, organization_unit_id BIGINT UNSIGNED) ENGINE=InnoDB",
+        ];
+
+        foreach ($schemas as $table => $sql) {
+            self::$db->query('DROP TABLE IF EXISTS ' . $table);
+            self::$db->query($sql);
+        }
+
+        $service = $this->service();
+        $this->inTransaction(fn () => $service->postSupplierPaymentSplit(
+            701,
+            'SP-701',
+            '2026-12-14',
+            77,
+            '20.00',
+            '80.00',
+            'cash',
+            1,
+            self::TENANT
+        ));
+
+        self::$db->table('supplier_payments')->insert([
+            'id' => 701,
+            'payment_number' => 'SP-701',
+            'payment_date' => '2026-12-14',
+            'supplier_id' => 77,
+            'amount' => '100.00',
+            'payment_method' => 'cash',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+        self::$db->table('supplier_payment_allocations')->insert([
+            'id' => 801,
+            'supplier_payment_id' => 701,
+            'purchase_invoice_id' => 901,
+            'allocated_amount' => '50.00',
+            'allocation_date' => '2026-12-14',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+        ]);
+
+        $summary = $service->backfillPurchaseCycle(1, self::TENANT);
+
+        self::assertSame(1, $summary['supplier_payment_allocations_posted']);
+        self::assertSame([], $summary['errors']);
+
+        $ap = self::$db->table('chart_of_accounts')
+            ->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '2100')->get()->getRowArray();
+        $advance = self::$db->table('chart_of_accounts')
+            ->select('id')->where('organization_id', self::TENANT['organization_id'])->where('code', '2120')->get()->getRowArray();
+
+        $apDebit = self::$db->query(
+            "SELECT COALESCE(SUM(jl.debit), 0) AS total
+             FROM journal_lines jl
+             INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+             WHERE je.organization_id = ? AND je.organization_unit_id = ?
+               AND jl.account_id = ? AND je.status = 'posted'",
+            [self::TENANT['organization_id'], self::TENANT['organization_unit_id'], (int) $ap['id']]
+        )->getRowArray();
+        $advanceCredit = self::$db->query(
+            "SELECT COALESCE(SUM(jl.credit), 0) AS total
+             FROM journal_lines jl
+             INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+             WHERE je.organization_id = ? AND je.organization_unit_id = ?
+               AND jl.account_id = ? AND je.status = 'posted'",
+            [self::TENANT['organization_id'], self::TENANT['organization_unit_id'], (int) $advance['id']]
+        )->getRowArray();
+
+        self::assertEqualsWithDelta(50.0, (float) $apDebit['total'], 0.01);
+        self::assertEqualsWithDelta(30.0, (float) $advanceCredit['total'], 0.01);
+
+        $retrySummary = $service->backfillPurchaseCycle(1, self::TENANT);
+        self::assertSame([], $retrySummary['errors']);
+        self::assertSame(2, $retrySummary['skipped']);
+        self::assertSame(1, self::$db->table('journal_entries')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->where('source_type', 'supplier_payment_allocation_backfill')
+            ->where('source_id', 701)
+            ->countAllResults());
+    }
+
+    public function testPurchaseInvoiceReversalIsBalancedAndLinked(): void
+    {
+        $service = $this->service();
+        $originalId = $this->inTransaction(fn () => $service->postPurchaseInvoice(
+            201,
+            'INV-201',
+            date('Y-m-d'),
+            77,
+            '100000.00',
+            '0.00',
+            '0.00',
+            '0.00',
+            '100000.00',
+            '100000.00',
+            1,
+            self::TENANT
+        ));
+
+        $reversalId = $this->inTransaction(fn () => $service->reversePurchaseInvoice(
+            201,
+            'INV-201',
+            1,
+            self::TENANT
+        ));
+
+        self::assertNotNull($reversalId);
+        self::assertNotSame($originalId, $reversalId);
+
+        $reversal = self::$db->table('journal_entries')->where('id', $reversalId)->get()->getRowArray();
+        self::assertSame('posted', $reversal['status']);
+        self::assertSame($originalId, (int) $reversal['reversed_from_id']);
+
+        $totals = self::$db->query(
+            'SELECT SUM(debit) AS debit_total, SUM(credit) AS credit_total
+             FROM journal_lines WHERE journal_entry_id = ?',
+            [$reversalId]
+        )->getRowArray();
+
+        self::assertEqualsWithDelta(100000.0, (float) $totals['debit_total'], 0.01);
+        self::assertEqualsWithDelta(100000.0, (float) $totals['credit_total'], 0.01);
+    }
+
+    public function testPurchaseReturnAndStockAdjustmentProduceBalancedJournals(): void
+    {
+        $service = $this->service();
+
+        $purchaseReturnId = $this->inTransaction(fn () => $service->postPurchaseReturn(
+            301,
+            'PR-301',
+            '2026-12-14',
+            77,
+            '40000.00',
+            1,
+            self::TENANT
+        ));
+
+        $stockAdjustmentId = $this->inTransaction(fn () => $service->postStockAdjustment(
+            302,
+            'SO-302',
+            '2026-12-14',
+            '15000.00',
+            '5000.00',
+            1,
+            self::TENANT
+        ));
+
+        foreach ([$purchaseReturnId, $stockAdjustmentId] as $journalId) {
+            $journal = self::$db->table('journal_entries')->where('id', $journalId)->get()->getRowArray();
+            self::assertSame('posted', $journal['status']);
+            self::assertEqualsWithDelta(
+                (float) $journal['total_debit'],
+                (float) $journal['total_credit'],
+                0.01
+            );
+        }
+
+        self::assertNull($service->postStockAdjustment(
+            303,
+            'SO-303',
+            '2026-12-14',
+            '0.00',
+            '0.00',
+            1,
+            self::TENANT
+        ));
+    }
+}
