@@ -17,6 +17,9 @@ final class AddCashTransferFinancePermissions extends Migration
     private const ROUTES = [
         ['cashTransfers', 'finance.cash_transfers.view'],
         ['createCashTransfers', 'finance.cash_transfers.create'],
+        ['cashTransfersExportCsv', 'finance.reports.export'],
+        ['cashTransfersExportExcel', 'finance.reports.export'],
+        ['cashTransfersExportPdf', 'finance.reports.export'],
     ];
 
     public function up(): void
