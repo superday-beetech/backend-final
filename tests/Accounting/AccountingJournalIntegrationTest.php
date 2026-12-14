@@ -1156,7 +1156,8 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::$db->query('DROP TABLE IF EXISTS deliveries');
         self::$db->query(
             'CREATE TABLE customer_payments (
-                id BIGINT UNSIGNED PRIMARY KEY
+                id BIGINT UNSIGNED PRIMARY KEY,
+                customer_id BIGINT UNSIGNED NOT NULL
             ) ENGINE=InnoDB'
         );
         self::$db->query(
@@ -1177,7 +1178,7 @@ final class AccountingJournalIntegrationTest extends TestCase
                 organization_unit_id BIGINT UNSIGNED NOT NULL
             ) ENGINE=InnoDB'
         );
-        self::$db->table('customer_payments')->insert(['id' => 700]);
+        self::$db->table('customer_payments')->insert(['id' => 700, 'customer_id' => 77]);
         $this->inTransaction(fn () => $service->postCustomerAdvance(
             700,
             'CP-700',
