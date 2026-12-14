@@ -196,7 +196,7 @@ if (
 
 $rejectedNegativeBalance = false;
 try {
-    $apps->query(
+    $result = $apps->query(
         'UPDATE inventory_balances
          SET quantity_on_hand = -1, quantity_available = -1
          WHERE organization_id = ?
@@ -206,6 +206,7 @@ try {
            AND batch_id IS NULL',
         [$organizationId, $unitId, $locationId, $productId]
     );
+    $rejectedNegativeBalance = $result === false;
 } catch (Throwable $exception) {
     $rejectedNegativeBalance = true;
 }
