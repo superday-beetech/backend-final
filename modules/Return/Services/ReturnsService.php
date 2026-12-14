@@ -8,6 +8,7 @@ use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 
@@ -303,6 +304,7 @@ class ReturnsService
             }
 
             $totalReturned = 0.0;
+            $totalReturnAmount = '0.00';
 
             foreach ($items as $item) {
                 $receiptItemId = (int) $item['goods_receipt_item_id'];
@@ -454,7 +456,25 @@ class ReturnsService
                 ]);
 
                 $totalReturned += $quantity;
+                $lineValue = bcmul(
+                    number_format($quantity, 3, '.', ''),
+                    number_format((float) $item['unit_cost'], 6, '.', ''),
+                    2
+                );
+                $totalReturnAmount = bcadd($totalReturnAmount, $lineValue, 2);
             }
+
+            // Retur barang mengurangi nilai persediaan dan membentuk piutang/nota
+            // kredit kepada supplier. Tetap satu transaksi dengan mutasi stok.
+            (new AccountingService($this->db))->postPurchaseReturn(
+                $returnId,
+                (string) $return['return_number'],
+                (string) $return['return_date'],
+                (int) $return['supplier_id'],
+                $totalReturnAmount,
+                $userId,
+                $tenant
+            );
 
             // 10. Posting dokumen retur.
             $this->db->table('purchase_returns')
@@ -768,6 +788,9 @@ class ReturnsService
             }
 
             // 5. Posting dokumen retur.
+            // No journal is emitted here: Distribution Delivery has no revenue/COGS
+            // recognition journal yet, and no customer refund/credit-note ledger.
+            // Reversing revenue or COGS here would create entries absent from source.
             $this->db->table('sales_returns')
                 ->where('id', $returnId)
                 ->where('organization_id', $tenant['organization_id'])
