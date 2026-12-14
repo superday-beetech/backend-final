@@ -861,8 +861,12 @@ class ReturnsService
                 0.0,
                 (float) $deliveryOrder['discount_amount'] - $itemDiscountTotal
             );
+            $netBeforeHeaderDiscount = $allItemSubtotal - $itemDiscountTotal;
+            if ($netBeforeHeaderDiscount <= 0) {
+                throw new RuntimeException('Dasar alokasi diskon pesanan tidak valid untuk Sales Return.');
+            }
             $returnHeaderDiscount = $headerDiscount
-                * ($returnSubtotalBeforeHeaderDiscount / $allItemSubtotal);
+                * ($returnSubtotalBeforeHeaderDiscount / $netBeforeHeaderDiscount);
             $returnNetRevenue = max(
                 0.0,
                 $returnSubtotalBeforeHeaderDiscount - $returnHeaderDiscount
