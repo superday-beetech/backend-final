@@ -13,6 +13,7 @@ defined('APPPATH') || define('APPPATH', realpath($paths->appDirectory) . DIRECTO
 defined('SYSTEMPATH') || define('SYSTEMPATH', realpath($paths->systemDirectory) . DIRECTORY_SEPARATOR);
 defined('WRITEPATH') || define('WRITEPATH', realpath($paths->writableDirectory) . DIRECTORY_SEPARATOR);
 defined('TESTPATH') || define('TESTPATH', realpath($paths->testsDirectory) . DIRECTORY_SEPARATOR);
+defined('ENVIRONMENT') || define('ENVIRONMENT', 'testing');
 
 require_once $paths->systemDirectory . '/Boot.php';
 CodeIgniter\Boot::bootTest($paths);
