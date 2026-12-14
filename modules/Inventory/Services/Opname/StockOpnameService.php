@@ -14,6 +14,7 @@ use Modules\Inventory\Models\StockMovementModel;
 use Modules\Inventory\Models\StockOpnameModel;
 use Modules\Inventory\Models\StockOpnameItemModel;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Inventory\Services\InventoryPolicyService;
 use Modules\Accounting\Services\AccountingService;
 use Modules\Inventory\Services\InventoryScopeService;
 use Modules\Inventory\Services\Support\InventoryTenantContext;
