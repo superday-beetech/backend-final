@@ -26,7 +26,7 @@ final class BackfillAccountTypeIdOnChartOfAccounts extends Migration
         $mismatch = $apps->query(
             "SELECT DISTINCT coa.account_type
              FROM chart_of_accounts coa
-             LEFT JOIN account_types at ON at.code = coa.account_type
+             LEFT JOIN account_types at ON BINARY at.code = BINARY coa.account_type
              WHERE at.id IS NULL
                AND coa.account_type IS NOT NULL
                AND coa.account_type <> ''"
@@ -50,7 +50,7 @@ final class BackfillAccountTypeIdOnChartOfAccounts extends Migration
         // 2. Backfill — hanya baris yang belum punya account_type_id
         $apps->query(
             "UPDATE chart_of_accounts coa
-             INNER JOIN account_types at ON at.code = coa.account_type
+             INNER JOIN account_types at ON BINARY at.code = BINARY coa.account_type
              SET coa.account_type_id = at.id
              WHERE coa.account_type_id IS NULL
                AND coa.account_type IS NOT NULL
