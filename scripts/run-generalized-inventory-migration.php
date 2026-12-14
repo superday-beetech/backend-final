@@ -50,12 +50,28 @@ foreach (['products', 'product_batches', 'inventory_balances', 'inventory_locati
 
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_EnforceInventoryBalanceInvariants.php';
 
 echo "Target databases: cakra + cakra_apps\n";
 echo "Applying generic inventory transfer and ledger migrations...\n";
 
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
+
+// Simulate a legacy install: remove the dump's CHECK so this migration must create it.
+$existingCheck = $apps->query(
+    'SELECT CONSTRAINT_NAME
+     FROM information_schema.TABLE_CONSTRAINTS
+     WHERE CONSTRAINT_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+       AND CONSTRAINT_NAME = ?
+       AND CONSTRAINT_TYPE = "CHECK"',
+    ['inventory_balances', 'chk_inventory_balances_quantity_invariant']
+)->getRowArray();
+if ($existingCheck !== null) {
+    $apps->query('ALTER TABLE inventory_balances DROP CHECK chk_inventory_balances_quantity_invariant');
+}
+(new Modules\Core\Database\Migrations\EnforceInventoryBalanceInvariants())->up();
 
 if (!$apps->tableExists('inventory_layers')) {
     throw new RuntimeException('Migration did not create inventory_layers.');

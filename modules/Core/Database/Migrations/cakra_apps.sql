@@ -4012,6 +4012,18 @@ INSERT IGNORE INTO `document_number_types`
   (`document_type`,`prefix`,`is_active`,`created_at`,`updated_at`)
 VALUES ('cash_transfer','CT',1,NOW(),NOW());
 
+
+ALTER TABLE inventory_balances
+    ADD CONSTRAINT chk_inventory_balances_quantity_invariant
+    CHECK (
+        quantity_on_hand >= 0
+        AND quantity_reserved >= 0
+        AND quantity_available >= 0
+        AND unit_cost >= 0
+        AND quantity_reserved <= quantity_on_hand
+        AND quantity_available = quantity_on_hand - quantity_reserved
+    );
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

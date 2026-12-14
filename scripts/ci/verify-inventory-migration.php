@@ -21,9 +21,11 @@ CodeIgniter\Boot::bootConsole($pathsConfig);
 // Composer intentionally excludes migration classes from optimized classmaps.
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_EnforceInventoryBalanceInvariants.php';
 
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
+(new Modules\Core\Database\Migrations\EnforceInventoryBalanceInvariants())->up();
 
 $apps = Config\Database::connect('apps');
 $location = $apps->query(
@@ -192,4 +194,25 @@ if (
     throw new RuntimeException('Inventory balance/cost-layer reconciliation smoke test failed.');
 }
 
-echo "Generic inventory migration and non-lot FIFO/layer reconciliation smoke tests passed.\n";
+$rejectedNegativeBalance = false;
+try {
+    $result = $apps->query(
+        'UPDATE inventory_balances
+         SET quantity_on_hand = -1, quantity_available = -1
+         WHERE organization_id = ?
+           AND organization_unit_id = ?
+           AND location_id = ?
+           AND product_id = ?
+           AND batch_id IS NULL',
+        [$organizationId, $unitId, $locationId, $productId]
+    );
+    $rejectedNegativeBalance = $result === false;
+} catch (Throwable $exception) {
+    $rejectedNegativeBalance = true;
+}
+
+if (!$rejectedNegativeBalance) {
+    throw new RuntimeException('Inventory CHECK constraint did not reject negative stock.');
+}
+
+echo "Generic inventory migrations, non-lot FIFO/layer reconciliation, and CHECK constraint smoke tests passed.\n";
