@@ -110,6 +110,19 @@ class FinanceApiController extends ApiController
             }
 
             $financeService = new FinanceService();
+            if (isset($data['allocations']) && is_array($data['allocations']) && $data['allocations'] !== []) {
+                $result = $financeService->createSupplierPaymentWithAllocations(
+                    $data,
+                    $data['allocations'],
+                    $userId
+                );
+
+                return $this->apiOk(
+                    $result,
+                    'Pembayaran supplier berhasil dicatat dan dialokasikan ke beberapa invoice.'
+                );
+            }
+
             if (!empty($data['purchase_invoice_id'])) {
                 $result = $financeService->createSupplierPaymentForInvoice(
                     $data,
