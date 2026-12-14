@@ -131,8 +131,10 @@ final class GeneralizeInventoryLedger extends Migration
                 $apps->query("ALTER TABLE `{$table}` DROP FOREIGN KEY `{$foreignKey}`");
             }
 
-            $apps->query("UPDATE `{$table}` SET batch_id = NULL WHERE batch_id = 0");
+            // The legacy schema declares batch_id NOT NULL DEFAULT 0.
+            // Make it nullable before converting the sentinel, otherwise MySQL rejects the UPDATE.
             $apps->query("ALTER TABLE `{$table}` MODIFY batch_id BIGINT UNSIGNED NULL DEFAULT NULL");
+            $apps->query("UPDATE `{$table}` SET batch_id = NULL WHERE batch_id = 0");
         }
 
         if ($apps->tableExists('inventory_layers')) {
@@ -141,6 +143,9 @@ final class GeneralizeInventoryLedger extends Migration
                     $apps->query("ALTER TABLE inventory_layers DROP FOREIGN KEY `{$foreignKey}`");
                 }
             }
+            // Existing installs may still have batch_id NOT NULL DEFAULT 0.
+            // Convert the column before normalizing the legacy sentinel.
+            $apps->query('ALTER TABLE inventory_layers MODIFY batch_id BIGINT UNSIGNED NULL DEFAULT NULL');
             $apps->query('UPDATE inventory_layers SET batch_id = NULL WHERE batch_id = 0');
             $apps->query("
                 ALTER TABLE inventory_layers
