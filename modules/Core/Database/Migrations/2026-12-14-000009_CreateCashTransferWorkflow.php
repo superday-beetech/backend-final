@@ -129,10 +129,14 @@ final class CreateCashTransferWorkflow extends Migration
 
         $now = date('Y-m-d H:i:s');
         $apps->query(
-            'INSERT IGNORE INTO document_number_types
+            'INSERT INTO document_number_types
                 (document_type, prefix, is_active, created_at, updated_at)
-             VALUES (?, ?, 1, ?, ?)',
-            ['cash_transfer', 'CT', $now, $now]
+             VALUES (?, ?, 1, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                prefix = VALUES(prefix),
+                is_active = 1,
+                updated_at = VALUES(updated_at)',
+            ['cash_transfer', 'CFT', $now, $now]
         );
     }
 
