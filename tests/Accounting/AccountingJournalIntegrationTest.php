@@ -1117,4 +1117,69 @@ final class AccountingJournalIntegrationTest extends TestCase
             self::TENANT
         ));
     }
+    public function testDistributionDeliveryAndSalesReturnPostBalancedLinkedJournals(): void
+    {
+        $service = $this->service();
+
+        $deliveryJournalId = $this->inTransaction(fn () => $service->postDistributionDelivery(
+            501,
+            'DLV-2026-000501',
+            '2026-12-14',
+            77,
+            '1000.00',
+            '110.00',
+            '600.00',
+            1,
+            self::TENANT
+        ));
+
+        $returnJournalId = $this->inTransaction(fn () => $service->postDistributionSalesReturn(
+            601,
+            'SR-601',
+            '2026-12-14',
+            501,
+            77,
+            '555.00',
+            '300.00',
+            1,
+            self::TENANT
+        ));
+
+        $delivery = self::$db->table('journal_entries')->where('id', $deliveryJournalId)->get()->getRowArray();
+        $return = self::$db->table('journal_entries')->where('id', $returnJournalId)->get()->getRowArray();
+
+        self::assertSame('posted', $delivery['status']);
+        self::assertSame('posted', $return['status']);
+        self::assertSame($deliveryJournalId, (int) $return['reversed_from_id']);
+        self::assertSame($returnJournalId, $this->inTransaction(fn () => $service->postDistributionSalesReturn(
+            601,
+            'SR-601',
+            '2026-12-14',
+            501,
+            77,
+            '555.00',
+            '300.00',
+            1,
+            self::TENANT
+        )));
+
+        foreach ([$deliveryJournalId, $returnJournalId] as $journalId) {
+            $totals = self::$db->query(
+                'SELECT SUM(debit) AS debit_total, SUM(credit) AS credit_total
+                   FROM journal_lines
+                  WHERE journal_entry_id = ?',
+                [$journalId]
+            )->getRowArray();
+
+            self::assertEqualsWithDelta(
+                (float) $totals['debit_total'],
+                (float) $totals['credit_total'],
+                0.01
+            );
+        }
+
+        self::assertEqualsWithDelta(555.00, (float) $return['total_debit'], 0.01);
+        self::assertEqualsWithDelta(555.00, (float) $return['total_credit'], 0.01);
+    }
+
 }
