@@ -333,6 +333,45 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->countAllResults());
     }
 
+    public function testCashTransferPostsBalancedMovementAndFee(): void
+    {
+        $journalId = $this->inTransaction(fn () => $this->service()->postCashTransfer(
+            901,
+            'CT-TEST-901',
+            '2026-12-14',
+            'cash',
+            'transfer',
+            '500.00',
+            '2.50',
+            'cash',
+            1,
+            self::TENANT
+        ));
+
+        $header = self::$db->table('journal_entries')
+            ->where('id', $journalId)
+            ->get()->getRowArray();
+        $lines = self::$db->table('journal_lines')
+            ->where('journal_entry_id', $journalId)
+            ->orderBy('line_number', 'ASC')
+            ->get()->getResultArray();
+
+        self::assertSame('posted', $header['status']);
+        self::assertCount(4, $lines);
+        self::assertSame('502.50', number_format((float) $header['total_debit'], 2, '.', ''));
+        self::assertSame('502.50', number_format((float) $header['total_credit'], 2, '.', ''));
+        self::assertEqualsWithDelta(
+            502.50,
+            array_sum(array_map(static fn (array $line): float => (float) $line['debit'], $lines)),
+            0.001
+        );
+        self::assertEqualsWithDelta(
+            502.50,
+            array_sum(array_map(static fn (array $line): float => (float) $line['credit'], $lines)),
+            0.001
+        );
+    }
+
     public function testDraftJournalLinesRemainEditableUntilPosting(): void
     {
         $service = $this->service();
