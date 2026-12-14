@@ -328,10 +328,46 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->where('id', $journalId)
             ->update(['description' => 'Tidak boleh diubah']));
 
-        $lineId = (int) self::$db->table('journal_lines')
-            ->select('id')
+        $existingLine = self::$db->table('journal_lines')
+            ->select('id, account_id')
             ->where('journal_entry_id', $journalId)
-            ->get()->getRowArray()['id'];
+            ->get()->getRowArray();
+        $lineId = (int) $existingLine['id'];
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_lines')->insert([
+            'journal_entry_id' => $journalId,
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'line_number' => 999,
+            'account_id' => (int) $existingLine['account_id'],
+            'debit' => '0.01',
+            'credit' => '0.00',
+            'description' => 'Tidak boleh menambah baris ke jurnal posted',
+        ]));
+
+        $period = self::$db->table('journal_entries')
+            ->select('period_id, journal_date')
+            ->where('id', $journalId)
+            ->get()->getRowArray();
+
+        $this->assertDatabaseFailure(fn () => self::$db->table('journal_entries')->insert([
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'journal_number' => 'BAD-POSTED-INSERT',
+            'journal_date' => $period['journal_date'],
+            'period_id' => (int) $period['period_id'],
+            'description' => 'Direct posted insert must fail',
+            'source_type' => 'expense',
+            'source_id' => 999,
+            'source_number' => 'EXP-999',
+            'journal_code' => 'expense_post',
+            'total_debit' => '1.00',
+            'total_credit' => '1.00',
+            'status' => 'posted',
+            'posted_at' => date('Y-m-d H:i:s'),
+            'posted_by' => 1,
+            'created_by' => 1,
+        ]));
 
         $this->assertDatabaseFailure(fn () => self::$db->table('journal_lines')
             ->where('id', $lineId)
