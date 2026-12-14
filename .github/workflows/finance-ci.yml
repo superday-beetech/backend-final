@@ -61,6 +61,16 @@ jobs:
           mysql --host=127.0.0.1 --user=root cakra -e "CREATE TABLE tbl_settings (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, organization_id BIGINT UNSIGNED NULL, unit_id BIGINT UNSIGNED NULL, input_type VARCHAR(30) NOT NULL, options TEXT NULL, show_editor VARCHAR(10) NULL, label VARCHAR(191) NULL, value TEXT NULL, class VARCHAR(191) NULL, validation TEXT NULL, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME NULL, type VARCHAR(50) NULL, deleted TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;"
           sed -i "s/'hostname'     => 'localhost'/'hostname'     => '127.0.0.1'/g" app/Config/Database.php
 
+      - name: Verify accounting guards in canonical database dump
+        shell: bash
+        run: |
+          trigger_count=$(mysql --host=127.0.0.1 --user=root --database=cakra_apps -Nse "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = 'cakra_apps' AND TRIGGER_NAME IN ('trg_journal_entries_no_posted_insert','trg_journal_entries_guard_update','trg_journal_entries_no_posted_delete','trg_journal_lines_guard_insert','trg_journal_lines_guard_update','trg_journal_lines_guard_delete','trg_coa_account_type_guard_insert','trg_coa_account_type_guard_update','trg_account_types_guard_update','trg_account_types_guard_delete','trg_cash_transfers_guard_insert','trg_cash_transfers_guard_update','trg_cash_transfers_guard_delete')")
+          test "$trigger_count" -eq 13
+          cash_transfer_default=$(mysql --host=127.0.0.1 --user=root --database=cakra_apps -Nse "SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'cakra_apps' AND TABLE_NAME = 'cash_transfers' AND COLUMN_NAME = 'status'")
+          test "$cash_transfer_default" = "draft"
+          cash_transfer_prefix=$(mysql --host=127.0.0.1 --user=root --database=cakra_apps -Nse "SELECT prefix FROM document_number_types WHERE document_type = 'cash_transfer'")
+          test "$cash_transfer_prefix" = "CT"
+
       - name: Run generic inventory migration against MySQL 8.4
         run: php scripts/run-generalized-inventory-migration.php
 
