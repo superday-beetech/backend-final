@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Inventory\Services\InventoryBalanceService;
+use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 
@@ -716,6 +717,69 @@ class DeliveryService
                     'Tidak ada barang yang dapat dikirim.'
                 );
             }
+
+            // Post revenue, output tax and batch-cost COGS atomically with stock.
+            $deliveryLines = $this->db->query(
+                'SELECT di.quantity_dispatched, oi.quantity AS ordered_quantity,
+                        oi.subtotal AS item_subtotal
+                   FROM delivery_items di
+                   INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
+                  WHERE di.delivery_id = ?
+                  ORDER BY di.id ASC',
+                [$deliveryId]
+            )->getResultArray();
+
+            $deliveredItemSubtotal = 0.0;
+            foreach ($deliveryLines as $line) {
+                $orderedQuantity = (float) $line['ordered_quantity'];
+                if ($orderedQuantity <= 0) {
+                    throw new RuntimeException('Kuantitas pesanan tidak valid untuk pengakuan akuntansi.');
+                }
+                $deliveredItemSubtotal += ((float) $line['item_subtotal'] / $orderedQuantity)
+                    * (float) $line['quantity_dispatched'];
+            }
+
+            $allItemSubtotal = 0.0;
+            $itemDiscountTotal = 0.0;
+            foreach ($orderItems as $item) {
+                $allItemSubtotal += (float) $item['subtotal'];
+                $itemDiscountTotal += (float) $item['discount_amount'];
+            }
+            if ($allItemSubtotal <= 0 || $deliveredItemSubtotal <= 0) {
+                throw new InvalidArgumentException('Pengiriman tidak memiliki nilai penjualan bersih yang dapat diakui.');
+            }
+
+            $headerDiscount = max(0.0, (float) $order['discount_amount'] - $itemDiscountTotal);
+            $netRevenue = max(0.0, $deliveredItemSubtotal
+                - ($headerDiscount * ($deliveredItemSubtotal / $allItemSubtotal)));
+            $totalNetOrder = max(0.0, (float) $order['subtotal'] - (float) $order['discount_amount']);
+            if ($totalNetOrder <= 0 || $netRevenue <= 0) {
+                throw new InvalidArgumentException('Nilai bersih pesanan tidak valid untuk pengakuan pendapatan.');
+            }
+
+            $taxAmount = (float) $order['tax_amount'] * ($netRevenue / $totalNetOrder);
+            $cogsRow = $this->db->query(
+                'SELECT COALESCE(SUM(di.quantity_dispatched * pb.unit_cost), 0) AS total
+                   FROM delivery_items di
+                   INNER JOIN product_batches pb
+                     ON pb.id = di.batch_id
+                    AND pb.organization_id = ?
+                    AND pb.organization_unit_id = ?
+                  WHERE di.delivery_id = ?',
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $deliveryId]
+            )->getRowArray();
+
+            (new AccountingService($this->db))->postDistributionDelivery(
+                $deliveryId,
+                (string) $delivery['delivery_number'],
+                (string) $delivery['delivery_date'],
+                (int) $order['customer_id'],
+                number_format($netRevenue, 2, '.', ''),
+                number_format($taxAmount, 2, '.', ''),
+                number_format((float) ($cogsRow['total'] ?? 0), 2, '.', ''),
+                $userId,
+                $tenant
+            );
 
             $this->db->table('deliveries')
                 ->where('id', $deliveryId)
