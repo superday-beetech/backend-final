@@ -211,7 +211,8 @@ final class StockAllocator
                 $productId,
                 null,
                 $originalQuantityBase,
-                $issueMethod
+                $issueMethod,
+                $inventoryPolicy['costing_method']
             );
 
             $layerCost = 0.0;
@@ -459,7 +460,8 @@ final class StockAllocator
                     $productId,
                     (int) $batch['id'],
                     $allocatedBase,
-                    $issueMethod
+                    $issueMethod,
+                    $inventoryPolicy['costing_method']
                 );
                 $consumedCost = 0.0;
                 foreach ($consumedLayers as $consumedLayer) {
