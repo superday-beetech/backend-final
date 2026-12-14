@@ -1176,7 +1176,7 @@ final class AccountingService
         $payments = $this->db->query(
             "SELECT cp.id, cp.payment_number, cp.payment_date, cp.customer_id,
                     cp.sale_id, cp.amount, cp.payment_method, cp.notes,
-                    s.sale_number
+                    s.sale_number, s.customer_id AS sale_customer_id
              FROM customer_payments cp
              INNER JOIN sales s
                 ON s.id = cp.sale_id
@@ -1185,6 +1185,8 @@ final class AccountingService
              WHERE cp.organization_id = ?
                AND cp.organization_unit_id = ?
                AND cp.sale_id IS NOT NULL
+               AND cp.distribution_order_id IS NULL
+               AND s.status = 'posted'
                AND COALESCE(cp.notes, '') <> CONCAT('Pembayaran POS ', s.sale_number)
              ORDER BY cp.payment_date ASC, cp.id ASC",
             [$tenant['organization_id'], $tenant['organization_unit_id']]
@@ -1204,6 +1206,10 @@ final class AccountingService
                 $tenant,
                 $userId
             ): void {
+                if ((int) $payment['customer_id'] !== (int) $payment['sale_customer_id']) {
+                    throw DomainException::conflict('Pelanggan pada pembayaran tidak sesuai dengan pelanggan penjualan asal.');
+                }
+
                 $this->postCustomerPayment(
                     (int) $payment['id'],
                     (int) $payment['sale_id'],
