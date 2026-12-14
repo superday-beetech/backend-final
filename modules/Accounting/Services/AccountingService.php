@@ -527,12 +527,12 @@ final class AccountingService
                            AND cp.customer_id = ?
                     )',
                 [
-                    'customer_payment',
-                    'customer_payment_post',
-                    'posted',
                     $distributionOrderId,
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
+                    'customer_payment',
+                    'customer_payment_post',
+                    'posted',
                     $customerId,
                 ]
             )->getRowArray();
