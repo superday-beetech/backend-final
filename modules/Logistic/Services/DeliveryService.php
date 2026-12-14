@@ -721,7 +721,7 @@ class DeliveryService
             // Post revenue, output tax and batch-cost COGS atomically with stock.
             $deliveryLines = $this->db->query(
                 'SELECT di.quantity_dispatched, oi.quantity AS ordered_quantity,
-                        oi.subtotal AS item_subtotal, oi.discount_amount AS item_discount
+                        oi.subtotal AS item_subtotal
                    FROM delivery_items di
                    INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
                   WHERE di.delivery_id = ?
@@ -735,9 +735,8 @@ class DeliveryService
                 if ($orderedQuantity <= 0) {
                     throw new RuntimeException('Kuantitas pesanan tidak valid untuk pengakuan akuntansi.');
                 }
-                $deliveredItemSubtotal += (
-                    ((float) $line['item_subtotal'] - (float) $line['item_discount']) / $orderedQuantity
-                ) * (float) $line['quantity_dispatched'];
+                $deliveredItemSubtotal += ((float) $line['item_subtotal'] / $orderedQuantity)
+                    * (float) $line['quantity_dispatched'];
             }
 
             $allItemSubtotal = 0.0;
@@ -751,12 +750,11 @@ class DeliveryService
             }
 
             $headerDiscount = max(0.0, (float) $order['discount_amount'] - $itemDiscountTotal);
-            $netBeforeHeaderDiscount = max(0.0, $allItemSubtotal - $itemDiscountTotal);
-            if ($netBeforeHeaderDiscount <= 0) {
+            if ($allItemSubtotal <= 0) {
                 throw new InvalidArgumentException('Dasar alokasi diskon pesanan tidak valid.');
             }
             $netRevenue = max(0.0, $deliveredItemSubtotal
-                - ($headerDiscount * ($deliveredItemSubtotal / $netBeforeHeaderDiscount)));
+                - ($headerDiscount * ($deliveredItemSubtotal / $allItemSubtotal)));
             $totalNetOrder = max(0.0, (float) $order['subtotal'] - (float) $order['discount_amount']);
             if ($totalNetOrder <= 0 || $netRevenue <= 0) {
                 throw new InvalidArgumentException('Nilai bersih pesanan tidak valid untuk pengakuan pendapatan.');
