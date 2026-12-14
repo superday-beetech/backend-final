@@ -17,12 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CI_ENVIRONMENT: testing
+      ACN_ACCOUNTING_TEST_DB: cakra_apps_test
     services:
       mysql:
         image: mysql:8.4
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: yes
-          MYSQL_DATABASE: cakra_apps
+          MYSQL_DATABASE: cakra_apps_test
         ports:
           - 3306:3306
         options: >-
