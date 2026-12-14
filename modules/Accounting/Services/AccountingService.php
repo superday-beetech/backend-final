@@ -2394,7 +2394,8 @@ final class AccountingService
         }
 
         $deliveryLines = $this->db->query(
-            'SELECT di.quantity_dispatched, oi.quantity, oi.subtotal
+            'SELECT di.quantity_dispatched, oi.quantity, oi.subtotal,
+                    oi.discount_amount AS item_discount
                FROM delivery_items di
                INNER JOIN distribution_items oi ON oi.id = di.distribution_item_id
               WHERE di.delivery_id = ?
@@ -2408,8 +2409,9 @@ final class AccountingService
             if ($orderedQuantity <= 0) {
                 throw DomainException::validation('Kuantitas item Delivery tidak valid untuk backfill.');
             }
-            $deliveredSubtotal += ((float) $line['subtotal'] / $orderedQuantity)
-                * (float) $line['quantity_dispatched'];
+            $deliveredSubtotal += (
+                ((float) $line['subtotal'] - (float) $line['item_discount']) / $orderedQuantity
+            ) * (float) $line['quantity_dispatched'];
         }
 
         $allSubtotal = (float) $allItemSubtotal;
@@ -2421,9 +2423,13 @@ final class AccountingService
             0.0,
             (float) $delivery['discount_amount'] - (float) $itemDiscountTotal
         );
+        $netBeforeHeaderDiscount = $allSubtotal - (float) $itemDiscountTotal;
+        if ($netBeforeHeaderDiscount <= 0) {
+            throw DomainException::validation('Dasar alokasi diskon pesanan tidak valid untuk backfill Delivery.');
+        }
         $netRevenue = max(
             0.0,
-            $deliveredSubtotal - ($headerDiscount * ($deliveredSubtotal / $allSubtotal))
+            $deliveredSubtotal - ($headerDiscount * ($deliveredSubtotal / $netBeforeHeaderDiscount))
         );
         $totalNetOrder = max(
             0.0,
