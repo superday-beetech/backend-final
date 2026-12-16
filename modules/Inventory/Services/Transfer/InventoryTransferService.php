@@ -12,6 +12,7 @@ use Modules\Core\Config\DatabaseConnect;
 use Modules\Inventory\Models\StockMovementModel;
 use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
+use Modules\Inventory\Services\Support\InventoryIssueStrategyResolver;
 use Modules\Inventory\Services\InventoryScopeService;
 use Modules\Inventory\Services\Support\InventoryTenantContext;
 use Modules\Inventory\Services\Support\InventoryValidationHelpers;
@@ -370,6 +371,7 @@ class InventoryTransferService
 
                 // Pindahkan layer biaya yang benar-benar terpakai agar FIFO/FEFO dan
                 // nilai persediaan tetap sama setelah perpindahan lokasi.
+                $issueStrategy = InventoryIssueStrategyResolver::resolve($policy['issue_strategy']);
                 $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $tenant['organization_id'],
                     $tenant['organization_unit_id'],
@@ -377,8 +379,8 @@ class InventoryTransferService
                     $productId,
                     $batchId,
                     $quantity,
-                    InventoryBalanceService::METHOD_FIFO,
-                    $policy['costing_method'] === 'weighted_average' ? 'weighted_average' : 'fifo'
+                    $issueStrategy,
+                    $policy['costing_method']
                 );
 
                 $isWeightedAverage = $policy['costing_method'] === 'weighted_average';
