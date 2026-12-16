@@ -15,6 +15,7 @@ use Modules\Inventory\Models\StockOpnameModel;
 use Modules\Inventory\Models\StockOpnameItemModel;
 use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
+use Modules\Inventory\Services\Support\InventoryIssueStrategyResolver;
 use Modules\Accounting\Services\AccountingService;
 use Modules\Inventory\Services\InventoryScopeService;
 use Modules\Inventory\Services\Support\InventoryTenantContext;
@@ -695,11 +696,7 @@ class StockOpnameService
                         2
                     );
                 } elseif ($difference < 0) {
-                    $issueStrategy = match ($policy['issue_strategy']) {
-                        'fefo' => InventoryBalanceService::METHOD_FEFO,
-                        'manual' => 'MANUAL',
-                        default => InventoryBalanceService::METHOD_FIFO,
-                    };
+                    $issueStrategy = InventoryIssueStrategyResolver::resolve($policy['issue_strategy']);
                     $consumedLayers = $this->inventoryBalances->consumeInventory(
                         $tenant['organization_id'],
                         $tenant['organization_unit_id'],
