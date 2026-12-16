@@ -215,4 +215,78 @@ if (!$rejectedNegativeBalance) {
     throw new RuntimeException('Inventory CHECK constraint did not reject negative stock.');
 }
 
-echo "Generic inventory migrations, non-lot FIFO/layer reconciliation, and CHECK constraint smoke tests passed.\n";
+// Verify moving weighted-average receipt costing and issue valuation on the same
+// non-lot identity after the FIFO and stock-opname reconciliation checks.
+$inventory->receiveInventory(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    3,
+    10,
+    '2026-03-01 08:00:00'
+);
+$inventory->receiveInventory(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    4,
+    20,
+    '2026-04-01 08:00:00'
+);
+
+$weightedBalance = $apps->query(
+    'SELECT quantity_on_hand, quantity_available, unit_cost
+     FROM inventory_balances
+     WHERE organization_id = ?
+       AND organization_unit_id = ?
+       AND location_id = ?
+       AND product_id = ?
+       AND batch_id IS NULL',
+    [$organizationId, $unitId, $locationId, $productId]
+)->getRowArray();
+
+if (
+    $weightedBalance === null
+    || abs((float) $weightedBalance['quantity_on_hand'] - 8) > 0.0005
+    || abs((float) $weightedBalance['unit_cost'] - 17.5) > 0.0005
+) {
+    throw new RuntimeException('Weighted-average receipt smoke test failed: expected 8 units at average cost 17.5.');
+}
+
+$weightedConsumed = $inventory->consumeInventory(
+    $organizationId,
+    $unitId,
+    $locationId,
+    $productId,
+    null,
+    2,
+    Modules\\Inventory\\Services\\InventoryBalanceService::METHOD_FIFO,
+    'weighted_average'
+);
+$weightedConsumedCost = array_sum(array_column($weightedConsumed, 'total_cost'));
+
+$weightedAfterIssue = $apps->query(
+    'SELECT quantity_on_hand, quantity_available, unit_cost
+     FROM inventory_balances
+     WHERE organization_id = ?
+       AND organization_unit_id = ?
+       AND location_id = ?
+       AND product_id = ?
+       AND batch_id IS NULL',
+    [$organizationId, $unitId, $locationId, $productId]
+)->getRowArray();
+
+if (
+    abs($weightedConsumedCost - 35) > 0.0005
+    || $weightedAfterIssue === null
+    || abs((float) $weightedAfterIssue['quantity_on_hand'] - 6) > 0.0005
+    || abs((float) $weightedAfterIssue['unit_cost'] - 17.5) > 0.0005
+) {
+    throw new RuntimeException('Weighted-average issue smoke test failed: expected 2 units at 17.5 and 6 units remaining.');
+}
+
+echo "Generic inventory migrations, non-lot FIFO, weighted-average costing/layer reconciliation, and CHECK constraint smoke tests passed.\n";
