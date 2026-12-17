@@ -264,7 +264,7 @@ $weightedConsumed = $inventory->consumeInventory(
     $productId,
     null,
     2,
-    Modules\\Inventory\\Services\\InventoryBalanceService::METHOD_FIFO,
+    \Modules\Inventory\Services\InventoryBalanceService::METHOD_FIFO,
     'weighted_average'
 );
 $weightedConsumedCost = array_sum(array_column($weightedConsumed, 'total_cost'));
