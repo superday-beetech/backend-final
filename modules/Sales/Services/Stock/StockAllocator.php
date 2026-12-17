@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Modules\Core\Exceptions\InsufficientStockException;
 use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
+use Modules\Inventory\Services\Support\InventoryIssueStrategyResolver;
 use Modules\Sales\Services\Support\SaleClock;
 use Modules\Sales\Services\Support\SaleLogger;
 use Modules\Sales\Services\Support\SaleValidator;
@@ -200,9 +201,7 @@ final class StockAllocator
                 throw new InsufficientStockException($productId);
             }
 
-            $issueMethod = $inventoryPolicy['issue_strategy'] === 'fefo'
-                ? InventoryBalanceService::METHOD_FEFO
-                : InventoryBalanceService::METHOD_FIFO;
+            $issueMethod = InventoryIssueStrategyResolver::resolve($inventoryPolicy['issue_strategy']);
 
             $consumedLayers = $this->inventoryBalances->consumeInventory(
                 $saleOrgId,
@@ -450,9 +449,7 @@ final class StockAllocator
                     );
                 }
 
-                $issueMethod = $inventoryPolicy['issue_strategy'] === 'fefo'
-                    ? InventoryBalanceService::METHOD_FEFO
-                    : InventoryBalanceService::METHOD_FIFO;
+                $issueMethod = InventoryIssueStrategyResolver::resolve($inventoryPolicy['issue_strategy']);
                 $consumedLayers = $this->inventoryBalances->consumeInventory(
                     $saleOrgId,
                     $saleUnitId,
