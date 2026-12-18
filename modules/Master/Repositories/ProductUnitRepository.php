@@ -303,6 +303,9 @@ class ProductUnitRepository
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $productUnitsTable = $this->db->prefixTable('product_units');
+        $unitsTable = $this->db->prefixTable('units');
+        $productPricesTable = $this->db->prefixTable('product_prices');
 
         $sql = "
             SELECT
@@ -314,7 +317,7 @@ class ProductUnitRepository
                 u.abbreviation AS unit_abbreviation,
                 (
                     SELECT pp.price
-                    FROM product_prices pp
+                    FROM {$productPricesTable} pp
                     WHERE pp.product_id = pu.product_id
                       AND pp.unit_id = pu.unit_id
                       AND pp.customer_key = ?
@@ -325,8 +328,8 @@ class ProductUnitRepository
                     ORDER BY pp.min_qty DESC, pp.valid_from DESC, pp.id DESC
                     LIMIT 1
                 ) AS selling_price
-            FROM product_units pu
-            INNER JOIN units u ON u.id = pu.unit_id
+            FROM {$productUnitsTable} pu
+            INNER JOIN {$unitsTable} u ON u.id = pu.unit_id
             WHERE pu.product_id IN ({$placeholders})
               AND pu.is_active = 1
               AND pu.is_sale_unit = 1
