@@ -1,0 +1,314 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\\Pharmacy\\Services;
+
+use Config\\Database;
+use InvalidArgumentException;
+use Modules\\Core\\Config\\DatabaseConnect;
+use Modules\\Core\\Services\\OrganizationContextService;
+use RuntimeException;
+use Throwable;
+
+class PrescriptionService
+{
+    private $db;
+
+    public function __construct()
+    {
+        $this->db = Database::connect(config(DatabaseConnect::class)->con);
+    }
+
+    private function context(): array
+    {
+        $user = service('authResolver')->getAuthenticatedUser();
+        $userId = (int) ($user?->id ?? 0);
+        if ($userId < 1) {
+            throw new RuntimeException('User tidak terautentikasi.');
+        }
+
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $orgId = (int) ($context['organization']['id'] ?? 0);
+        $unitId = (int) ($context['unit']['id'] ?? 0);
+        if ($orgId < 1 || $unitId < 1) {
+            throw new RuntimeException('Konteks organisasi dan unit aktif wajib dipilih.');
+        }
+
+        $settings = (new PharmacyOperatingModeService())->getSettings();
+        if (!$settings['patient_service_enabled']) {
+            throw new InvalidArgumentException('Layanan pasien belum diaktifkan pada pengaturan unit farmasi.');
+        }
+
+        return [$orgId, $unitId, $userId, $settings];
+    }
+
+    public function list(array $filters = []): array
+    {
+        [$orgId, $unitId] = $this->context();
+        $builder = $this->db->table('prescriptions p')
+            ->select('p.id, p.prescription_number, p.prescription_date, p.status, p.patient_name, p.patient_age, p.patient_gender, p.doctor_name, p.customer_id, p.sale_id, p.created_at')
+            ->where('p.organization_id', $orgId)
+            ->where('p.organization_unit_id', $unitId);
+
+        $status = trim((string) ($filters['status'] ?? ''));
+        if ($status !== '') {
+            $builder->where('p.status', $status);
+        }
+        $keyword = trim((string) ($filters['search'] ?? ''));
+        if ($keyword !== '') {
+            $builder->groupStart()
+                ->like('p.prescription_number', $keyword)
+                ->orLike('p.patient_name', $keyword)
+                ->orLike('p.doctor_name', $keyword)
+            ->groupEnd();
+        }
+
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = max(10, min(100, (int) ($filters['per_page'] ?? 20)));
+        $total = (clone $builder)->countAllResults();
+        $items = $builder->orderBy('p.prescription_date', 'DESC')
+            ->orderBy('p.id', 'DESC')
+            ->limit($perPage, ($page - 1) * $perPage)
+            ->get()->getResultArray();
+
+        return [
+            'items' => $items,
+            'pagination' => [
+                'current_page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
+    public function detail(int $id): array
+    {
+        [$orgId, $unitId] = $this->context();
+        $header = $this->db->table('prescriptions p')
+            ->select('p.*')
+            ->where('p.id', $id)
+            ->where('p.organization_id', $orgId)
+            ->where('p.organization_unit_id', $unitId)
+            ->get()->getRowArray();
+
+        if (!$header) {
+            throw new InvalidArgumentException('Resep tidak ditemukan.');
+        }
+
+        $header['items'] = $this->db->table('prescription_items pi')
+            ->select('pi.*, p.name AS product_name, p.sku, u.name AS unit_name')
+            ->join('products p', 'p.id = pi.product_id')
+            ->join('units u', 'u.id = pi.unit_id', 'left')
+            ->where('pi.prescription_id', $id)
+            ->orderBy('pi.sort_order', 'ASC')
+            ->orderBy('pi.id', 'ASC')
+            ->get()->getResultArray();
+
+        return $header;
+    }
+
+    public function create(array $input): array
+    {
+        [$orgId, $unitId, $userId] = $this->context();
+        $items = $input['items'] ?? null;
+        if (!is_array($items) || $items === []) {
+            throw new InvalidArgumentException('Resep wajib memiliki minimal satu item obat.');
+        }
+
+        $patientName = trim((string) ($input['patient_name'] ?? ''));
+        if ($patientName === '') {
+            throw new InvalidArgumentException('Nama pasien wajib diisi.');
+        }
+
+        $doctorId = isset($input['doctor_id']) && $input['doctor_id'] !== '' ? (int) $input['doctor_id'] : null;
+        $doctor = null;
+        if ($doctorId !== null) {
+            $doctor = $this->db->table('doctors')->where('id', $doctorId)->where('is_active', 1)->get()->getRowArray();
+            if (!$doctor) {
+                throw new InvalidArgumentException('Dokter tidak ditemukan atau tidak aktif.');
+            }
+        }
+
+        $customerId = isset($input['customer_id']) && $input['customer_id'] !== '' ? (int) $input['customer_id'] : null;
+        if ($customerId !== null) {
+            $customer = $this->db->table('customers')->where('id', $customerId)
+                ->groupStart()->where('organization_id', $orgId)->orWhere('organization_id', null)->groupEnd()
+                ->where('is_active', 1)->get()->getRowArray();
+            if (!$customer) {
+                throw new InvalidArgumentException('Data pelanggan/pasien tidak ditemukan.');
+            }
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $date = (string) ($input['prescription_date'] ?? date('Y-m-d'));
+        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $date) {
+            throw new InvalidArgumentException('Tanggal resep tidak valid.');
+        }
+
+        $this->db->transBegin();
+        try {
+            $number = 'RX-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(4)));
+            $this->db->table('prescriptions')->insert([
+                'prescription_number' => $number,
+                'customer_id' => $customerId,
+                'doctor_id' => $doctorId,
+                'doctor_name' => $doctor['name'] ?? trim((string) ($input['doctor_name'] ?? '')) ?: null,
+                'doctor_sip_number' => $doctor['sip_number'] ?? trim((string) ($input['doctor_sip_number'] ?? '')) ?: null,
+                'patient_name' => $patientName,
+                'patient_age' => trim((string) ($input['patient_age'] ?? '')) ?: null,
+                'patient_gender' => trim((string) ($input['patient_gender'] ?? '')) ?: null,
+                'prescription_date' => $date,
+                'status' => 'pending',
+                'notes' => trim((string) ($input['notes'] ?? '')) ?: null,
+                'created_by' => $userId,
+                'updated_by' => $userId,
+                'created_at' => $now,
+                'updated_at' => $now,
+                'organization_id' => $orgId,
+                'organization_unit_id' => $unitId,
+            ]);
+            $prescriptionId = (int) $this->db->insertID();
+
+            $seenProducts = [];
+            foreach ($items as $index => $item) {
+                if (!is_array($item)) {
+                    throw new InvalidArgumentException('Format item resep tidak valid.');
+                }
+                $productId = (int) ($item['product_id'] ?? 0);
+                $unitIdItem = (int) ($item['unit_id'] ?? 0);
+                $quantity = (float) ($item['quantity'] ?? 0);
+                $factor = (float) ($item['conversion_factor'] ?? 1);
+                if ($productId < 1 || $unitIdItem < 1 || $quantity <= 0 || $factor <= 0) {
+                    throw new InvalidArgumentException('Produk, satuan, jumlah, dan faktor konversi resep wajib valid.');
+                }
+                if (isset($seenProducts[$productId])) {
+                    throw new InvalidArgumentException('Satu produk hanya boleh muncul satu kali dalam resep; gabungkan jumlahnya.');
+                }
+                $seenProducts[$productId] = true;
+
+                $product = $this->db->table('products')
+                    ->select('id')
+                    ->where('id', $productId)
+                    ->where('is_active', 1)
+                    ->where('deleted_at', null)
+                    ->groupStart()->where('organization_id', $orgId)->orWhere('organization_id', null)->groupEnd()
+                    ->get()->getRowArray();
+                if (!$product) {
+                    throw new InvalidArgumentException('Produk resep tidak ditemukan atau tidak aktif.');
+                }
+
+                $this->db->table('prescription_items')->insert([
+                    'prescription_id' => $prescriptionId,
+                    'product_id' => $productId,
+                    'unit_id' => $unitIdItem,
+                    'quantity' => $quantity,
+                    'conversion_factor' => $factor,
+                    'dosage_instruction' => trim((string) ($item['dosage_instruction'] ?? '')) ?: null,
+                    'usage_instruction' => trim((string) ($item['usage_instruction'] ?? '')) ?: null,
+                    'notes' => trim((string) ($item['notes'] ?? '')) ?: null,
+                    'sort_order' => (int) $index,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+
+            if (!$this->db->transStatus()) {
+                throw new RuntimeException('Gagal menyimpan resep.');
+            }
+            $this->db->transCommit();
+            return $this->detail($prescriptionId);
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function review(int $id, array $input): array
+    {
+        [$orgId, $unitId, $userId, $settings] = $this->context();
+        $status = strtolower(trim((string) ($input['decision'] ?? '')));
+        if (!in_array($status, ['reviewed', 'rejected'], true)) {
+            throw new InvalidArgumentException('Keputusan pemeriksaan harus reviewed atau rejected.');
+        }
+        $row = $this->db->table('prescriptions')->where('id', $id)
+            ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
+            ->get()->getRowArray();
+        if (!$row) throw new InvalidArgumentException('Resep tidak ditemukan.');
+        if ($row['status'] !== 'pending') throw new InvalidArgumentException('Hanya resep pending yang dapat diperiksa.');
+        $note = trim((string) ($input['review_notes'] ?? ''));
+        if ($status === 'rejected' && $note === '') {
+            throw new InvalidArgumentException('Alasan penolakan wajib diisi.');
+        }
+
+        $this->db->table('prescriptions')->where('id', $id)->update([
+            'status' => $status,
+            'reviewed_by' => $userId,
+            'reviewed_at' => date('Y-m-d H:i:s'),
+            'review_notes' => $note ?: null,
+            'rejection_reason' => $status === 'rejected' ? $note : null,
+            'updated_by' => $userId,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        return $this->detail($id);
+    }
+
+    public function attachPostedSale(int $id, int $saleId): array
+    {
+        [$orgId, $unitId, $userId] = $this->context();
+        $prescription = $this->db->table('prescriptions')->where('id', $id)
+            ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
+            ->get()->getRowArray();
+        if (!$prescription) throw new InvalidArgumentException('Resep tidak ditemukan.');
+        if ($prescription['status'] !== 'reviewed') {
+            throw new InvalidArgumentException('Resep harus disetujui apoteker sebelum dikaitkan dengan penyerahan.');
+        }
+        if (!empty($prescription['sale_id'])) {
+            throw new InvalidArgumentException('Resep sudah dikaitkan dengan transaksi penjualan.');
+        }
+
+        $sale = $this->db->table('sales')->where('id', $saleId)
+            ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
+            ->where('status', 'posted')->get()->getRowArray();
+        if (!$sale) throw new InvalidArgumentException('Transaksi penjualan posted tidak ditemukan pada unit aktif.');
+
+        $rxItems = $this->db->table('prescription_items')->where('prescription_id', $id)->get()->getResultArray();
+        $saleItems = $this->db->table('sale_items')->where('sale_id', $saleId)->get()->getResultArray();
+        $saleByProduct = [];
+        foreach ($saleItems as $saleItem) $saleByProduct[(int) $saleItem['product_id']] = $saleItem;
+
+        foreach ($rxItems as $rxItem) {
+            $saleItem = $saleByProduct[(int) $rxItem['product_id']] ?? null;
+            if (!$saleItem || (float) $saleItem['quantity_base'] + 0.0001 < (float) $rxItem['quantity_base']) {
+                throw new InvalidArgumentException('Item transaksi tidak memenuhi jumlah obat pada resep.');
+            }
+        }
+
+        $this->db->transBegin();
+        try {
+            foreach ($rxItems as $rxItem) {
+                $saleItem = $saleByProduct[(int) $rxItem['product_id']];
+                $this->db->table('prescription_items')->where('id', $rxItem['id'])->update([
+                    'sale_item_id' => (int) $saleItem['id'],
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+            $this->db->table('prescriptions')->where('id', $id)->update([
+                'sale_id' => $saleId,
+                'status' => 'dispensed',
+                'dispensed_by' => $userId,
+                'dispensed_at' => date('Y-m-d H:i:s'),
+                'updated_by' => $userId,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            if (!$this->db->transStatus()) throw new RuntimeException('Gagal mengaitkan transaksi penyerahan obat.');
+            $this->db->transCommit();
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+        return $this->detail($id);
+    }
+}
