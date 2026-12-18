@@ -17,6 +17,7 @@ class ApiRouter extends DynamicRouterBase
     protected array $customActions = [
         'post-transfer' => 'postTransfer',
         'post-adjustment' => 'postAdjustment',
+        'cancel-adjustment' => 'cancelAdjustment',
     ];
 
 }
