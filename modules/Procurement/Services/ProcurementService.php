@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Exceptions\DomainException;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Core\Services\Notifications\NotificationService;
 use Modules\Master\Models\ProductModel;
 use Modules\Master\Models\SupplierModel;
 use Modules\Master\Services\ProductUnitService;
@@ -461,8 +462,16 @@ class ProcurementService
     public function approvePurchaseOrder(int $orderId, int $userId): bool
     {
         $tenant = $this->currentTenant();
+        $recipientUserId = 0;
+        $orderNumber = '';
 
-        return $this->transactional(function () use ($orderId, $tenant, $userId): bool {
+        $approved = $this->transactional(function () use (
+            $orderId,
+            $tenant,
+            $userId,
+            &$recipientUserId,
+            &$orderNumber
+        ): bool {
             $order = $this->lockOrder($orderId, $tenant);
             $this->assertDraft($order, 'disetujui');
 
@@ -483,8 +492,35 @@ class ProcurementService
                 $this->failWrite('Gagal menyetujui Purchase Order.');
             }
 
+            $recipientUserId = (int) ($order['created_by'] ?? 0);
+            $orderNumber = (string) ($order['order_number'] ?? $order['po_number'] ?? $orderId);
+
             return true;
         });
+
+        // Notification delivery must never roll back a successfully approved PO.
+        if ($approved && $recipientUserId > 0 && $recipientUserId !== $userId) {
+            try {
+                (new NotificationService())->createForUser([
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'recipient_user_id' => $recipientUserId,
+                    'created_by' => $userId,
+                    'category' => 'procurement',
+                    'severity' => 'success',
+                    'title' => 'Purchase Order disetujui',
+                    'message' => 'Purchase Order ' . $orderNumber . ' telah disetujui.',
+                    'source_module' => 'Procurement',
+                    'entity_type' => 'purchase_order',
+                    'entity_id' => $orderId,
+                    'dedupe_key' => 'purchase-order-approved:' . $orderId,
+                ]);
+            } catch (Throwable $e) {
+                log_message('error', '[ProcurementService::approvePurchaseOrder] Notification failed: ' . $e->getMessage());
+            }
+        }
+
+        return $approved;
     }
 
     /**
