@@ -8,18 +8,24 @@ use App\Core\ApiController;
 use Config\Database;
 use DateTimeImmutable;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Master\Repositories\ProductUnitRepository;
+use Modules\Master\Services\ProductPriceResolver;
 use RuntimeException;
 use Throwable;
 
 class ProductApiPosController extends ApiController
 {
     private $db;
+    private ProductUnitRepository $productUnits;
+    private ProductPriceResolver $priceResolver;
 
     public function initController($request, $response, $logger)
     {
         parent::initController($request, $response, $logger);
 
         $this->db = Database::connect('apps');
+        $this->productUnits = new ProductUnitRepository();
+        $this->priceResolver = new ProductPriceResolver();
     }
 
     private function currentTenant(): array
@@ -220,6 +226,70 @@ class ProductApiPosController extends ApiController
                 ->limit($perPage, ($page - 1) * $perPage)
                 ->get()
                 ->getResultArray();
+
+            // Sertakan seluruh satuan penjualan aktif beserta harga efektif.
+            $priceAt = date('Y-m-d H:i:s');
+
+            foreach ($items as &$item) {
+                $productId = (int) $item['id'];
+                $baseUnitId = (int) $item['unit_id'];
+                $unitRows = $this->productUnits->getByProductId($productId);
+                $saleUnits = [];
+
+                foreach ($unitRows as $unitRow) {
+                    if (
+                        (int) ($unitRow['is_active'] ?? 0) !== 1
+                        || (int) ($unitRow['is_sale_unit'] ?? 0) !== 1
+                    ) {
+                        continue;
+                    }
+
+                    $unitId = (int) $unitRow['unit_id'];
+                    $effectivePrice = $this->priceResolver->resolve(
+                        $productId,
+                        $unitId,
+                        '1.000',
+                        null,
+                        $priceAt
+                    );
+
+                    $saleUnits[] = [
+                        'unit_id' => $unitId,
+                        'unit_name' => (string) ($unitRow['unit_name'] ?? ''),
+                        'abbreviation' => (string) ($unitRow['unit_abbreviation'] ?? ''),
+                        'conversion_factor' => (float) ($unitRow['conversion_factor'] ?? 1),
+                        'selling_price' => $effectivePrice !== null
+                            ? (float) $effectivePrice['price']
+                            : null,
+                        'barcode' => $unitRow['barcode'] ?? null,
+                    ];
+                }
+
+                // Kompatibilitas produk lama tanpa relasi product_units.
+                if ($saleUnits === []) {
+                    $saleUnits[] = [
+                        'unit_id' => $baseUnitId,
+                        'unit_name' => (string) ($item['unit_name'] ?? ''),
+                        'abbreviation' => (string) ($item['unit_abbreviation'] ?? ''),
+                        'conversion_factor' => 1,
+                        'selling_price' => (float) ($item['selling_price'] ?? 0),
+                        'barcode' => $item['barcode'] ?? null,
+                    ];
+                }
+
+                foreach ($saleUnits as $saleUnit) {
+                    if (
+                        (int) $saleUnit['unit_id'] === $baseUnitId
+                        && $saleUnit['selling_price'] !== null
+                    ) {
+                        $item['selling_price'] = $saleUnit['selling_price'];
+                        break;
+                    }
+                }
+
+                $item['units'] = $saleUnits;
+            }
+            unset($item);
 
             return $this->apiOk([
                 'items' => $items,
