@@ -225,6 +225,36 @@ class PharmacyApiController extends ApiController
     }
 
     /**
+     * POST /api/v1/pharmacy/replenishment-settings
+     */
+    public function saveReplenishmentSettings(): ResponseInterface
+    {
+        $data = $this->getJsonBody();
+        if ($data instanceof ResponseInterface) {
+            return $data;
+        }
+
+        $productId = (int) ($data['product_id'] ?? 0);
+
+        try {
+            $saved = (new PharmacyReplenishmentService())->saveProductSettings(
+                $productId,
+                $data
+            );
+
+            return $this->apiOk($saved, 'Pengaturan pengadaan produk berhasil disimpan.');
+        } catch (\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Replenishment Settings] {message}', [
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->apiFail('Gagal menyimpan pengaturan pengadaan produk.', 500);
+        }
+    }
+
+    /**
      * Resolve reporting period from query parameters.
      *
      * Defaults to current month until today.
