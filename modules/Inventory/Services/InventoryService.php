@@ -20,6 +20,7 @@ class InventoryService
     private InventoryLocationService $locations;
     private GoodsReceiptPostingService $receipt;
     private InventoryPolicyService $inventoryPolicies;
+    private InventoryAdjustmentService $adjustments;
 
 
     public function __construct()
@@ -30,6 +31,7 @@ class InventoryService
         $this->transfer = new InventoryTransferService();
         $this->locations = new InventoryLocationService();
         $this->receipt = new GoodsReceiptPostingService();
+        $this->adjustments = new InventoryAdjustmentService();
 
     }
 
@@ -111,6 +113,27 @@ class InventoryService
     public function postStockOpname(int $opnameId, int $userId): array
     {
         return $this->opname->postStockOpname($opnameId, $userId);
+    }
+
+    // ---- Generic Stock Adjustment ----
+    public function getAdjustments(array $filters = []): array
+    {
+        return $this->adjustments->getAdjustments($filters);
+    }
+
+    public function getAdjustmentDetail(int $id): array
+    {
+        return $this->adjustments->getAdjustmentDetail($id);
+    }
+
+    public function createAdjustment(array $data, int $userId): int
+    {
+        return $this->adjustments->createAdjustment($data, $userId);
+    }
+
+    public function postAdjustment(int $id, int $userId): array
+    {
+        return $this->adjustments->postAdjustment($id, $userId);
     }
 
     // ---- Goods Receipt ----
