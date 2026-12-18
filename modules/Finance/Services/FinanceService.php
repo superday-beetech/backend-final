@@ -940,9 +940,7 @@ class FinanceService
         $amount = (float) $data['amount'];
         $tenant = $this->currentTenant();
         $cashierShiftId = isset($data['cashier_shift_id']) ? (int) $data['cashier_shift_id'] : null;
-        if ($cashierShiftId !== null && $cashierShiftId > 0) {
-            (new CashierShiftService())->requireActive($userId, $cashierShiftId);
-        } else {
+        if ($cashierShiftId !== null && $cashierShiftId < 1) {
             $cashierShiftId = null;
         }
 
@@ -953,6 +951,9 @@ class FinanceService
         $this->db->transBegin();
 
         try {
+            if ($cashierShiftId !== null) {
+                (new CashierShiftService())->requireActive($userId, $cashierShiftId);
+            }
             $this->db->table('expenses')->insert([
                 'expense_number' => $data['expense_number'],
                 'organization_id' => $tenant['organization_id'],
