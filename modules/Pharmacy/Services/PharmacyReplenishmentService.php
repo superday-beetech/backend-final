@@ -268,4 +268,108 @@ class PharmacyReplenishmentService
             'items' => $items,
         ];
     }
+
+    /**
+     * Save pharmacy replenishment parameters for one product in the active unit.
+     */
+    public function saveProductSettings(int $productId, array $data): array
+    {
+        if ($productId < 1) {
+            throw new InvalidArgumentException('Produk tidak valid.');
+        }
+
+        $tenant = $this->currentTenant();
+        $product = $this->db->table('products')
+            ->select('id')
+            ->where('id', $productId)
+            ->groupStart()
+                ->where('organization_id', $tenant['organization_id'])
+                ->orWhere('organization_id IS NULL', null, false)
+            ->groupEnd()
+            ->where('deleted_at', null)
+            ->where('is_active', 1)
+            ->get()
+            ->getRowArray();
+
+        if ($product === null) {
+            throw new InvalidArgumentException('Produk tidak ditemukan atau tidak aktif.');
+        }
+
+        $minimum = $this->quantityValue($data['minimum_stock'] ?? 0, 'Stok minimum');
+        $safety = $this->quantityValue($data['safety_stock'] ?? 0, 'Stok pengaman');
+        $leadTime = filter_var($data['lead_time_days'] ?? 7, FILTER_VALIDATE_INT);
+        $coverDays = filter_var($data['target_cover_days'] ?? 30, FILTER_VALIDATE_INT);
+        $supplierId = isset($data['preferred_supplier_id']) && $data['preferred_supplier_id'] !== ''
+            ? (int) $data['preferred_supplier_id']
+            : null;
+
+        if ($leadTime === false || $leadTime < 0 || $leadTime > 180) {
+            throw new InvalidArgumentException('Waktu tunggu pemasok harus 0 sampai 180 hari.');
+        }
+        if ($coverDays === false || $coverDays < 1 || $coverDays > 365) {
+            throw new InvalidArgumentException('Target cakupan stok harus 1 sampai 365 hari.');
+        }
+
+        if ($supplierId !== null) {
+            $supplier = $this->db->table('suppliers')
+                ->select('id')
+                ->where('id', $supplierId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('is_active', 1)
+                ->get()
+                ->getRowArray();
+
+            if ($supplier === null) {
+                throw new InvalidArgumentException('Supplier pilihan tidak ditemukan atau tidak aktif.');
+            }
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->query(
+            'INSERT INTO pharmacy_replenishment_settings
+                (organization_id, organization_unit_id, product_id, minimum_stock,
+                 safety_stock, lead_time_days, target_cover_days, preferred_supplier_id,
+                 is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                minimum_stock = VALUES(minimum_stock),
+                safety_stock = VALUES(safety_stock),
+                lead_time_days = VALUES(lead_time_days),
+                target_cover_days = VALUES(target_cover_days),
+                preferred_supplier_id = VALUES(preferred_supplier_id),
+                is_active = 1,
+                updated_at = VALUES(updated_at)',
+            [
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $productId,
+                $minimum,
+                $safety,
+                $leadTime,
+                $coverDays,
+                $supplierId,
+                $now,
+                $now,
+            ]
+        );
+
+        return [
+            'product_id' => $productId,
+            'minimum_stock' => $minimum,
+            'safety_stock' => $safety,
+            'lead_time_days' => $leadTime,
+            'target_cover_days' => $coverDays,
+            'preferred_supplier_id' => $supplierId,
+        ];
+    }
+
+    private function quantityValue(mixed $value, string $label): string
+    {
+        if (!is_numeric($value) || !is_finite((float) $value) || (float) $value < 0) {
+            throw new InvalidArgumentException($label . ' harus berupa angka nol atau lebih.');
+        }
+
+        return number_format((float) $value, 3, '.', '');
+    }
+
 }
