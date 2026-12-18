@@ -289,6 +289,49 @@ final class InventoryAdjustmentService
         }
     }
 
+    public function cancelAdjustment(int $adjustmentId, int $userId): array
+    {
+        if ($adjustmentId < 1 || $userId < 1) {
+            throw new InvalidArgumentException('ID stock adjustment atau user tidak valid.');
+        }
+        $tenant = $this->tenant->current();
+        $this->db->transBegin();
+        try {
+            $header = $this->db->query(
+                'SELECT id, adjustment_number, status FROM stock_adjustments
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [$adjustmentId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if ($header === null) {
+                throw new RuntimeException('Dokumen stock adjustment tidak ditemukan.');
+            }
+            if ($header['status'] !== 'draft') {
+                throw new RuntimeException('Hanya draft stock adjustment yang dapat dibatalkan. Dokumen posted harus dikoreksi melalui dokumen reversal.');
+            }
+            $updated = $this->db->table('stock_adjustments')
+                ->where('id', $adjustmentId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', 'draft')
+                ->update([
+                    'status' => 'cancelled',
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            if (!$updated || $this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal membatalkan draft stock adjustment.');
+            }
+            return [
+                'adjustment_id' => $adjustmentId,
+                'adjustment_number' => $header['adjustment_number'],
+                'status' => 'cancelled',
+            ];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
     public function postAdjustment(int $adjustmentId, int $userId): array
     {
         if ($adjustmentId < 1 || $userId < 1) {
