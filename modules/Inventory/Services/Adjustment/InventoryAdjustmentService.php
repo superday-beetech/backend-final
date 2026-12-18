@@ -107,7 +107,13 @@ final class InventoryAdjustmentService
         $items = $this->db->table('stock_adjustment_items i')
             ->select('i.*, p.sku, p.name AS product_name, pb.batch_number, pb.lot_code, pb.expired_at, pb.serial_number')
             ->join('products p', 'p.id = i.product_id')
-            ->join('product_batches pb', 'pb.id = i.batch_id', 'left')
+            ->join(
+                'product_batches pb',
+                'pb.id = i.batch_id AND pb.organization_id = ' . (int) $tenant['organization_id']
+                    . ' AND (pb.organization_unit_id IS NULL OR pb.organization_unit_id = ' . (int) $tenant['organization_unit_id'] . ')',
+                'left',
+                false
+            )
             ->where('i.stock_adjustment_id', $id)
             ->orderBy('i.id', 'ASC')
             ->get()->getResultArray();
@@ -191,7 +197,10 @@ final class InventoryAdjustmentService
             if ($tracking === 'serial') {
                 $batch = $this->db->table('product_batches')
                     ->where('organization_id', $tenant['organization_id'])
-                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->groupStart()
+                        ->where('organization_unit_id', $tenant['organization_unit_id'])
+                        ->orWhere('organization_unit_id IS NULL', null, false)
+                    ->groupEnd()
                     ->where('product_id', $productId)
                     ->where('serial_number', $serialNumber)
                     ->get()->getRowArray();
@@ -327,14 +336,8 @@ final class InventoryAdjustmentService
                     throw new RuntimeException('Kebijakan tracking/stock management berubah setelah draft dibuat. Periksa ulang dokumen.');
                 }
 
-                $balance = $this->db->query(
-                    'SELECT * FROM inventory_balances
-                     WHERE organization_id = ? AND organization_unit_id = ?
-                       AND location_id = ? AND product_id = ? AND batch_id <=> ?
-                     FOR UPDATE',
-                    [$tenant['organization_id'], $tenant['organization_unit_id'], $locationId, $productId, $batchId]
-                )->getRowArray();
-
+                // Lock the batch identity before its location balance. This
+                // matches the stock-opname/receipt lock order and reduces deadlocks.
                 $batch = null;
                 if ($batchId !== null) {
                     $batch = $this->db->query(
@@ -348,6 +351,14 @@ final class InventoryAdjustmentService
                         throw new RuntimeException('Batch tidak valid saat posting adjustment.');
                     }
                 }
+
+                $balance = $this->db->query(
+                    'SELECT * FROM inventory_balances
+                     WHERE organization_id = ? AND organization_unit_id = ?
+                       AND location_id = ? AND product_id = ? AND batch_id <=> ?
+                     FOR UPDATE',
+                    [$tenant['organization_id'], $tenant['organization_unit_id'], $locationId, $productId, $batchId]
+                )->getRowArray();
 
                 if ($item['direction'] === 'in') {
                     $unitCost = $item['unit_cost'] !== null
