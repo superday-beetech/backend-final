@@ -9,6 +9,7 @@ use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\Notifications\NotificationService;
 use Modules\Inventory\Models\ProductBatchModel;
 use Modules\Inventory\Models\StockMovementModel;
 use Modules\Procurement\Models\GoodsReceiptModel;
@@ -692,6 +693,29 @@ class GoodsReceiptPostingService
             }
 
             $this->db->transCommit();
+
+            // Notify the PO creator after the inventory/accounting transaction commits.
+            $poCreatorId = (int) ($purchaseOrder['created_by'] ?? 0);
+            if ($poCreatorId > 0 && $poCreatorId !== $userId) {
+                try {
+                    (new NotificationService())->createForUser([
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'recipient_user_id' => $poCreatorId,
+                        'created_by' => $userId,
+                        'category' => 'procurement',
+                        'severity' => 'success',
+                        'title' => 'Penerimaan barang diposting',
+                        'message' => 'Goods Receipt ' . (string) $receipt['receipt_number'] . ' untuk PO ' . (string) ($purchaseOrder['order_number'] ?? $purchaseOrderId) . ' telah diposting.',
+                        'source_module' => 'Procurement',
+                        'entity_type' => 'goods_receipt',
+                        'entity_id' => $receiptId,
+                        'dedupe_key' => 'goods-receipt-posted:' . $receiptId,
+                    ]);
+                } catch (Throwable $notificationError) {
+                    log_message('error', '[GoodsReceiptPostingService] Notification failed: ' . $notificationError->getMessage());
+                }
+            }
 
             return [
                 'receipt_id'            => $receiptId,
