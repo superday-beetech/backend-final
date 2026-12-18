@@ -21,3 +21,10 @@ $routes->put('organization-unit-types/(:num)', $unitTypeController . 'update/$1'
 $routes->patch('organization-unit-types/(:num)', $unitTypeController . 'update/$1');
 $routes->put('organization-unit-types/(:num)/deactivate', $unitTypeController . 'deactivate/$1');
 $routes->put('organization-unit-types/(:num)/activate', $unitTypeController . 'activate/$1');
+
+// Persistent in-app notification inbox.
+$notificationController = '\\Modules\\Core\\Controllers\\API\\V1\\NotificationsController::';
+$routes->get('notifications', $notificationController . 'index');
+$routes->get('notifications/unread-count', $notificationController . 'unreadCount');
+$routes->patch('notifications/(:num)/read', $notificationController . 'markRead/$1');
+$routes->post('notifications/read-all', $notificationController . 'markAllRead');
