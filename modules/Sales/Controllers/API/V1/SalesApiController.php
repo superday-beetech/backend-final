@@ -1282,7 +1282,6 @@ class SalesApiController extends ApiController
         return $this->failFromException('export', $e, 'Gagal mengekspor laporan penjualan.');
     }
 
-
     public function cashierShift(): ResponseInterface
     {
         $userId = $this->requireAuth();
@@ -1353,5 +1352,4 @@ class SalesApiController extends ApiController
             return $this->failFromException('cashierShiftMovement', $e, 'Gagal mencatat pergerakan kas shift.');
         }
     }
-
 }
