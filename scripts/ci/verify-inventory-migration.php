@@ -25,6 +25,7 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_Enforc
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000001_CreateInventoryAdjustments.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInventoryLocationHierarchy.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_ExpandInventoryLocationTypes.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000004_AddStockAdjustmentCancellationAudit.php';
 
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
@@ -32,6 +33,7 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_Expand
 (new Modules\Core\Database\Migrations\CreateInventoryAdjustments())->up();
 (new Modules\Core\Database\Migrations\AddInventoryLocationHierarchy())->up();
 (new Modules\Core\Database\Migrations\ExpandInventoryLocationTypes())->up();
+(new Modules\Core\Database\Migrations\AddStockAdjustmentCancellationAudit())->up();
 
 $apps = Config\Database::connect('apps');
 
@@ -40,6 +42,9 @@ if (!$apps->tableExists('stock_adjustments') || !$apps->tableExists('stock_adjus
 }
 if (!$apps->fieldExists('parent_location_id', 'inventory_locations')) {
     throw new RuntimeException('Warehouse hierarchy migration did not create inventory_locations.parent_location_id.');
+}
+if (!$apps->fieldExists('cancelled_by', 'stock_adjustments') || !$apps->fieldExists('cancelled_at', 'stock_adjustments')) {
+    throw new RuntimeException('Stock adjustment cancellation audit columns were not created.');
 }
 
 $locationType = $apps->query(
