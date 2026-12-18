@@ -137,6 +137,11 @@ class InventoryService
         return $this->adjustments->createAdjustment($data, $userId);
     }
 
+    public function cancelAdjustment(int $id, int $userId): array
+    {
+        return $this->adjustments->cancelAdjustment($id, $userId);
+    }
+
     public function postAdjustment(int $id, int $userId): array
     {
         return $this->adjustments->postAdjustment($id, $userId);
