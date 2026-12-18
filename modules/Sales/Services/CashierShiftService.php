@@ -264,6 +264,28 @@ final class CashierShiftService
         ];
     }
 
+    private function details(int $shiftId): array
+    {
+        $sales = $this->db->table('sales')
+            ->select('COUNT(*) AS transaction_count, COALESCE(SUM(total_amount), 0) AS sales_total', false)
+            ->where('cashier_shift_id', $shiftId)
+            ->where('status', 'posted')
+            ->get()->getRowArray() ?: [];
+        $expenses = $this->db->table('expenses')
+            ->where('cashier_shift_id', $shiftId)
+            ->orderBy('expense_date', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->get()->getResultArray();
+
+        return [
+            'sales_summary' => [
+                'transaction_count' => (int) ($sales['transaction_count'] ?? 0),
+                'sales_total' => (float) ($sales['sales_total'] ?? 0),
+            ],
+            'expenses' => $expenses,
+        ];
+    }
+
     private function totals(int $shiftId): array
     {
         $rows = $this->db->table('cash_transactions')
