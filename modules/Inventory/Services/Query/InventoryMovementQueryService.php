@@ -31,6 +31,35 @@ class InventoryMovementQueryService
         $this->scope = new InventoryScopeService($this->db);
     }
 
+    private function resolveLocationScopeIds(array $tenant, int $rootLocationId): array
+    {
+        $rows = $this->db->table('inventory_locations')
+            ->select('id, parent_location_id')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()->getResultArray();
+
+        $children = [];
+        foreach ($rows as $row) {
+            $parentId = $row['parent_location_id'] !== null ? (int) $row['parent_location_id'] : 0;
+            $children[$parentId][] = (int) $row['id'];
+        }
+
+        $result = [];
+        $queue = [$rootLocationId];
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            if (in_array($current, $result, true)) {
+                continue;
+            }
+            $result[] = $current;
+            foreach ($children[$current] ?? [] as $childId) {
+                $queue[] = $childId;
+            }
+        }
+        return $result;
+    }
+
     public function getMovements(array $filters = []): array
     {
         $page = max(1, (int) ($filters['page'] ?? 1));
@@ -92,7 +121,7 @@ class InventoryMovementQueryService
                 $tenant['organization_unit_id'],
                 (int) $filters['location_id']
             );
-            $builder->where('sm.location_id', $locationId);
+            $builder->whereIn('sm.location_id', $this->resolveLocationScopeIds($tenant, $locationId));
         }
 
         if (!empty($filters['product_id'])) {
