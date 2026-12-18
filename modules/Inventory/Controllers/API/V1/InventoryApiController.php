@@ -1238,6 +1238,7 @@ class InventoryApiController extends ApiController
             $result = $this->inventoryService->getStockOverview(array_merge($filters, [
                 'page' => $page,
                 'per_page' => $pageSize,
+                'include_summary' => false,
             ]));
             $items = array_merge($items, $result['items'] ?? []);
         }
