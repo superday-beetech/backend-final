@@ -200,7 +200,8 @@ final class CashierShiftService
         )->getResultArray();
         $cashInByDate = $this->db->query(
             "SELECT DATE(transaction_date) AS report_date,
-                    COALESCE(SUM(amount), 0) AS cash_in_total
+                    COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN amount ELSE 0 END), 0) AS cash_in_total,
+                    COALESCE(SUM(CASE WHEN payment_method <> 'cash' THEN amount ELSE 0 END), 0) AS non_cash_in_total
              FROM cash_transactions
              WHERE organization_id = ? AND organization_unit_id = ?
                AND cashier_shift_id IS NOT NULL AND transaction_type = 'in'
@@ -216,6 +217,7 @@ final class CashierShiftService
                 'transaction_count' => (int) $row['transaction_count'],
                 'sales_total' => (float) $row['sales_total'],
                 'cash_in_total' => 0.0,
+                'non_cash_in_total' => 0.0,
                 'receivable_total' => (float) $row['receivable_total'],
             ];
         }
@@ -227,10 +229,12 @@ final class CashierShiftService
                     'transaction_count' => 0,
                     'sales_total' => 0.0,
                     'cash_in_total' => 0.0,
+                    'non_cash_in_total' => 0.0,
                     'receivable_total' => 0.0,
                 ];
             }
             $dailySalesMap[$date]['cash_in_total'] = (float) $row['cash_in_total'];
+            $dailySalesMap[$date]['non_cash_in_total'] = (float) $row['non_cash_in_total'];
         }
         ksort($dailySalesMap);
         $dailySales = array_values($dailySalesMap);
