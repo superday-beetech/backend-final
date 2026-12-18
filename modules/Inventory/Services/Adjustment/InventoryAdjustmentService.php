@@ -154,7 +154,6 @@ final class InventoryAdjustmentService
             $tenant['organization_unit_id'],
             (int) ($data['location_id'] ?? 0)
         );
-        $this->assertLeafLocation($tenant, $locationId);
 
         $normalized = [];
         $identities = [];
@@ -355,7 +354,6 @@ final class InventoryAdjustmentService
             if ($header['status'] !== 'draft') {
                 throw new RuntimeException('Hanya draft stock adjustment yang dapat diposting.');
             }
-            $this->assertLeafLocation($tenant, (int) $header['location_id']);
 
             $items = $this->db->query(
                 'SELECT * FROM stock_adjustment_items
@@ -531,16 +529,6 @@ final class InventoryAdjustmentService
             throw $e;
         }
     }
-    private function assertLeafLocation(array $tenant, int $locationId): void
-    {
-        $children = $this->db->table('inventory_locations')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('parent_location_id', $locationId)
-            ->countAllResults();
-        if ($children > 0) {
-            throw new InvalidArgumentException('Stock adjustment harus menggunakan lokasi penyimpanan terakhir (rak/bin), bukan lokasi induk yang memiliki sublokasi.');
-        }
-    }
+
 
 }
