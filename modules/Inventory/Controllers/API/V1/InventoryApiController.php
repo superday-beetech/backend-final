@@ -155,6 +155,19 @@ class InventoryApiController extends ApiController
     }
 
     /**
+     * Detailed stock valuation by product, location and batch.
+     */
+    public function stockValuation(): ResponseInterface
+    {
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getStockValuation(
+                $this->request->getGet()
+            ),
+            'Laporan valuasi persediaan berhasil dimuat.'
+        );
+    }
+
+    /**
      * Product Batches
      */
     public function batches(): ResponseInterface
