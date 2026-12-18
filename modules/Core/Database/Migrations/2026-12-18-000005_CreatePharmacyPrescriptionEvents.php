@@ -23,7 +23,7 @@ class CreatePharmacyPrescriptionEvents extends Migration
             'from_status' => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
             'to_status' => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
             'sale_id' => ['type' => 'BIGINT', 'unsigned' => true, 'null' => true],
-            'actor_id' => ['type' => 'BIGINT', 'unsigned' => true],
+            'actor_id' => ['type' => 'BIGINT', 'unsigned' => true, 'null' => true],
             'notes' => ['type' => 'TEXT', 'null' => true],
             'metadata' => ['type' => 'JSON', 'null' => true],
             'created_at' => ['type' => 'DATETIME'],
@@ -41,7 +41,7 @@ class CreatePharmacyPrescriptionEvents extends Migration
                 (prescription_id, organization_id, organization_unit_id, event_type,
                  from_status, to_status, actor_id, notes, created_at)
             SELECT id, organization_id, organization_unit_id, 'created',
-                   NULL, 'pending', COALESCE(created_by, 0),
+                   NULL, 'pending', created_by,
                    'Riwayat awal resep (backfill).', COALESCE(created_at, NOW())
             FROM prescriptions
         ");
@@ -52,7 +52,7 @@ class CreatePharmacyPrescriptionEvents extends Migration
                  from_status, to_status, actor_id, notes, created_at)
             SELECT id, organization_id, organization_unit_id,
                    CASE WHEN status = 'rejected' THEN 'rejected' ELSE 'approved' END,
-                   'pending', status, COALESCE(reviewed_by, updated_by, created_by, 0),
+                   'pending', status, COALESCE(reviewed_by, updated_by, created_by),
                    COALESCE(review_notes, rejection_reason, 'Riwayat pemeriksaan (backfill).'),
                    COALESCE(reviewed_at, updated_at, created_at, NOW())
             FROM prescriptions
@@ -64,7 +64,7 @@ class CreatePharmacyPrescriptionEvents extends Migration
                 (prescription_id, organization_id, organization_unit_id, event_type,
                  from_status, to_status, sale_id, actor_id, notes, created_at)
             SELECT id, organization_id, organization_unit_id, 'dispensed',
-                   'reviewed', 'dispensed', sale_id, COALESCE(dispensed_by, updated_by, created_by, 0),
+                   'reviewed', 'dispensed', sale_id, COALESCE(dispensed_by, updated_by, created_by),
                    'Riwayat penyerahan (backfill).', COALESCE(dispensed_at, updated_at, created_at, NOW())
             FROM prescriptions
             WHERE status = 'dispensed' AND sale_id IS NOT NULL
