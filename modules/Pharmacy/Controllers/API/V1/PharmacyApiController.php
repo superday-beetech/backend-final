@@ -291,6 +291,100 @@ class PharmacyApiController extends ApiController
     }
 
     /**
+     * GET /api/v1/pharmacy/pharmacy-api/prescriptions
+     */
+    public function prescriptions(): ResponseInterface
+    {
+        try {
+            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->list($this->request->getGet());
+            return $this->apiOk($data, 'Daftar resep berhasil dimuat.');
+        } catch (\\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Prescriptions] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal memuat daftar resep.', 500);
+        }
+    }
+
+    /**
+     * GET /api/v1/pharmacy/pharmacy-api/prescription/{id}
+     */
+    public function prescription($id = null): ResponseInterface
+    {
+        try {
+            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->detail((int) $id);
+            return $this->apiOk($data, 'Detail resep berhasil dimuat.');
+        } catch (\\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 404);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Prescription Detail] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal memuat detail resep.', 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/pharmacy/pharmacy-api/create-prescription
+     */
+    public function createPrescription(): ResponseInterface
+    {
+        $payload = $this->request->getJSON(true);
+        if (!is_array($payload)) {
+            return $this->apiFail('Payload resep tidak valid.', 400);
+        }
+        try {
+            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->create($payload);
+            return $this->apiOk($data, 'Resep berhasil dibuat.', 201);
+        } catch (\\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Prescription Create] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal membuat resep.', 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/pharmacy/pharmacy-api/review-prescription/{id}
+     */
+    public function reviewPrescription($id = null): ResponseInterface
+    {
+        $payload = $this->request->getJSON(true);
+        if (!is_array($payload)) {
+            return $this->apiFail('Payload pemeriksaan resep tidak valid.', 400);
+        }
+        try {
+            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->review((int) $id, $payload);
+            return $this->apiOk($data, 'Hasil pemeriksaan resep berhasil disimpan.');
+        } catch (\\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Prescription Review] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal menyimpan pemeriksaan resep.', 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/pharmacy/pharmacy-api/dispense-prescription/{id}
+     * Attach a reviewed prescription to an already posted POS sale.
+     */
+    public function dispensePrescription($id = null): ResponseInterface
+    {
+        $payload = $this->request->getJSON(true);
+        $saleId = (int) ($payload['sale_id'] ?? 0);
+        if ($saleId < 1) {
+            return $this->apiFail('Transaksi penjualan posted wajib dipilih.', 422);
+        }
+        try {
+            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->attachPostedSale((int) $id, $saleId);
+            return $this->apiOk($data, 'Resep berhasil dikaitkan dengan transaksi penyerahan obat.');
+        } catch (\\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Prescription Dispense] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal mengaitkan resep dengan transaksi.', 500);
+        }
+    }
+
+    /**
      * Resolve reporting period from query parameters.
      *
      * Defaults to current month until today.
