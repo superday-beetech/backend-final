@@ -18,7 +18,7 @@ if (!defined('ENVIRONMENT')) {
 
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
-$core = Config\Database::connect();
+$core = Config\Database::connect('default');
 $apps = Config\Database::connect('apps');
 
 if ($core->getDatabase() !== 'cakra' || $apps->getDatabase() !== 'cakra_apps') {
@@ -98,6 +98,7 @@ if ($numberLength !== 50) {
     throw new RuntimeException('Reservation sale_number must support 50 characters.');
 }
 
+require_once FCPATH . 'modules/Sales/Config/SalesPolicy.php';
 $policy = new Modules\Sales\Config\SalesPolicy();
 if ($policy->saleDateMaxAgeHours !== 24) {
     throw new RuntimeException('Offline POS sale date tolerance must be 24 hours.');
