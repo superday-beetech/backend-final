@@ -20,6 +20,33 @@ class PrescriptionService
         $this->db = Database::connect(config(DatabaseConnect::class)->con);
     }
 
+    private function recordEvent(
+        int $prescriptionId,
+        int $orgId,
+        int $unitId,
+        int $actorId,
+        string $eventType,
+        ?string $fromStatus = null,
+        ?string $toStatus = null,
+        ?int $saleId = null,
+        ?string $notes = null,
+        array $metadata = []
+    ): void {
+        $this->db->table('prescription_events')->insert([
+            'prescription_id' => $prescriptionId,
+            'organization_id' => $orgId,
+            'organization_unit_id' => $unitId,
+            'event_type' => $eventType,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'sale_id' => $saleId,
+            'actor_id' => $actorId,
+            'notes' => $notes,
+            'metadata' => $metadata ? json_encode($metadata, JSON_UNESCAPED_UNICODE) : null,
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+    }
+
     private function context(): array
     {
         $user = service('authResolver')->getAuthenticatedUser();
@@ -107,6 +134,13 @@ class PrescriptionService
             ->get()->getResultArray();
 
         $header['interaction_warnings'] = $this->findInteractionWarnings($header['items']);
+        $header['events'] = $this->db->table('prescription_events e')
+            ->select('e.id, e.event_type, e.from_status, e.to_status, e.sale_id, e.actor_id, e.notes, e.metadata, e.created_at')
+            ->where('e.prescription_id', $id)
+            ->where('e.organization_id', $orgId)
+            ->where('e.organization_unit_id', $unitId)
+            ->orderBy('e.id', 'ASC')
+            ->get()->getResultArray();
 
         return $header;
     }
@@ -254,6 +288,7 @@ class PrescriptionService
                 'organization_unit_id' => $unitId,
             ]);
             $prescriptionId = (int) $this->db->insertID();
+            $this->recordEvent($prescriptionId, $orgId, $unitId, $userId, 'created', null, 'pending', null, 'Resep dibuat.');
 
             $seenProducts = [];
             foreach ($items as $index => $item) {
@@ -343,7 +378,11 @@ class PrescriptionService
             throw new InvalidArgumentException('Alasan penolakan wajib diisi.');
         }
 
-        $this->db->table('prescriptions')->where('id', $id)->update([
+        $this->db->transBegin();
+        try {
+            $this->db->table('prescriptions')->where('id', $id)
+                ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
+                ->where('status', 'pending')->update([
             'status' => $status,
             'reviewed_by' => $userId,
             'reviewed_at' => date('Y-m-d H:i:s'),
@@ -351,7 +390,17 @@ class PrescriptionService
             'rejection_reason' => $status === 'rejected' ? $note : null,
             'updated_by' => $userId,
             'updated_at' => date('Y-m-d H:i:s'),
-        ]);
+            ]);
+            if ($this->db->affectedRows() !== 1) {
+                throw new InvalidArgumentException('Status resep berubah. Muat ulang sebelum memeriksa.');
+            }
+            $this->recordEvent($id, $orgId, $unitId, $userId, $status === 'reviewed' ? 'approved' : 'rejected', 'pending', $status, null, $note ?: null);
+            if (!$this->db->transStatus()) throw new RuntimeException('Gagal menyimpan pemeriksaan resep.');
+            $this->db->transCommit();
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
         return $this->detail($id);
     }
 
@@ -401,7 +450,9 @@ class PrescriptionService
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
             }
-            $this->db->table('prescriptions')->where('id', $id)->update([
+            $this->db->table('prescriptions')->where('id', $id)
+                ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
+                ->where('status', 'reviewed')->where('sale_id', null)->update([
                 'sale_id' => $saleId,
                 'status' => 'dispensed',
                 'dispensed_by' => $userId,
@@ -409,6 +460,10 @@ class PrescriptionService
                 'updated_by' => $userId,
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
+            if ($this->db->affectedRows() !== 1) {
+                throw new InvalidArgumentException('Resep sudah berubah atau dikaitkan dengan transaksi lain. Muat ulang detail resep.');
+            }
+            $this->recordEvent($id, $orgId, $unitId, $userId, 'dispensed', 'reviewed', 'dispensed', $saleId, 'Resep dikaitkan dengan transaksi POS.', ['sale_id' => $saleId]);
             if (!$this->db->transStatus()) throw new RuntimeException('Gagal mengaitkan transaksi penyerahan obat.');
             $this->db->transCommit();
         } catch (Throwable $e) {
