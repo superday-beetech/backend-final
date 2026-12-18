@@ -422,6 +422,17 @@ class InventoryApiController extends ApiController
         );
     }
 
+    public function productPolicy(int $id): ResponseInterface
+    {
+        if ($id < 1) {
+            return $this->apiFail('Product ID inventory tidak valid.', 422);
+        }
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getProductPolicy($id),
+            'Kebijakan inventory produk berhasil dimuat.'
+        );
+    }
+
     /**
      * Generic stock adjustment documents.
      */
