@@ -1282,4 +1282,76 @@ class SalesApiController extends ApiController
         return $this->failFromException('export', $e, 'Gagal mengekspor laporan penjualan.');
     }
 
+
+    public function cashierShift(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        try {
+            $service = new \\Modules\\Sales\\Services\\CashierShiftService();
+            $shift = $service->current($userId);
+            return $this->apiOk(['shift' => $shift ? $service->get((int) $shift['id'], $userId) : null], 'Status shift kasir berhasil dimuat.');
+        } catch (Throwable $e) {
+            return $this->failFromException('cashierShift', $e, 'Gagal memuat shift kasir.');
+        }
+    }
+
+    public function openCashierShift(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        $data = $this->getRequestData();
+        if (!is_array($data)) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'Format request tidak valid.');
+        try {
+            $shift = (new \\Modules\\Sales\\Services\\CashierShiftService())->open($data, $userId);
+            return $this->apiOk(['shift' => $shift], 'Shift kasir berhasil dibuka.', 201);
+        } catch (Throwable $e) {
+            return $this->failFromException('openCashierShift', $e, 'Gagal membuka shift kasir.');
+        }
+    }
+
+    public function closeCashierShift(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        $data = $this->getRequestData();
+        if (!is_array($data)) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'Format request tidak valid.');
+        try {
+            $shift = (new \\Modules\\Sales\\Services\\CashierShiftService())->close($data, $userId);
+            return $this->apiOk(['shift' => $shift], 'Shift kasir berhasil ditutup dan direkonsiliasi.');
+        } catch (Throwable $e) {
+            return $this->failFromException('closeCashierShift', $e, 'Gagal menutup shift kasir.');
+        }
+    }
+
+    public function cashierShiftReport(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        try {
+            $filters = [
+                'date_from' => $this->request->getGet('date_from'),
+                'date_to' => $this->request->getGet('date_to'),
+            ];
+            $result = (new \\Modules\\Sales\\Services\\CashierShiftService())->report($filters, $userId);
+            return $this->apiOk($result, 'Laporan shift kasir berhasil dimuat.');
+        } catch (Throwable $e) {
+            return $this->failFromException('cashierShiftReport', $e, 'Gagal memuat laporan shift kasir.');
+        }
+    }
+
+    public function cashierShiftMovement(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) return $this->unauthenticatedResponse();
+        $data = $this->getRequestData();
+        if (!is_array($data)) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'Format request tidak valid.');
+        try {
+            $shift = (new \\Modules\\Sales\\Services\\CashierShiftService())->movement($data, $userId);
+            return $this->apiOk(['shift' => $shift], 'Pergerakan kas shift berhasil dicatat.', 201);
+        } catch (Throwable $e) {
+            return $this->failFromException('cashierShiftMovement', $e, 'Gagal mencatat pergerakan kas shift.');
+        }
+    }
+
 }
