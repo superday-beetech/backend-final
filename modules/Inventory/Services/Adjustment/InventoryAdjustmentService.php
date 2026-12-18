@@ -316,6 +316,8 @@ final class InventoryAdjustmentService
                 ->where('status', 'draft')
                 ->update([
                     'status' => 'cancelled',
+                    'cancelled_by' => $userId,
+                    'cancelled_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
             if (!$updated || $this->db->transStatus() === false || !$this->db->transCommit()) {
