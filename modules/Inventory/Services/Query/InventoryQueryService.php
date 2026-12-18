@@ -192,7 +192,9 @@ class InventoryQueryService
                 $perPage,
                 $total
             ),
-            'summary' => $this->getStockValuationSummary($tenant, $locationScopeIds, $search),
+            'summary' => ($filters['include_summary'] ?? true)
+                ? $this->getStockValuationSummary($tenant, $locationScopeIds, $search)
+                : null,
         ];
     }
 
