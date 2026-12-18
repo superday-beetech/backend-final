@@ -169,20 +169,48 @@ final class CashierShiftService
         if ($from > $to) {
             throw new RuntimeException('Tanggal awal tidak boleh melebihi tanggal akhir.');
         }
-        $rows = $this->db->table('cashier_shifts cs')
-            ->select('cs.*, u.username AS cashier_username', false)
-            ->join('users u', 'u.id = cs.cashier_user_id', 'left')
-            ->where('cs.organization_id', $tenant['organization_id'])
-            ->where('cs.organization_unit_id', $tenant['organization_unit_id'])
-            ->where('cs.opened_at >=', $from . ' 00:00:00')
-            ->where('cs.opened_at <=', $to . ' 23:59:59')
-            ->orderBy('cs.opened_at', 'DESC')->get()->getResultArray();
+        $rows = $this->db->table('cashier_shifts')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('opened_at >=', $from . ' 00:00:00')
+            ->where('opened_at <=', $to . ' 23:59:59')
+            ->orderBy('opened_at', 'DESC')->get()->getResultArray();
         foreach ($rows as &$row) {
             $row['totals'] = $this->totals((int) $row['id']);
             $row['expected_cash_live'] = round((float) $row['opening_cash'] + $row['totals']['cash_in'] - $row['totals']['cash_out'], 2);
         }
         unset($row);
-        return ['items' => $rows, 'date_from' => $from, 'date_to' => $to, 'total' => count($rows)];
+        $dailySales = $this->db->query(
+            "SELECT DATE(sale_date) AS report_date, COUNT(*) AS transaction_count,
+                    COALESCE(SUM(total_amount), 0) AS sales_total,
+                    COALESCE(SUM(paid_amount), 0) AS paid_total,
+                    COALESCE(SUM(total_amount - paid_amount), 0) AS receivable_total
+             FROM sales
+             WHERE organization_id = ? AND organization_unit_id = ?
+               AND cashier_shift_id IS NOT NULL AND status = 'posted'
+               AND sale_date >= ? AND sale_date <= ?
+             GROUP BY DATE(sale_date) ORDER BY report_date",
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $from . ' 00:00:00', $to . ' 23:59:59']
+        )->getResultArray();
+        $dailyStock = $this->db->query(
+            "SELECT DATE(movement_date) AS report_date,
+                    COALESCE(SUM(quantity_in), 0) AS quantity_in,
+                    COALESCE(SUM(quantity_out), 0) AS quantity_out,
+                    COALESCE(SUM(quantity_in - quantity_out), 0) AS net_quantity
+             FROM stock_movements
+             WHERE organization_id = ? AND organization_unit_id = ?
+               AND movement_date >= ? AND movement_date <= ?
+             GROUP BY DATE(movement_date) ORDER BY report_date",
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $from . ' 00:00:00', $to . ' 23:59:59']
+        )->getResultArray();
+        return [
+            'items' => $rows,
+            'daily_sales' => $dailySales,
+            'daily_stock_movements' => $dailyStock,
+            'date_from' => $from,
+            'date_to' => $to,
+            'total' => count($rows),
+        ];
     }
 
     public function movement(array $data, int $userId): array
