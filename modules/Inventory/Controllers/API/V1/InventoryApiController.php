@@ -475,6 +475,25 @@ class InventoryApiController extends ApiController
         );
     }
 
+    public function cancelAdjustment(int $id): ResponseInterface
+    {
+        if ($id < 1) {
+            return $this->apiFail('Stock adjustment ID tidak valid.', 422);
+        }
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+        return $this->respondWithService(
+            fn () => $this->inventoryService->cancelAdjustment($id, $userId),
+            'Draft stock adjustment berhasil dibatalkan.'
+        );
+    }
+
     public function postAdjustment(int $id): ResponseInterface
     {
         if ($id < 1) {
