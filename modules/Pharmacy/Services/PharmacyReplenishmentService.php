@@ -70,7 +70,13 @@ class PharmacyReplenishmentService
                 'p.barcode',
                 'p.name AS product_name',
                 'u.abbreviation AS unit_abbreviation',
-                'COALESCE(SUM(ib.quantity_available), 0) AS available_stock',
+                `COALESCE(SUM(CASE
+                    WHEN ib.batch_id IS NULL
+                      OR (pb.status = 'available'
+                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
+                    THEN ib.quantity_available
+                    ELSE 0
+                END), 0) AS available_stock`,
                 'COALESCE(prs.minimum_stock, 0) AS minimum_stock',
                 'COALESCE(prs.safety_stock, 0) AS safety_stock',
                 'COALESCE(prs.lead_time_days, ' . $defaultLeadTime . ') AS lead_time_days',
@@ -87,7 +93,14 @@ class PharmacyReplenishmentService
                 'left',
                 false
             )
-            ->join('inventory_locations il', 'il.id = ib.location_id', 'left')
+            ->join(
+                'product_batches pb',
+                'pb.id = ib.batch_id'
+                    . ' AND pb.organization_id = ib.organization_id'
+                    . ' AND (pb.organization_unit_id IS NULL OR pb.organization_unit_id = ib.organization_unit_id)',
+                'left',
+                false
+            )
             ->join('product_inventory_settings pis', 'pis.product_id = p.id', 'left')
             ->join(
                 'pharmacy_replenishment_settings prs',
@@ -111,14 +124,7 @@ class PharmacyReplenishmentService
             ->groupEnd()
             ->where('p.deleted_at', null)
             ->where('p.is_active', 1)
-            ->where('COALESCE(pis.stock_managed, 1) = 1', null, false)
-            ->where("COALESCE(il.location_type, 'warehouse') <> 'transit'", null, false)
-            ->where('(ib.batch_id IS NULL OR EXISTS (
-                SELECT 1 FROM product_batches pb
-                WHERE pb.id = ib.batch_id
-                  AND pb.status = \'available\'
-                  AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
-            ))', null, false);
+            ->where('COALESCE(pis.stock_managed, 1) = 1', null, false);
 
         if ($keyword !== '') {
             $builder->groupStart()
