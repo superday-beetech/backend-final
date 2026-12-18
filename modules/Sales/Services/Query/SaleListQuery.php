@@ -63,7 +63,7 @@ final class SaleListQuery
         $offset = ($page - 1) * $perPage;
 
         $builder = $this->db->table('sales s')
-            ->select('s.*, c.name AS customer_name')
+            ->select('s.*, c.name AS customer_name, cs.shift_number AS cashier_shift_number, cs.cashier_user_id AS cashier_user_id')
             ->join(
                 'customers c',
                 'c.id = s.customer_id AND (c.organization_id IS NULL OR c.organization_id = s.organization_id)',
