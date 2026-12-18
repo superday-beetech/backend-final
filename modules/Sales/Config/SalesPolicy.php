@@ -39,5 +39,5 @@ class SalesPolicy extends BaseConfig
     public float $taxRatePercent = 0.0;
 
     /** 0 = tanggal penjualan wajib hari ini (perilaku lama). >0 = toleransi jam ke belakang (sync offline). */
-    public int $saleDateMaxAgeHours = 0;
+    public int $saleDateMaxAgeHours = 24;
 }
