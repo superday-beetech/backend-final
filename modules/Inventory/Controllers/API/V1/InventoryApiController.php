@@ -1251,7 +1251,7 @@ class InventoryApiController extends ApiController
             );
         }
 
-        return ['items' => $items, 'total' => $total];
+        return ['items' => $items, 'total' => $total, 'summary' => $first['summary'] ?? []];
     }
 
     private function exportSafeText($value): string
