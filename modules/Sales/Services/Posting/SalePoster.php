@@ -89,6 +89,9 @@ final class SalePoster
     ): bool {
         $branch = $this->branchResolver->resolve($userId);
         $sale = $this->headerLocker->lockHeader($saleId, $userId);
+        // POS tidak boleh memposting penjualan di luar shift aktif kasir.
+        $cashierShift = (new \\Modules\\Sales\\Services\\CashierShiftService())->requireActive($userId);
+        $sale['cashier_shift_id'] = (int) $cashierShift['id'];
 
         if (($sale['status'] ?? null) !== 'draft') {
             throw new ConflictException(
@@ -181,6 +184,7 @@ final class SalePoster
             ->where('status', 'draft')
             ->update([
                 'status'           => 'posted',
+                'cashier_shift_id' => (int) $cashierShift['id'],
                 'paid_amount'      => $paidAmount,
                 'amount_received'  => $settlement['amount_received'],
                 'change_amount'    => $settlement['change_amount'],
