@@ -188,7 +188,7 @@ class InventoryQueryService
                 $perPage,
                 $total
             ),
-            'summary' => $this->getStockValuationSummary($tenant, $locationId),
+            'summary' => $this->getStockValuationSummary($tenant, $locationId, $search),
         ];
     }
 
@@ -197,12 +197,43 @@ class InventoryQueryService
      * pagination. FIFO uses remaining valuation layers; weighted average uses
      * the moving-average unit cost stored on the location/batch balance.
      */
-    private function getStockValuationSummary(array $tenant, ?int $locationId): array
+    private function getStockValuationSummary(array $tenant, ?int $locationId, string $search = ''): array
     {
+        $products = $this->db->table('products p')
+            ->select('p.id')
+            ->groupStart()
+                ->where('p.organization_id', $tenant['organization_id'])
+                ->orWhere('p.organization_id IS NULL', null, false)
+            ->groupEnd();
+        if ($search !== '') {
+            $products->groupStart()
+                ->like('p.sku', $search)
+                ->orLike('p.barcode', $search)
+                ->orLike('p.name', $search)
+                ->groupEnd();
+        }
+        $productIds = array_map(
+            'intval',
+            array_column($products->get()->getResultArray(), 'id')
+        );
+        if ($productIds === []) {
+            return [
+                'product_count' => 0,
+                'quantity_on_hand' => 0,
+                'quantity_available' => 0,
+                'stock_value' => 0,
+                'fifo_stock_value' => 0,
+                'weighted_average_stock_value' => 0,
+                'fifo_product_count' => 0,
+                'weighted_average_product_count' => 0,
+            ];
+        }
+
         $balances = $this->db->table('inventory_balances')
             ->select('product_id, SUM(quantity_on_hand * unit_cost) AS average_value, SUM(quantity_on_hand) AS quantity_on_hand, SUM(quantity_available) AS quantity_available', false)
             ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id']);
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->whereIn('product_id', $productIds);
         if ($locationId !== null) {
             $balances->where('location_id', $locationId);
         }
@@ -212,7 +243,8 @@ class InventoryQueryService
             ->select('product_id, SUM(quantity_on_hand * unit_cost) AS fifo_value', false)
             ->where('organization_id', $tenant['organization_id'])
             ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('quantity_on_hand >', 0);
+            ->where('quantity_on_hand >', 0)
+            ->whereIn('product_id', $productIds);
         if ($locationId !== null) {
             $layers->where('location_id', $locationId);
         }
