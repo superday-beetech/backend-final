@@ -199,6 +199,14 @@ class StockOpnameService
             $tenant['organization_unit_id'],
             $requestedLocationId
         );
+        $hasChildLocations = $this->db->table('inventory_locations')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('parent_location_id', $locationId)
+            ->countAllResults();
+        if ($hasChildLocations > 0) {
+            throw new InvalidArgumentException('Stock opname harus dilakukan pada lokasi penyimpanan terakhir (rak/bin), bukan lokasi induk yang memiliki sublokasi.');
+        }
         $this->db->transBegin();
 
         try {
