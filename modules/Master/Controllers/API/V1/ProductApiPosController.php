@@ -260,15 +260,21 @@ class ProductApiPosController extends ApiController
                     ];
                 }
 
-                foreach ($saleUnits as $saleUnit) {
-                    if (
-                        (int) $saleUnit['unit_id'] === $baseUnitId
-                        && $saleUnit['selling_price'] !== null
-                    ) {
-                        $item['selling_price'] = $saleUnit['selling_price'];
-                        break;
+                foreach ($saleUnits as &$saleUnit) {
+                    if ((int) $saleUnit['unit_id'] !== $baseUnitId) {
+                        continue;
                     }
+
+                    // Data lama mungkin belum memiliki riwayat product_prices.
+                    // Harga products.selling_price menjadi fallback khusus base unit.
+                    if ($saleUnit['selling_price'] === null) {
+                        $saleUnit['selling_price'] = (float) ($item['selling_price'] ?? 0);
+                    }
+
+                    $item['selling_price'] = $saleUnit['selling_price'];
+                    break;
                 }
+                unset($saleUnit);
 
                 $item['units'] = $saleUnits;
             }
