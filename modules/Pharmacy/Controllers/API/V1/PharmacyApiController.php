@@ -255,6 +255,42 @@ class PharmacyApiController extends ApiController
     }
 
     /**
+     * GET /api/v1/pharmacy/pharmacy-api/operating-settings
+     */
+    public function operatingSettings(): ResponseInterface
+    {
+        try {
+            return $this->apiOk(
+                (new \\Modules\\Pharmacy\\Services\\PharmacyOperatingModeService())->getSettings()
+            );
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Operating Settings] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal memuat pengaturan operasional farmasi.', 500);
+        }
+    }
+
+    /**
+     * POST /api/v1/pharmacy/pharmacy-api/save-operating-settings
+     */
+    public function saveOperatingSettings(): ResponseInterface
+    {
+        $payload = $this->request->getJSON(true);
+        if (!is_array($payload)) {
+            return $this->apiFail('Payload pengaturan operasional tidak valid.', 400);
+        }
+
+        try {
+            $saved = (new \\Modules\\Pharmacy\\Services\\PharmacyOperatingModeService())->saveSettings($payload);
+            return $this->apiOk($saved, 'Pengaturan operasional farmasi berhasil disimpan.');
+        } catch (\\InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Operating Settings Save] {message}', ['message' => $e->getMessage()]);
+            return $this->apiFail('Gagal menyimpan pengaturan operasional farmasi.', 500);
+        }
+    }
+
+    /**
      * Resolve reporting period from query parameters.
      *
      * Defaults to current month until today.
