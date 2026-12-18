@@ -16,5 +16,7 @@ return [
         'AccountingApiController::journalDetail' => ['accounting.view'],
         'AccountingApiController::trialBalance' => ['accounting.view'],
         'AccountingApiController::generalLedger' => ['accounting.view'],
+        'AccountingApiController::reconciliation' => ['accounting.view'],
+        'AccountingApiController::taxReport' => ['accounting.view'],
     ],
 ];
