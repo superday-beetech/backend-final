@@ -307,7 +307,7 @@ class InventoryQueryService
             throw new InvalidArgumentException('Product ID inventory tidak valid.');
         }
         $tenant = $this->tenant->current();
-        return $this->inventoryPolicies->resolve(
+        return ['product_id' => $productId] + $this->inventoryPolicies->resolve(
             $tenant['organization_id'],
             $tenant['organization_unit_id'],
             $productId
