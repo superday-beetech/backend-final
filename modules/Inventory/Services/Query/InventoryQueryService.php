@@ -49,6 +49,10 @@ class InventoryQueryService
             )
             : null;
 
+        $locationScopeIds = $locationId !== null
+            ? $this->resolveLocationScopeIds($tenant, $locationId)
+            : null;
+
         $countBuilder = $this->db->table('products p')
             ->join(
                 'inventory_balances ib',
@@ -65,7 +69,7 @@ class InventoryQueryService
             ->groupEnd();
 
         if ($locationId !== null) {
-            $countBuilder->where('ib.location_id', $locationId);
+            $countBuilder->whereIn('ib.location_id', $locationScopeIds);
         }
 
         if ($search !== '') {
@@ -115,7 +119,7 @@ class InventoryQueryService
                       AND il.organization_unit_id = " . (int) $tenant['organization_unit_id'] . "
                       AND il.product_id = p.id
                       AND il.quantity_on_hand > 0
-                      " . ($locationId !== null ? ' AND il.location_id = ' . (int) $locationId : '') . "
+                      " . ($locationScopeIds !== null ? ' AND il.location_id IN (' . implode(',', array_map('intval', $locationScopeIds)) . ')' : '') . "
                 ), 0) AS fifo_stock_value
             ", false)
             ->join(
@@ -146,7 +150,7 @@ class InventoryQueryService
             ->groupEnd();
 
         if ($locationId !== null) {
-            $builder->where('ib.location_id', $locationId);
+            $builder->whereIn('ib.location_id', $locationScopeIds);
         }
 
         if ($search !== '') {
@@ -188,7 +192,7 @@ class InventoryQueryService
                 $perPage,
                 $total
             ),
-            'summary' => $this->getStockValuationSummary($tenant, $locationId, $search),
+            'summary' => $this->getStockValuationSummary($tenant, $locationScopeIds, $search),
         ];
     }
 
@@ -197,7 +201,7 @@ class InventoryQueryService
      * pagination. FIFO uses remaining valuation layers; weighted average uses
      * the moving-average unit cost stored on the location/batch balance.
      */
-    private function getStockValuationSummary(array $tenant, ?int $locationId, string $search = ''): array
+    private function getStockValuationSummary(array $tenant, ?array $locationIds, string $search = ''): array
     {
         $products = $this->db->table('products p')
             ->select('p.id')
@@ -234,8 +238,8 @@ class InventoryQueryService
             ->where('organization_id', $tenant['organization_id'])
             ->where('organization_unit_id', $tenant['organization_unit_id'])
             ->whereIn('product_id', $productIds);
-        if ($locationId !== null) {
-            $balances->where('location_id', $locationId);
+        if ($locationIds !== null) {
+            $balances->whereIn('location_id', $locationIds);
         }
         $balanceRows = $balances->groupBy('product_id')->get()->getResultArray();
 
@@ -245,8 +249,8 @@ class InventoryQueryService
             ->where('organization_unit_id', $tenant['organization_unit_id'])
             ->where('quantity_on_hand >', 0)
             ->whereIn('product_id', $productIds);
-        if ($locationId !== null) {
-            $layers->where('location_id', $locationId);
+        if ($locationIds !== null) {
+            $layers->whereIn('location_id', $locationIds);
         }
         $layerRows = $layers->groupBy('product_id')->get()->getResultArray();
 
@@ -299,6 +303,40 @@ class InventoryQueryService
             'fifo_product_count' => $fifoProducts,
             'weighted_average_product_count' => $averageProducts,
         ];
+    }
+
+    /**
+     * A warehouse filter includes all descendant racks/bins so reporting
+     * rolls up physical stock stored below the selected parent location.
+     */
+    private function resolveLocationScopeIds(array $tenant, int $rootLocationId): array
+    {
+        $rows = $this->db->table('inventory_locations')
+            ->select('id, parent_location_id')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('is_active', 1)
+            ->get()->getResultArray();
+
+        $children = [];
+        foreach ($rows as $row) {
+            $parentId = $row['parent_location_id'] !== null ? (int) $row['parent_location_id'] : 0;
+            $children[$parentId][] = (int) $row['id'];
+        }
+
+        $result = [];
+        $queue = [$rootLocationId];
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            if (in_array($current, $result, true)) {
+                continue;
+            }
+            $result[] = $current;
+            foreach ($children[$current] ?? [] as $childId) {
+                $queue[] = $childId;
+            }
+        }
+        return $result;
     }
 
     public function getProductPolicy(int $productId): array
