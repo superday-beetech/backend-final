@@ -22,12 +22,23 @@ CodeIgniter\Boot::bootConsole($pathsConfig);
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_EnforceInventoryBalanceInvariants.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000001_CreateInventoryAdjustments.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInventoryLocationHierarchy.php';
 
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
 (new Modules\Core\Database\Migrations\EnforceInventoryBalanceInvariants())->up();
+(new Modules\Core\Database\Migrations\CreateInventoryAdjustments())->up();
+(new Modules\Core\Database\Migrations\AddInventoryLocationHierarchy())->up();
 
 $apps = Config\Database::connect('apps');
+
+if (!$apps->tableExists('stock_adjustments') || !$apps->tableExists('stock_adjustment_items')) {
+    throw new RuntimeException('Stock adjustment migration did not create its document tables.');
+}
+if (!$apps->fieldExists('parent_location_id', 'inventory_locations')) {
+    throw new RuntimeException('Warehouse hierarchy migration did not create inventory_locations.parent_location_id.');
+}
 $location = $apps->query(
     'SELECT id, organization_id, organization_unit_id
      FROM inventory_locations
