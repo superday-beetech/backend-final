@@ -70,13 +70,7 @@ class PharmacyReplenishmentService
                 'p.barcode',
                 'p.name AS product_name',
                 'u.abbreviation AS unit_abbreviation',
-                `COALESCE(SUM(CASE
-                    WHEN ib.batch_id IS NULL
-                      OR (pb.status = 'available'
-                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
-                    THEN ib.quantity_available
-                    ELSE 0
-                END), 0) AS available_stock`,
+                "COALESCE(SUM(CASE\n                    WHEN ib.batch_id IS NULL\n                      OR (pb.status = 'available'\n                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))\n                    THEN ib.quantity_available\n                    ELSE 0\n                END), 0) AS available_stock",
                 'COALESCE(prs.minimum_stock, 0) AS minimum_stock',
                 'COALESCE(prs.safety_stock, 0) AS safety_stock',
                 'COALESCE(prs.lead_time_days, ' . $defaultLeadTime . ') AS lead_time_days',
