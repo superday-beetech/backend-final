@@ -10,6 +10,7 @@ use Modules\Inventory\Services\Query\InventoryMovementQueryService;
 use Modules\Inventory\Services\Query\InventoryQueryService;
 use Modules\Inventory\Services\Receipt\GoodsReceiptPostingService;
 use Modules\Inventory\Services\Transfer\InventoryTransferService;
+use Modules\Inventory\Services\Adjustment\InventoryAdjustmentService;
 
 class InventoryService
 {
