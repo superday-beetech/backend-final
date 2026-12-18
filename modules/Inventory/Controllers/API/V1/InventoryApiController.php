@@ -786,13 +786,17 @@ class InventoryApiController extends ApiController
             $sheet->mergeCells("A3:{$lastColumn}3");
             $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
             $sheet->mergeCells("A4:{$lastColumn}4");
-            $sheet->setCellValue('A4', 'Total Nilai Persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.'));
+            $sheet->setCellValue('A4', 'Nilai sesuai kebijakan produk: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.'));
+            $sheet->mergeCells("A5:{$lastColumn}5");
+            $sheet->setCellValue('A5', 'Simulasi seluruh produk FIFO: ' . number_format((float) ($data['summary']['fifo_stock_value'] ?? 0), 2, ',', '.'));
+            $sheet->mergeCells("A6:{$lastColumn}6");
+            $sheet->setCellValue('A6', 'Simulasi seluruh produk Average: ' . number_format((float) ($data['summary']['weighted_average_stock_value'] ?? 0), 2, ',', '.'));
             $sheet->mergeCells("A4:{$lastColumn}4");
             $sheet->setCellValue('A4', 'Total Nilai Persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.'));
             foreach ($headers as $index => $header) {
-                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '6', $header);
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '8', $header);
             }
-            $row = 7;
+            $row = 9;
             foreach ($data['items'] as $index => $item) {
                 $values = [
                     $index + 1,
@@ -811,9 +815,9 @@ class InventoryApiController extends ApiController
                 }
                 $row++;
             }
-            $sheet->getStyle("A1:{$lastColumn}6")->getFont()->setBold(true);
-            $sheet->freezePane('A7');
-            $sheet->setAutoFilter("A6:{$lastColumn}" . max(6, $row - 1));
+            $sheet->getStyle("A1:{$lastColumn}8")->getFont()->setBold(true);
+            $sheet->freezePane('A9');
+            $sheet->setAutoFilter("A8:{$lastColumn}" . max(8, $row - 1));
             foreach (range(1, count($headers)) as $columnIndex) {
                 $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
             }
@@ -1071,7 +1075,9 @@ class InventoryApiController extends ApiController
             fputcsv($stream, ['LAPORAN RINGKASAN STOK']);
             fputcsv($stream, ['Total Produk', $data['total']]);
             fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
-            fputcsv($stream, ['Total Nilai Persediaan', (float) ($data['summary']['stock_value'] ?? 0)]);
+            fputcsv($stream, ['Nilai sesuai kebijakan produk', (float) ($data['summary']['stock_value'] ?? 0)]);
+            fputcsv($stream, ['Simulasi seluruh produk FIFO', (float) ($data['summary']['fifo_stock_value'] ?? 0)]);
+            fputcsv($stream, ['Simulasi seluruh produk Average', (float) ($data['summary']['weighted_average_stock_value'] ?? 0)]);
             fputcsv($stream, []);
             fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch', 'Nilai Persediaan', 'Metode Biaya']);
 
@@ -1182,7 +1188,7 @@ class InventoryApiController extends ApiController
                 th,td{border:1px solid #bbb;padding:5px;text-align:left}
                 th{background:#eee}
             </style></head><body><h1>Laporan Ringkasan Stok</h1>';
-            $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Total nilai persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.') . ' | Dicetak: '
+            $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Total nilai persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.') . ' | FIFO: ' . number_format((float) ($data['summary']['fifo_stock_value'] ?? 0), 2, ',', '.') . ' | Average: ' . number_format((float) ($data['summary']['weighted_average_stock_value'] ?? 0), 2, ',', '.') . ' | Dicetak: '
                 . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
             $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th><th>Nilai Persediaan</th><th>Metode Biaya</th></tr></thead><tbody>';
 
