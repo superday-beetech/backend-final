@@ -105,8 +105,6 @@ class InventoryTransferService
             $tenant['organization_unit_id'],
             $toId
         );
-        $this->assertLeafLocation($tenant, $fromId);
-        $this->assertLeafLocation($tenant, $toId);
 
         $normalized = [];
         foreach ($items as $item) {
@@ -281,8 +279,6 @@ class InventoryTransferService
                 $tenant['organization_unit_id'],
                 (int) $transfer['to_location_id']
             );
-            $this->assertLeafLocation($tenant, $fromId);
-            $this->assertLeafLocation($tenant, $toId);
 
             $items = $this->db->query(
                 'SELECT * FROM inventory_transfer_items
@@ -473,16 +469,6 @@ class InventoryTransferService
             throw $e;
         }
     }
-    private function assertLeafLocation(array $tenant, int $locationId): void
-    {
-        $children = $this->db->table('inventory_locations')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('parent_location_id', $locationId)
-            ->countAllResults();
-        if ($children > 0) {
-            throw new InvalidArgumentException('Transfer harus menggunakan lokasi penyimpanan terakhir (rak/bin), bukan lokasi induk yang memiliki sublokasi.');
-        }
-    }
+
 
 }
