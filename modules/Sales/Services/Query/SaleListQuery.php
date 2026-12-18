@@ -63,13 +63,14 @@ final class SaleListQuery
         $offset = ($page - 1) * $perPage;
 
         $builder = $this->db->table('sales s')
-            ->select('s.*, c.name AS customer_name')
+            ->select('s.*, c.name AS customer_name, cs.shift_number AS cashier_shift_number, cs.cashier_user_id AS cashier_user_id')
             ->join(
                 'customers c',
                 'c.id = s.customer_id AND (c.organization_id IS NULL OR c.organization_id = s.organization_id)',
                 'left',
                 false
-            );
+            )
+            ->join('cashier_shifts cs', 'cs.id = s.cashier_shift_id AND cs.organization_id = s.organization_id AND cs.organization_unit_id = s.organization_unit_id', 'left', false);
 
         $search = trim((string) ($filters['search'] ?? ''));
 
@@ -93,6 +94,30 @@ final class SaleListQuery
         if ($this->policy->saleAccessPolicy === 'creator') {
             $builder->where('s.created_by', $userId);
         }
+        $dateFrom = trim((string) ($filters['date_from'] ?? ''));
+        $dateTo = trim((string) ($filters['date_to'] ?? ''));
+        foreach ([$dateFrom, $dateTo] as $date) {
+            if ($date !== '') {
+                $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+                if (!$parsed || $parsed->format('Y-m-d') !== $date) {
+                    throw new InvalidArgumentException('Rentang tanggal harus menggunakan format YYYY-MM-DD.');
+                }
+            }
+        }
+        if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+            throw new InvalidArgumentException('Tanggal awal tidak boleh melebihi tanggal akhir.');
+        }
+        if ($dateFrom !== '') $builder->where('s.sale_date >=', $dateFrom . ' 00:00:00');
+        if ($dateTo !== '') $builder->where('s.sale_date <=', $dateTo . ' 23:59:59');
+
+        $cashierId = (int) ($filters['cashier_id'] ?? 0);
+        if ($cashierId < 0) throw new InvalidArgumentException('Filter kasir tidak valid.');
+        if ($cashierId > 0) $builder->where('s.created_by', $cashierId);
+
+        $shiftId = (int) ($filters['shift_id'] ?? 0);
+        if ($shiftId < 0) throw new InvalidArgumentException('Filter shift tidak valid.');
+        if ($shiftId > 0) $builder->where('s.cashier_shift_id', $shiftId);
+
         if ($status !== '') {
             if (!in_array($status, self::SALE_STATUSES, true)) {
                 throw new InvalidArgumentException(

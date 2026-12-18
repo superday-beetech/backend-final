@@ -81,6 +81,10 @@ class SalesApiController extends ApiController
     'per_page' => $this->request->getGet('per_page'),
     'search'   => $this->request->getGet('search'),
     'status'   => $this->request->getGet('status'),
+    'date_from' => $this->request->getGet('date_from'),
+    'date_to' => $this->request->getGet('date_to'),
+    'cashier_id' => $this->request->getGet('cashier_id'),
+    'shift_id' => $this->request->getGet('shift_id'),
 ], $userId);
 
             return $this->apiOk(
@@ -1216,6 +1220,10 @@ class SalesApiController extends ApiController
         $filters = [
             'search' => trim((string) ($this->request->getGet('search') ?? '')),
             'status' => $status,
+            'date_from' => trim((string) ($this->request->getGet('date_from') ?? '')),
+            'date_to' => trim((string) ($this->request->getGet('date_to') ?? '')),
+            'cashier_id' => $this->request->getGet('cashier_id'),
+            'shift_id' => $this->request->getGet('shift_id'),
             'page' => 1,
             'per_page' => 100,
         ];
