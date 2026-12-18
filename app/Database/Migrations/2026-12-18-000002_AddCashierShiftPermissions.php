@@ -14,7 +14,6 @@ final class AddCashierShiftPermissions extends Migration
         ['sales.cashier_shifts.view', 'Melihat status dan laporan shift kasir.'],
         ['sales.cashier_shifts.open', 'Membuka shift kasir.'],
         ['sales.cashier_shifts.close', 'Menutup dan merekonsiliasi shift kasir.'],
-        ['sales.cashier_shifts.movement', 'Mencatat kas masuk dan kas keluar pada shift.'],
     ];
 
     private const ROUTES = [
@@ -22,7 +21,6 @@ final class AddCashierShiftPermissions extends Migration
         ['cashierShiftReport', 'sales.cashier_shifts.view'],
         ['openCashierShift', 'sales.cashier_shifts.open'],
         ['closeCashierShift', 'sales.cashier_shifts.close'],
-        ['cashierShiftMovement', 'sales.cashier_shifts.movement'],
     ];
 
     public function up(): void
