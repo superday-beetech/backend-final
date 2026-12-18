@@ -269,6 +269,19 @@ class InventoryQueryService
         ];
     }
 
+    public function getProductPolicy(int $productId): array
+    {
+        if ($productId < 1) {
+            throw new InvalidArgumentException('Product ID inventory tidak valid.');
+        }
+        $tenant = $this->tenant->current();
+        return $this->inventoryPolicies->resolve(
+            $tenant['organization_id'],
+            $tenant['organization_unit_id'],
+            $productId
+        );
+    }
+
     public function getBatches(array $filters = []): array
     {
         $page = max(1, (int) ($filters['page'] ?? 1));
