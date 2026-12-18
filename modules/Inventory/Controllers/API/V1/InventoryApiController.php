@@ -785,10 +785,12 @@ class InventoryApiController extends ApiController
             $sheet->setCellValue('A2', 'Total Opname: ' . $data['total']);
             $sheet->mergeCells("A3:{$lastColumn}3");
             $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
+            $sheet->mergeCells("A4:{$lastColumn}4");
+            $sheet->setCellValue('A4', 'Total Nilai Persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.'));
             foreach ($headers as $index => $header) {
-                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '6', $header);
             }
-            $row = 6;
+            $row = 7;
             foreach ($data['items'] as $index => $item) {
                 $values = [
                     $index + 1,
@@ -807,9 +809,9 @@ class InventoryApiController extends ApiController
                 }
                 $row++;
             }
-            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
-            $sheet->freezePane('A6');
-            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            $sheet->getStyle("A1:{$lastColumn}6")->getFont()->setBold(true);
+            $sheet->freezePane('A7');
+            $sheet->setAutoFilter("A6:{$lastColumn}" . max(6, $row - 1));
             foreach (range(1, count($headers)) as $columnIndex) {
                 $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
             }
@@ -888,7 +890,7 @@ class InventoryApiController extends ApiController
         if (count($items) !== $total) {
             throw new RuntimeException('Jumlah opname berubah saat ekspor. Silakan ulangi ekspor.');
         }
-        return ['items' => $items, 'total' => $total];
+        return ['items' => $items, 'total' => $total, 'summary' => $first['summary'] ?? []];
     }
 
     public function batchesCsv(): ResponseInterface
@@ -1067,8 +1069,9 @@ class InventoryApiController extends ApiController
             fputcsv($stream, ['LAPORAN RINGKASAN STOK']);
             fputcsv($stream, ['Total Produk', $data['total']]);
             fputcsv($stream, ['Dicetak', date('d-m-Y H:i:s')]);
+            fputcsv($stream, ['Total Nilai Persediaan', (float) ($data['summary']['stock_value'] ?? 0)]);
             fputcsv($stream, []);
-            fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch']);
+            fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch', 'Nilai Persediaan', 'Metode Biaya']);
 
             foreach ($data['items'] as $index => $item) {
                 fputcsv($stream, [
@@ -1079,6 +1082,8 @@ class InventoryApiController extends ApiController
                     (float) ($item['available_stock'] ?? 0),
                     (float) ($item['expired_stock'] ?? 0),
                     (int) ($item['batch_count'] ?? 0),
+                    (float) ($item['stock_value'] ?? 0),
+                    (string) (($item['costing_method'] ?? 'fifo') === 'weighted_average' ? 'Average' : 'FIFO'),
                 ]);
             }
 
@@ -1101,7 +1106,7 @@ class InventoryApiController extends ApiController
             $spreadsheet = new Spreadsheet();
             $sheet = $spreadsheet->getActiveSheet();
             $sheet->setTitle('Ringkasan Stok');
-            $headers = ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch'];
+            $headers = ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch', 'Nilai Persediaan', 'Metode Biaya'];
             $lastColumn = Coordinate::stringFromColumnIndex(count($headers));
             $sheet->mergeCells("A1:{$lastColumn}1");
             $sheet->setCellValue('A1', 'LAPORAN RINGKASAN STOK');
@@ -1124,6 +1129,8 @@ class InventoryApiController extends ApiController
                     (float) ($item['available_stock'] ?? 0),
                     (float) ($item['expired_stock'] ?? 0),
                     (int) ($item['batch_count'] ?? 0),
+                    (float) ($item['stock_value'] ?? 0),
+                    (string) (($item['costing_method'] ?? 'fifo') === 'weighted_average' ? 'Average' : 'FIFO'),
                 ];
                 foreach ($values as $columnIndex => $value) {
                     $cell = Coordinate::stringFromColumnIndex($columnIndex + 1) . $row;
@@ -1171,9 +1178,9 @@ class InventoryApiController extends ApiController
                 th,td{border:1px solid #bbb;padding:5px;text-align:left}
                 th{background:#eee}
             </style></head><body><h1>Laporan Ringkasan Stok</h1>';
-            $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Dicetak: '
+            $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Total nilai persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.') . ' | Dicetak: '
                 . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
-            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th></tr></thead><tbody>';
+            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th><th>Nilai Persediaan</th><th>Metode Biaya</th></tr></thead><tbody>';
 
             foreach ($data['items'] as $index => $item) {
                 $html .= '<tr><td>' . ($index + 1) . '</td>';
@@ -1182,7 +1189,9 @@ class InventoryApiController extends ApiController
                 }
                 $html .= '<td>' . (float) ($item['available_stock'] ?? 0) . '</td>';
                 $html .= '<td>' . (float) ($item['expired_stock'] ?? 0) . '</td>';
-                $html .= '<td>' . (int) ($item['batch_count'] ?? 0) . '</td></tr>';
+                $html .= '<td>' . (int) ($item['batch_count'] ?? 0) . '</td>';
+                $html .= '<td>' . number_format((float) ($item['stock_value'] ?? 0), 2, ',', '.') . '</td>';
+                $html .= '<td>' . htmlspecialchars((string) (($item['costing_method'] ?? 'fifo') === 'weighted_average' ? 'Average' : 'FIFO'), ENT_QUOTES, 'UTF-8') . '</td></tr>';
             }
             $html .= '</tbody></table></body></html>';
 
@@ -1202,7 +1211,12 @@ class InventoryApiController extends ApiController
 
     private function getStockOverviewExportData(): array
     {
-        $filters = ['search' => trim((string) ($this->request->getGet('search') ?? ''))];
+        $filters = [
+            'search' => trim((string) ($this->request->getGet('search') ?? '')),
+            'location_id' => $this->request->getGet('location_id') !== null && $this->request->getGet('location_id') !== ''
+                ? (int) $this->request->getGet('location_id')
+                : null,
+        ];
         $pageSize = 100;
         $first = $this->inventoryService->getStockOverview(array_merge($filters, [
             'page' => 1,
