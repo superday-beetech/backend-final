@@ -50,7 +50,7 @@ class InventoryQueryService
             : null;
 
         $locationScopeIds = $locationId !== null
-            ? $this->resolveLocationScopeIds($tenant, $locationId)
+            ? (!empty($filters['exact_location']) ? [$locationId] : $this->resolveLocationScopeIds($tenant, $locationId))
             : null;
 
         $countBuilder = $this->db->table('products p')
