@@ -6,6 +6,7 @@ namespace App\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
 use Config\Database;
+use Modules\RouteRegistry\Services\RouteRegistryService;
 
 final class AddCashierShiftPermissions extends Migration
 {
@@ -38,6 +39,29 @@ final class AddCashierShiftPermissions extends Migration
                 'created_at' => date('Y-m-d H:i:s'),
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
+        }
+
+        // Pastikan endpoint baru terdaftar sebelum mengaitkan permission.
+        // Hanya endpoint Cashier Shift milik SalesApiController yang diaktifkan.
+        $permissionByMethod = [];
+        foreach (self::ROUTES as [$method, $permission]) {
+            $permissionByMethod[$method] = $permission;
+        }
+        $registry = new RouteRegistryService();
+        $scan = $registry->scanPreview();
+        $selected = [];
+        foreach (($scan['items'] ?? []) as $item) {
+            if (
+                ($item['module'] ?? null) === 'Sales'
+                && ($item['controller'] ?? null) === 'SalesApiController'
+                && isset($permissionByMethod[$item['method'] ?? ''])
+            ) {
+                $item['permission'] = $permissionByMethod[$item['method']];
+                $selected[] = $item;
+            }
+        }
+        if ($selected !== []) {
+            $registry->apply('insert', $selected);
         }
 
         foreach (self::ROUTES as [$method, $permission]) {
