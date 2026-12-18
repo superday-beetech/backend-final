@@ -236,6 +236,211 @@ class PharmacyInventoryAnalysisService
         ];
     }
 
+    public function getSlowMovingStock(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $staleDays = max(30, min(730, (int) ($filters['stale_days'] ?? 90)));
+        $keyword = trim((string) ($filters['keyword'] ?? ''));
+        $statusFilter = strtolower(trim((string) ($filters['status'] ?? 'all')));
+
+        if (!in_array($statusFilter, ['all', 'dead', 'slow', 'new', 'moving'], true)) {
+            throw new InvalidArgumentException('Filter pergerakan stok tidak valid.');
+        }
+
+        $balanceRows = $this->db->table('inventory_balances ib')
+            ->select(
+                "ib.product_id,
+                 COALESCE(SUM(CASE
+                    WHEN ib.batch_id IS NULL
+                      OR (pb.status = 'available'
+                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
+                    THEN ib.quantity_available ELSE 0 END), 0) AS available_stock,
+                 COALESCE(SUM(CASE
+                    WHEN ib.batch_id IS NULL
+                      OR (pb.status = 'available'
+                          AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE()))
+                    THEN ib.quantity_available * ib.unit_cost ELSE 0 END), 0) AS estimated_stock_value,
+                 MIN(CASE
+                    WHEN ib.quantity_available > 0
+                      AND pb.status = 'available'
+                      AND pb.expired_at IS NOT NULL
+                      AND pb.expired_at >= CURDATE()
+                    THEN pb.expired_at ELSE NULL END) AS nearest_expiry",
+                false
+            )
+            ->join(
+                'product_batches pb',
+                'pb.id = ib.batch_id'
+                    . ' AND pb.organization_id = ib.organization_id'
+                    . ' AND (pb.organization_unit_id IS NULL OR pb.organization_unit_id = ib.organization_unit_id)',
+                'left',
+                false
+            )
+            ->where('ib.organization_id', $tenant['organization_id'])
+            ->where('ib.organization_unit_id', $tenant['organization_unit_id'])
+            ->groupBy('ib.product_id')
+            ->get()
+            ->getResultArray();
+
+        $balances = [];
+        foreach ($balanceRows as $row) {
+            $balances[(int) $row['product_id']] = [
+                'available_stock' => (float) $row['available_stock'],
+                'estimated_stock_value' => (float) $row['estimated_stock_value'],
+                'nearest_expiry' => $row['nearest_expiry'],
+            ];
+        }
+
+        $issueRows = $this->db->table('stock_movements')
+            ->select('product_id, MAX(movement_date) AS last_issue_date', false)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('movement_type', 'out')
+            ->whereIn('reference_type', ['sale', 'delivery'])
+            ->groupBy('product_id')
+            ->get()
+            ->getResultArray();
+
+        $lastIssueByProduct = [];
+        foreach ($issueRows as $row) {
+            $lastIssueByProduct[(int) $row['product_id']] = $row['last_issue_date'];
+        }
+
+        $receiptRows = $this->db->table('stock_movements')
+            ->select('product_id, MAX(movement_date) AS last_receipt_date', false)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('movement_type', 'in')
+            ->where('reference_type', 'goods_receipt')
+            ->groupBy('product_id')
+            ->get()
+            ->getResultArray();
+
+        $lastReceiptByProduct = [];
+        foreach ($receiptRows as $row) {
+            $lastReceiptByProduct[(int) $row['product_id']] = $row['last_receipt_date'];
+        }
+
+        $builder = $this->db->table('products p')
+            ->select([
+                'p.id AS product_id',
+                'p.sku',
+                'p.barcode',
+                'p.name AS product_name',
+                'c.name AS category_name',
+                'u.abbreviation AS unit_abbreviation',
+            ])
+            ->join('categories c', 'c.id = p.category_id', 'left')
+            ->join('units u', 'u.id = p.unit_id', 'left')
+            ->join('product_inventory_settings pis', 'pis.product_id = p.id', 'left')
+            ->groupStart()
+                ->where('p.organization_id', $tenant['organization_id'])
+                ->orWhere('p.organization_id IS NULL', null, false)
+            ->groupEnd()
+            ->where('p.deleted_at', null)
+            ->where('p.is_active', 1)
+            ->where('COALESCE(pis.stock_managed, 1) = 1', null, false);
+
+        if ($keyword !== '') {
+            $builder->groupStart()
+                ->like('p.name', $keyword)
+                ->orLike('p.sku', $keyword)
+                ->orLike('p.barcode', $keyword)
+            ->groupEnd();
+        }
+
+        $products = $builder->orderBy('p.name', 'ASC')->get()->getResultArray();
+        $today = new DateTimeImmutable('today');
+        $items = [];
+        $summary = [
+            'product_count' => 0,
+            'dead_count' => 0,
+            'slow_count' => 0,
+            'new_count' => 0,
+            'moving_count' => 0,
+            'total_available_stock' => 0.0,
+            'estimated_stock_value' => 0.0,
+        ];
+
+        foreach ($products as $product) {
+            $productId = (int) $product['product_id'];
+            $balance = $balances[$productId] ?? null;
+            if ($balance === null || $balance['available_stock'] <= 0) {
+                continue;
+            }
+
+            $lastIssueDate = $lastIssueByProduct[$productId] ?? null;
+            $lastReceiptDate = $lastReceiptByProduct[$productId] ?? null;
+            $daysSinceIssue = $lastIssueDate !== null
+                ? (int) (new DateTimeImmutable(substr((string) $lastIssueDate, 0, 10)))->diff($today)->format('%r%a')
+                : null;
+            $daysSinceReceipt = $lastReceiptDate !== null
+                ? (int) (new DateTimeImmutable(substr((string) $lastReceiptDate, 0, 10)))->diff($today)->format('%r%a')
+                : null;
+
+            if ($daysSinceIssue !== null) {
+                $movementStatus = $daysSinceIssue >= $staleDays
+                    ? 'dead'
+                    : ($daysSinceIssue >= max(15, (int) floor($staleDays / 2)) ? 'slow' : 'moving');
+            } else {
+                $movementStatus = $daysSinceReceipt !== null && $daysSinceReceipt < $staleDays
+                    ? 'new'
+                    : 'dead';
+            }
+
+            $nearestExpiry = $balance['nearest_expiry'];
+            $daysUntilExpiry = $nearestExpiry !== null
+                ? (int) $today->diff(new DateTimeImmutable((string) $nearestExpiry))->format('%r%a')
+                : null;
+
+            $item = [
+                'product_id' => $productId,
+                'sku' => $product['sku'],
+                'barcode' => $product['barcode'],
+                'product_name' => $product['product_name'],
+                'category_name' => $product['category_name'],
+                'unit_abbreviation' => $product['unit_abbreviation'],
+                'available_stock' => round($balance['available_stock'], 3),
+                'estimated_stock_value' => round($balance['estimated_stock_value'], 2),
+                'last_issue_date' => $lastIssueDate,
+                'days_since_last_issue' => $daysSinceIssue,
+                'last_receipt_date' => $lastReceiptDate,
+                'days_since_last_receipt' => $daysSinceReceipt,
+                'nearest_expiry' => $nearestExpiry,
+                'days_until_expiry' => $daysUntilExpiry,
+                'movement_status' => $movementStatus,
+            ];
+
+            $summary['product_count']++;
+            $summary[$movementStatus . '_count']++;
+            $summary['total_available_stock'] += $balance['available_stock'];
+            $summary['estimated_stock_value'] += $balance['estimated_stock_value'];
+
+            if ($statusFilter === 'all' || $statusFilter === $movementStatus) {
+                $items[] = $item;
+            }
+        }
+
+        usort($items, static function (array $a, array $b): int {
+            $rank = ['dead' => 0, 'slow' => 1, 'new' => 2, 'moving' => 3];
+            return ($rank[$a['movement_status']] <=> $rank[$b['movement_status']])
+                ?: (($b['days_since_last_issue'] ?? PHP_INT_MAX) <=> ($a['days_since_last_issue'] ?? PHP_INT_MAX))
+                ?: ($b['estimated_stock_value'] <=> $a['estimated_stock_value']);
+        });
+
+        $summary['total_available_stock'] = round($summary['total_available_stock'], 3);
+        $summary['estimated_stock_value'] = round($summary['estimated_stock_value'], 2);
+
+        return [
+            'filters' => [
+                'stale_days' => $staleDays,
+                'status' => $statusFilter,
+            ],
+            'summary' => $summary,
+            'items' => $items,
+        ];
+    }
+
     public function saveVenClassification(array $data): array
     {
         $tenant = $this->currentTenant();
