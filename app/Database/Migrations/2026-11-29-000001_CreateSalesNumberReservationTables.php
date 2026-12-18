@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class CreateSalesNumberReservationTables extends Migration
 {
