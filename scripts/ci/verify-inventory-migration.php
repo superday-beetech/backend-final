@@ -24,12 +24,14 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_Genera
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_EnforceInventoryBalanceInvariants.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000001_CreateInventoryAdjustments.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInventoryLocationHierarchy.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_ExpandInventoryLocationTypes.php';
 
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
 (new Modules\Core\Database\Migrations\EnforceInventoryBalanceInvariants())->up();
 (new Modules\Core\Database\Migrations\CreateInventoryAdjustments())->up();
 (new Modules\Core\Database\Migrations\AddInventoryLocationHierarchy())->up();
+(new Modules\Core\Database\Migrations\ExpandInventoryLocationTypes())->up();
 
 $apps = Config\Database::connect('apps');
 
