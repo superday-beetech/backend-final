@@ -221,4 +221,34 @@ final class AccountingApiController extends ApiController
             return $this->handleException($e, 'Gagal memuat buku besar.');
         }
     }
+
+    /** GET /api/v1/accounting/reconciliation */
+    public function reconciliation(): ResponseInterface
+    {
+        try {
+            $dateFrom = (string) ($this->request->getGet('date_from') ?? date('Y-m-01'));
+            $dateTo = (string) ($this->request->getGet('date_to') ?? date('Y-m-d'));
+            return $this->apiOk(
+                $this->service->getReconciliation($dateFrom, $dateTo),
+                'Rekonsiliasi jurnal berhasil dihitung.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal melakukan rekonsiliasi jurnal.');
+        }
+    }
+
+    /** GET /api/v1/accounting/tax-report */
+    public function taxReport(): ResponseInterface
+    {
+        try {
+            $dateFrom = (string) ($this->request->getGet('date_from') ?? date('Y-m-01'));
+            $dateTo = (string) ($this->request->getGet('date_to') ?? date('Y-m-d'));
+            return $this->apiOk(
+                $this->service->getTaxReport($dateFrom, $dateTo),
+                'Ringkasan pajak akuntansi berhasil dimuat.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal memuat ringkasan pajak akuntansi.');
+        }
+    }
 }
