@@ -23,7 +23,7 @@ if ($apps->getDatabase() !== 'cakra_apps') {
     throw new RuntimeException('Cashier shift migration must target cakra_apps.');
 }
 
-foreach (['sales', 'cash_transactions', 'expenses'] as $table) {
+foreach (['sales', 'cash_transactions', 'expenses', 'customer_payments'] as $table) {
     if (!$apps->tableExists($table)) {
         throw new RuntimeException('Required business table missing: ' . $table);
     }
