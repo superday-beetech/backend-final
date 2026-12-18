@@ -130,6 +130,7 @@ class FinanceService
                 'reference_number' => $data['reference_number'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $userId,
+                            'cashier_shift_id' => $cashierShiftId,
             ]);
 
             $paymentId = (int) $this->db->insertID();
@@ -984,7 +985,6 @@ class FinanceService
                 'amount' => $amount,
                 'payment_method' => $data['payment_method'],
                 'created_by' => $userId,
-                'cashier_shift_id' => $cashierShiftId,
             ]);
 
             (new AccountingService($this->db))->postExpense(
