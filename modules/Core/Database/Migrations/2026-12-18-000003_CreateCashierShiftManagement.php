@@ -52,9 +52,16 @@ final class CreateCashierShiftManagement extends Migration
             'cash_transactions' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
             'expenses' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
         ] as $table => $column) {
-            if ($apps->tableExists($table) && !$apps->fieldExists('cashier_shift_id', $table)) {
+            if (!$apps->tableExists($table)) {
+                continue;
+            }
+            if (!$apps->fieldExists('cashier_shift_id', $table)) {
                 $apps->query("ALTER TABLE {$table} ADD COLUMN {$column}");
-                $apps->query("ALTER TABLE {$table} ADD INDEX idx_{$table}_cashier_shift (cashier_shift_id)");
+            }
+            $indexName = "idx_{$table}_cashier_shift";
+            $index = $apps->query("SHOW INDEX FROM {$table} WHERE Key_name = ?", [$indexName])->getRowArray();
+            if (!$index) {
+                $apps->query("ALTER TABLE {$table} ADD INDEX {$indexName} (cashier_shift_id)");
             }
         }
     }
@@ -63,10 +70,15 @@ final class CreateCashierShiftManagement extends Migration
     {
         $apps = Database::connect('apps');
         foreach (['sales', 'cash_transactions', 'expenses'] as $table) {
-            if ($apps->tableExists($table) && $apps->fieldExists('cashier_shift_id', $table)) {
-                $apps->query("ALTER TABLE {$table} DROP INDEX idx_{$table}_cashier_shift");
-                $apps->query("ALTER TABLE {$table} DROP COLUMN cashier_shift_id");
+            if (!$apps->tableExists($table) || !$apps->fieldExists('cashier_shift_id', $table)) {
+                continue;
             }
+            $indexName = "idx_{$table}_cashier_shift";
+            $index = $apps->query("SHOW INDEX FROM {$table} WHERE Key_name = ?", [$indexName])->getRowArray();
+            if ($index) {
+                $apps->query("ALTER TABLE {$table} DROP INDEX {$indexName}");
+            }
+            $apps->query("ALTER TABLE {$table} DROP COLUMN cashier_shift_id");
         }
         $apps->query('DROP TABLE IF EXISTS cashier_shifts');
     }
