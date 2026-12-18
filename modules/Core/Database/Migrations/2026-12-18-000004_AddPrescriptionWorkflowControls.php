@@ -32,8 +32,7 @@ class AddPrescriptionWorkflowControls extends Migration
         }
 
         if (!$this->db->indexExists('uq_prescriptions_number', 'prescriptions')) {
-            $this->forge->addKey('prescription_number', false, true, 'uq_prescriptions_number');
-            $this->forge->processIndexes('prescriptions');
+            $this->db->query('ALTER TABLE prescriptions ADD UNIQUE KEY uq_prescriptions_number (prescription_number)');
         }
     }
 
@@ -50,7 +49,7 @@ class AddPrescriptionWorkflowControls extends Migration
         }
 
         if ($this->db->indexExists('uq_prescriptions_number', 'prescriptions')) {
-            $this->forge->dropKey('prescriptions', 'uq_prescriptions_number');
+            $this->db->query('ALTER TABLE prescriptions DROP INDEX uq_prescriptions_number');
         }
     }
 }
