@@ -530,6 +530,14 @@ class StockOpnameService
                 $tenant['organization_unit_id'],
                 (int) $opname['location_id']
             );
+            $hasChildLocations = $this->db->table('inventory_locations')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('parent_location_id', $locationId)
+                ->countAllResults();
+            if ($hasChildLocations > 0) {
+                throw new RuntimeException('Stock opname tidak dapat diposting pada lokasi induk yang sekarang memiliki sublokasi. Buat opname pada rak/bin penyimpanan.');
+            }
 
             // Lock item dengan urutan batch_id agar konsisten.
             $items = $this->db->query(
