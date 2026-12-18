@@ -377,6 +377,9 @@ final class InventoryAdjustmentService
                             'UPDATE product_batches SET quantity_remaining = quantity_remaining + ?, updated_at = NOW() WHERE id = ?',
                             [$quantity, $batchId]
                         );
+                        if ($this->db->affectedRows() !== 1) {
+                            throw new RuntimeException('Gagal memperbarui agregat kuantitas batch setelah adjustment masuk.');
+                        }
                     }
                     $movementCost = $unitCost;
                     $gain += $quantity * $unitCost;
@@ -414,7 +417,7 @@ final class InventoryAdjustmentService
                     $quantityOut = $quantity;
                 }
 
-                $this->movements->insert([
+                $movementId = $this->movements->insert([
                     'product_id' => $productId,
                     'organization_id' => $tenant['organization_id'],
                     'organization_unit_id' => $tenant['organization_unit_id'],
@@ -430,11 +433,17 @@ final class InventoryAdjustmentService
                     'notes' => 'Stock adjustment ' . $header['adjustment_number'] . ': ' . $header['reason'],
                     'created_by' => $userId,
                 ]);
-                $this->db->table('stock_adjustment_items')->where('id', (int) $item['id'])->update([
+                if (!$movementId) {
+                    throw new RuntimeException('Gagal mencatat pergerakan stock adjustment.');
+                }
+                $itemUpdated = $this->db->table('stock_adjustment_items')->where('id', (int) $item['id'])->update([
                     'unit_cost' => $movementCost,
                     'cost_amount' => round($costAmount, 2),
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
+                if (!$itemUpdated) {
+                    throw new RuntimeException('Gagal menyimpan nilai biaya item stock adjustment.');
+                }
             }
 
             (new AccountingService($this->db))->postInventoryAdjustment(
@@ -447,7 +456,7 @@ final class InventoryAdjustmentService
                 $tenant
             );
 
-            $this->db->table('stock_adjustments')->where('id', $adjustmentId)->update([
+            $headerUpdated = $this->db->table('stock_adjustments')->where('id', $adjustmentId)->update([
                 'status' => 'posted',
                 'total_gain_value' => round($gain, 2),
                 'total_loss_value' => round($loss, 2),
@@ -455,6 +464,9 @@ final class InventoryAdjustmentService
                 'posted_at' => date('Y-m-d H:i:s'),
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
+            if (!$headerUpdated) {
+                throw new RuntimeException('Gagal memperbarui status dokumen stock adjustment.');
+            }
 
             if ($this->db->transStatus() === false || !$this->db->transCommit()) {
                 throw new RuntimeException('Transaksi posting stock adjustment gagal.');
