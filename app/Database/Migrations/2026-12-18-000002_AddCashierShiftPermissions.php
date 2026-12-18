@@ -16,6 +16,13 @@ final class AddCashierShiftPermissions extends Migration
         ['sales.cashier_shifts.close', 'Menutup dan merekonsiliasi shift kasir.'],
     ];
 
+    private const VERBS = [
+        ['cashierShift', ['GET']],
+        ['openCashierShift', ['POST']],
+        ['closeCashierShift', ['POST']],
+        ['cashierShiftReport', ['GET']],
+    ];
+
     private const ROUTES = [
         ['cashierShift', 'sales.cashier_shifts.view'],
         ['cashierShiftReport', 'sales.cashier_shifts.view'],
@@ -42,6 +49,10 @@ final class AddCashierShiftPermissions extends Migration
         // Pastikan endpoint baru terdaftar sebelum mengaitkan permission.
         // Hanya endpoint Cashier Shift milik SalesApiController yang diaktifkan.
         $permissionByMethod = [];
+        foreach (self::VERBS as [$method, $verbs]) {
+            $registry->saveVerbs('SalesApiController::' . $method, $verbs);
+        }
+
         foreach (self::ROUTES as [$method, $permission]) {
             $permissionByMethod[$method] = $permission;
         }
