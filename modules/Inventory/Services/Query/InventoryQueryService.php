@@ -199,6 +199,182 @@ class InventoryQueryService
     }
 
     /**
+     * Detailed inventory valuation by product, location and batch identity.
+     * FIFO values are derived from remaining cost layers; weighted average
+     * values use the moving-average unit cost on the balance row.
+     */
+    public function getStockValuation(array $filters = []): array
+    {
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 25)));
+        $search = trim((string) ($filters['search'] ?? ''));
+        $tenant = $this->tenant->current();
+
+        $locationId = isset($filters['location_id']) && $filters['location_id'] !== ''
+            ? $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) $filters['location_id']
+            )
+            : null;
+        $locationIds = $locationId !== null
+            ? (!empty($filters['exact_location']) ? [$locationId] : $this->resolveLocationScopeIds($tenant, $locationId))
+            : null;
+
+        $count = $this->db->table('inventory_balances ib')
+            ->join('products p', 'p.id = ib.product_id')
+            ->where('ib.organization_id', $tenant['organization_id'])
+            ->where('ib.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('ib.quantity_on_hand !=', 0);
+        $count->groupStart()
+            ->where('p.organization_id', $tenant['organization_id'])
+            ->orWhere('p.organization_id IS NULL', null, false)
+        ->groupEnd();
+        if ($locationIds !== null) {
+            $count->whereIn('ib.location_id', $locationIds);
+        }
+        if ($search !== '') {
+            $count->groupStart()
+                ->like('p.sku', $search)
+                ->orLike('p.barcode', $search)
+                ->orLike('p.name', $search)
+            ->groupEnd();
+        }
+        $total = (int) ($count->select('COUNT(*) AS total', false)->get()->getRowArray()['total'] ?? 0);
+
+        $builder = $this->db->table('inventory_balances ib')
+            ->select('
+                ib.id AS balance_id,
+                ib.product_id,
+                ib.location_id,
+                ib.batch_id,
+                ib.quantity_on_hand,
+                ib.quantity_reserved,
+                ib.quantity_available,
+                ib.unit_cost AS average_unit_cost,
+                ib.updated_at,
+                p.sku,
+                p.barcode,
+                p.name AS product_name,
+                l.location_code,
+                l.location_name,
+                pb.batch_number,
+                pb.lot_code,
+                pb.serial_number,
+                pb.expired_at,
+                pb.status AS batch_status
+            ')
+            ->join('products p', 'p.id = ib.product_id')
+            ->join('inventory_locations l', 'l.id = ib.location_id')
+            ->join(
+                'product_batches pb',
+                'pb.id = ib.batch_id AND pb.product_id = ib.product_id'
+                    . ' AND pb.organization_id = ib.organization_id'
+                    . ' AND (pb.organization_unit_id IS NULL OR pb.organization_unit_id = ib.organization_unit_id)',
+                'left',
+                false
+            )
+            ->where('ib.organization_id', $tenant['organization_id'])
+            ->where('ib.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('ib.quantity_on_hand !=', 0);
+        $builder->groupStart()
+            ->where('p.organization_id', $tenant['organization_id'])
+            ->orWhere('p.organization_id IS NULL', null, false)
+        ->groupEnd();
+        if ($locationIds !== null) {
+            $builder->whereIn('ib.location_id', $locationIds);
+        }
+        if ($search !== '') {
+            $builder->groupStart()
+                ->like('p.sku', $search)
+                ->orLike('p.barcode', $search)
+                ->orLike('p.name', $search)
+            ->groupEnd();
+        }
+
+        $items = $builder
+            ->orderBy('p.name', 'ASC')
+            ->orderBy('l.location_name', 'ASC')
+            ->orderBy('ib.batch_id', 'ASC')
+            ->get($perPage, ($page - 1) * $perPage)
+            ->getResultArray();
+
+        $productIds = array_values(array_unique(array_map(
+            static fn (array $row): int => (int) $row['product_id'],
+            $items
+        )));
+        $layerMap = [];
+        if ($productIds !== []) {
+            $layerBuilder = $this->db->table('inventory_layers')
+                ->select('product_id, location_id, batch_id,'
+                    . ' SUM(quantity_on_hand) AS layer_quantity,'
+                    . ' SUM(quantity_on_hand * unit_cost) AS layer_value,'
+                    . ' COUNT(*) AS layer_count', false)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->whereIn('product_id', $productIds)
+                ->groupBy('product_id, location_id, batch_id');
+            if ($locationIds !== null) {
+                $layerBuilder->whereIn('location_id', $locationIds);
+            }
+            foreach ($layerBuilder->get()->getResultArray() as $layer) {
+                $key = (int) $layer['product_id'] . ':' . (int) $layer['location_id'] . ':' . ($layer['batch_id'] === null ? 'null' : (string) $layer['batch_id']);
+                $layerMap[$key] = $layer;
+            }
+        }
+
+        foreach ($items as &$item) {
+            $productId = (int) $item['product_id'];
+            $location = (int) $item['location_id'];
+            $batchKey = $item['batch_id'] === null ? 'null' : (string) $item['batch_id'];
+            $key = $productId . ':' . $location . ':' . $batchKey;
+            $layer = $layerMap[$key] ?? [
+                'layer_quantity' => 0,
+                'layer_value' => 0,
+                'layer_count' => 0,
+            ];
+            $policy = $this->inventoryPolicies->resolve(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $productId
+            );
+            $quantity = (float) $item['quantity_on_hand'];
+            $averageUnitCost = (float) $item['average_unit_cost'];
+            $layerQuantity = (float) $layer['layer_quantity'];
+            $layerValue = (float) $layer['layer_value'];
+            $isAverage = $policy['costing_method'] === 'weighted_average';
+            $stockValue = $isAverage ? $quantity * $averageUnitCost : $layerValue;
+
+            $item['tracking_method'] = $policy['tracking_method'];
+            $item['issue_strategy'] = $policy['issue_strategy'];
+            $item['costing_method'] = $policy['costing_method'];
+            $item['quantity_on_hand'] = round($quantity, 3);
+            $item['quantity_reserved'] = round((float) $item['quantity_reserved'], 3);
+            $item['quantity_available'] = round((float) $item['quantity_available'], 3);
+            $item['unit_cost'] = round(
+                $isAverage ? $averageUnitCost : ($layerQuantity > 0 ? $layerValue / $layerQuantity : 0),
+                6
+            );
+            $item['stock_value'] = round($stockValue, 2);
+            $item['layer_quantity'] = round($layerQuantity, 3);
+            $item['layer_value'] = round($layerValue, 2);
+            $item['layer_count'] = (int) $layer['layer_count'];
+            $item['quantity_reconciliation_difference'] = round($quantity - $layerQuantity, 3);
+            $item['valuation_status'] = abs($quantity - $layerQuantity) > 0.0005 ? 'needs_reconciliation' : 'reconciled';
+            $item['batch_id'] = $item['batch_id'] !== null ? (int) $item['batch_id'] : null;
+            $item['balance_id'] = (int) $item['balance_id'];
+            unset($item['average_unit_cost']);
+        }
+        unset($item);
+
+        return [
+            'items' => $items,
+            'pagination' => $this->paginationData($page, $perPage, $total),
+            'summary' => $this->getStockValuationSummary($tenant, $locationIds, $search),
+        ];
+    }
+
+    /**
      * Global valuation totals for the active tenant/filter, independent of
      * pagination. FIFO uses remaining valuation layers; weighted average uses
      * the moving-average unit cost stored on the location/batch balance.
