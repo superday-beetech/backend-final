@@ -243,7 +243,7 @@ class InventoryQueryService
         $total = (int) ($count->select('COUNT(*) AS total', false)->get()->getRowArray()['total'] ?? 0);
 
         $builder = $this->db->table('inventory_balances ib')
-            ->select('
+            ->select("
                 ib.id AS balance_id,
                 ib.product_id,
                 ib.location_id,
@@ -263,7 +263,7 @@ class InventoryQueryService
                 pb.serial_number,
                 pb.expired_at,
                 pb.status AS batch_status
-            ')
+            ")
             ->join('products p', 'p.id = ib.product_id')
             ->join('inventory_locations l', 'l.id = ib.location_id')
             ->join(
@@ -460,13 +460,13 @@ class InventoryQueryService
             );
             $productAverage = $averageByProduct[$productId] ?? 0.0;
             $productFifo = $fifoByProduct[$productId] ?? 0.0;
-            $averageValue += $productAverage;
-            $fifoValue += $productFifo;
             if ($policy['costing_method'] === 'weighted_average') {
                 $totalValue += $productAverage;
+                $averageValue += $productAverage;
                 $averageProducts++;
             } else {
                 $totalValue += $productFifo;
+                $fifoValue += $productFifo;
                 $fifoProducts++;
             }
         }
