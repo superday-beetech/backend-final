@@ -56,13 +56,14 @@ final class SaleDetailQuery
             : [$branch['unit_id']];
 
         $sale = $this->db->table('sales s')
-            ->select('s.*, c.name AS customer_name')
+            ->select('s.*, c.name AS customer_name, cs.shift_number AS cashier_shift_number, cs.cashier_user_id AS cashier_user_id')
             ->join(
                 'customers c',
                 'c.id = s.customer_id AND (c.organization_id IS NULL OR c.organization_id = s.organization_id)',
                 'left',
                 false
             )
+            ->join('cashier_shifts cs', 'cs.id = s.cashier_shift_id AND cs.organization_id = s.organization_id AND cs.organization_unit_id = s.organization_unit_id', 'left', false)
             ->where('s.id', $saleId)
             ->where('s.organization_id', $branch['organization_id'])
             ->whereIn('s.organization_unit_id', $allowedUnits)
