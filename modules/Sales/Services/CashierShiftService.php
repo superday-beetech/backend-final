@@ -156,6 +156,7 @@ final class CashierShiftService
             throw new RuntimeException('Shift tidak ditemukan.');
         }
         $shift['totals'] = $this->totals($shiftId);
+        $shift = array_merge($shift, $this->details($shiftId));
         $shift['expected_cash_live'] = round((float) $shift['opening_cash'] + $shift['totals']['cash_in'] - $shift['totals']['cash_out'], 2);
         return $shift;
     }
@@ -182,6 +183,7 @@ final class CashierShiftService
             ->orderBy('opened_at', 'DESC')->get()->getResultArray();
         foreach ($rows as &$row) {
             $row['totals'] = $this->totals((int) $row['id']);
+            $row = array_merge($row, $this->details((int) $row['id']));
             $row['expected_cash_live'] = round((float) $row['opening_cash'] + $row['totals']['cash_in'] - $row['totals']['cash_out'], 2);
         }
         unset($row);
@@ -250,6 +252,29 @@ final class CashierShiftService
             $this->db->transRollback();
             throw $e;
         }
+    }
+
+    private function details(int $shiftId): array
+    {
+        $sales = $this->db->table('sales')
+            ->select('COUNT(*) AS transaction_count, COALESCE(SUM(total_amount), 0) AS sales_total, COALESCE(SUM(paid_amount), 0) AS paid_total', false)
+            ->where('cashier_shift_id', $shiftId)
+            ->where('status', 'posted')
+            ->get()->getRowArray() ?: [];
+        $expenses = $this->db->table('expenses')
+            ->where('cashier_shift_id', $shiftId)
+            ->orderBy('expense_date', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->get()->getResultArray();
+        return [
+            'sales_summary' => [
+                'transaction_count' => (int) ($sales['transaction_count'] ?? 0),
+                'sales_total' => (float) ($sales['sales_total'] ?? 0),
+                'paid_total' => (float) ($sales['paid_total'] ?? 0),
+                'receivable_total' => round((float) ($sales['sales_total'] ?? 0) - (float) ($sales['paid_total'] ?? 0), 2),
+            ],
+            'expenses' => $expenses,
+        ];
     }
 
     private function totals(int $shiftId): array
