@@ -315,7 +315,6 @@ class InventoryQueryService
             ->select('id, parent_location_id')
             ->where('organization_id', $tenant['organization_id'])
             ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('is_active', 1)
             ->get()->getResultArray();
 
         $children = [];
