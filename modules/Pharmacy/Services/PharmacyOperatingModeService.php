@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Pharmacy\\Services;
+namespace Modules\Pharmacy\Services;
 
-use Config\\Database;
+use Config\Database;
 use InvalidArgumentException;
-use Modules\\Core\\Config\\DatabaseConnect;
-use Modules\\Core\\Services\\OrganizationContextService;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 
 class PharmacyOperatingModeService
