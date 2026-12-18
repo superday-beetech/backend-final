@@ -83,6 +83,9 @@ jobs:
       - name: Verify cashier shift migration on MySQL 8.4
         run: php scripts/ci/verify-cashier-shift-migration.php
 
+      - name: Verify POS offline sync migration on MySQL 8.4
+        run: php scripts/ci/verify-sales-offline-migration.php
+
       - name: PHP syntax check
         shell: bash
         run: |
