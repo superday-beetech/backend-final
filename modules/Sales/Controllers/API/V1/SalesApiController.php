@@ -1339,17 +1339,5 @@ class SalesApiController extends ApiController
         }
     }
 
-    public function cashierShiftMovement(): ResponseInterface
-    {
-        $userId = $this->requireAuth();
-        if ($userId < 1) return $this->unauthenticatedResponse();
-        $data = $this->getRequestData();
-        if (!is_array($data)) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'Format request tidak valid.');
-        try {
-            $shift = (new \Modules\Sales\Services\CashierShiftService())->movement($data, $userId);
-            return $this->apiOk(['shift' => $shift], 'Pergerakan kas shift berhasil dicatat.', 201);
-        } catch (Throwable $e) {
-            return $this->failFromException('cashierShiftMovement', $e, 'Gagal mencatat pergerakan kas shift.');
-        }
-    }
+
 }
