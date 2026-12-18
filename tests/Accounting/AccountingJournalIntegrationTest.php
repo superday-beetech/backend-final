@@ -1188,8 +1188,8 @@ final class AccountingJournalIntegrationTest extends TestCase
         $inventoryAdjustmentJournal = self::$db->table('journal_entries')
             ->where('id', $inventoryAdjustmentId)
             ->get()->getRowArray();
-        self::assertSame('inventory_adjustment', $inventoryAdjustmentJournal['reference_type']);
-        self::assertSame('ADJ-304', $inventoryAdjustmentJournal['reference_number']);
+        self::assertSame('inventory_adjustment', $inventoryAdjustmentJournal['source_type']);
+        self::assertSame('ADJ-304', $inventoryAdjustmentJournal['source_number']);
 
         foreach ([$purchaseReturnId, $stockAdjustmentId, $inventoryAdjustmentId] as $journalId) {
             $journal = self::$db->table('journal_entries')->where('id', $journalId)->get()->getRowArray();
