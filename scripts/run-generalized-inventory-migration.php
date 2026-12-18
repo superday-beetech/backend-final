@@ -51,6 +51,8 @@ foreach (['products', 'product_batches', 'inventory_balances', 'inventory_locati
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_EnforceInventoryBalanceInvariants.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000001_CreateInventoryAdjustments.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInventoryLocationHierarchy.php';
 
 echo "Target databases: cakra + cakra_apps\n";
 echo "Applying generic inventory transfer and ledger migrations...\n";
@@ -72,6 +74,8 @@ if ($existingCheck !== null) {
     $apps->query('ALTER TABLE inventory_balances DROP CHECK chk_inventory_balances_quantity_invariant');
 }
 (new Modules\Core\Database\Migrations\EnforceInventoryBalanceInvariants())->up();
+(new Modules\Core\Database\Migrations\CreateInventoryAdjustments())->up();
+(new Modules\Core\Database\Migrations\AddInventoryLocationHierarchy())->up();
 
 if (!$apps->tableExists('inventory_layers')) {
     throw new RuntimeException('Migration did not create inventory_layers.');
