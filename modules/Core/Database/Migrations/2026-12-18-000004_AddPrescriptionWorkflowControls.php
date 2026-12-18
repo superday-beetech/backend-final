@@ -31,9 +31,6 @@ class AddPrescriptionWorkflowControls extends Migration
             }
         }
 
-        if (!$this->db->indexExists('uq_prescriptions_number', 'prescriptions')) {
-            $this->db->query('ALTER TABLE prescriptions ADD UNIQUE KEY uq_prescriptions_number (prescription_number)');
-        }
     }
 
     public function down(): void
@@ -48,8 +45,5 @@ class AddPrescriptionWorkflowControls extends Migration
             }
         }
 
-        if ($this->db->indexExists('uq_prescriptions_number', 'prescriptions')) {
-            $this->db->query('ALTER TABLE prescriptions DROP INDEX uq_prescriptions_number');
-        }
     }
 }
