@@ -187,11 +187,10 @@ final class CashierShiftService
             $row['expected_cash_live'] = round((float) $row['opening_cash'] + $row['totals']['cash_in'] - $row['totals']['cash_out'], 2);
         }
         unset($row);
-        $dailySales = $this->db->query(
+        $salesByDate = $this->db->query(
             "SELECT DATE(sale_date) AS report_date, COUNT(*) AS transaction_count,
                     COALESCE(SUM(total_amount), 0) AS sales_total,
-                    COALESCE(SUM(paid_amount), 0) AS paid_total,
-                    COALESCE(SUM(total_amount - paid_amount), 0) AS receivable_total
+                    COALESCE(SUM(GREATEST(total_amount - paid_amount, 0)), 0) AS receivable_total
              FROM sales
              WHERE organization_id = ? AND organization_unit_id = ?
                AND cashier_shift_id IS NOT NULL AND status = 'posted'
@@ -199,6 +198,42 @@ final class CashierShiftService
              GROUP BY DATE(sale_date) ORDER BY report_date",
             [$tenant['organization_id'], $tenant['organization_unit_id'], $from . ' 00:00:00', $to . ' 23:59:59']
         )->getResultArray();
+        $cashInByDate = $this->db->query(
+            "SELECT DATE(transaction_date) AS report_date,
+                    COALESCE(SUM(amount), 0) AS cash_in_total
+             FROM cash_transactions
+             WHERE organization_id = ? AND organization_unit_id = ?
+               AND cashier_shift_id IS NOT NULL AND transaction_type = 'in'
+               AND transaction_date >= ? AND transaction_date <= ?
+             GROUP BY DATE(transaction_date) ORDER BY report_date",
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $from . ' 00:00:00', $to . ' 23:59:59']
+        )->getResultArray();
+        $dailySalesMap = [];
+        foreach ($salesByDate as $row) {
+            $date = (string) $row['report_date'];
+            $dailySalesMap[$date] = [
+                'report_date' => $date,
+                'transaction_count' => (int) $row['transaction_count'],
+                'sales_total' => (float) $row['sales_total'],
+                'cash_in_total' => 0.0,
+                'receivable_total' => (float) $row['receivable_total'],
+            ];
+        }
+        foreach ($cashInByDate as $row) {
+            $date = (string) $row['report_date'];
+            if (!isset($dailySalesMap[$date])) {
+                $dailySalesMap[$date] = [
+                    'report_date' => $date,
+                    'transaction_count' => 0,
+                    'sales_total' => 0.0,
+                    'cash_in_total' => 0.0,
+                    'receivable_total' => 0.0,
+                ];
+            }
+            $dailySalesMap[$date]['cash_in_total'] = (float) $row['cash_in_total'];
+        }
+        ksort($dailySalesMap);
+        $dailySales = array_values($dailySalesMap);
         $dailyStock = $this->db->query(
             "SELECT DATE(sm.movement_date) AS report_date,
                     sm.product_id, p.sku, p.name AS product_name,
