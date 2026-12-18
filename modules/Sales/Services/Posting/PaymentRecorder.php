@@ -148,6 +148,7 @@ final class PaymentRecorder
                 'reference_id'         => (int) $sale['id'],
                 'organization_id'      => $organizationId,
                 'organization_unit_id' => $unitId,
+                'cashier_shift_id'     => (int) ($sale['cashier_shift_id'] ?? 0),
                 'description'          => 'Pembayaran POS ' . $sale['sale_number'],
                 'amount'               => $amount,
                 'payment_method'       => $method,
