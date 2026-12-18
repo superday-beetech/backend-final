@@ -375,16 +375,19 @@ class InventoryQueryService
                 (int) $filters['location_id']
             );
             $locationIds = $this->resolveLocationScopeIds($tenant, $locationId);
+            $balanceScope = $this->db->table('inventory_balances')
+                ->select('batch_id, SUM(quantity_on_hand) AS location_quantity, SUM(quantity_available) AS location_available', false)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->whereIn('location_id', $locationIds)
+                ->groupBy('batch_id');
             $builder->join(
-                'inventory_balances ib',
-                'ib.batch_id = pb.id'
-                . ' AND ib.organization_id = ' . $tenant['organization_id']
-                . ' AND ib.organization_unit_id = ' . $tenant['organization_unit_id'],
+                '(' . $balanceScope->getCompiledSelect() . ') ib',
+                'ib.batch_id = pb.id',
                 'inner',
                 false
             )
-                ->whereIn('ib.location_id', $locationIds)
-                ->select('ib.quantity_on_hand AS location_quantity, ib.quantity_available AS location_available');
+                ->select('ib.location_quantity, ib.location_available');
         }
 
         if (!empty($filters['product_id'])) {
