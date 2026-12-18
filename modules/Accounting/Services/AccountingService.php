@@ -1029,6 +1029,84 @@ final class AccountingService
         );
     }
 
+
+    /**
+     * Post a generic inventory adjustment. The source key is deliberately
+     * distinct from stock_opname so both documents remain independently
+     * traceable and idempotent in the journal ledger.
+     */
+    public function postInventoryAdjustment(
+        int $adjustmentId,
+        string $adjustmentNumber,
+        string $adjustmentDate,
+        string $gainAmount,
+        string $lossAmount,
+        int $userId,
+        array $tenant
+    ): ?int {
+        $this->ensureDefaultSetup($tenant);
+        $gain = $this->money($gainAmount);
+        $loss = $this->money($lossAmount);
+
+        if (
+            $adjustmentId < 1 || $userId < 1
+            || bccomp($gain, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($loss, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai stock adjustment tidak valid.');
+        }
+
+        if (
+            bccomp($gain, '0.00', self::MONEY_SCALE) === 0
+            && bccomp($loss, '0.00', self::MONEY_SCALE) === 0
+        ) {
+            return null;
+        }
+
+        $lines = [];
+        if (bccomp($gain, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('inventory_asset', $tenant),
+                $gain,
+                '0.00',
+                'Penambahan persediaan stock adjustment ' . $adjustmentNumber
+            );
+            $lines[] = $this->line(
+                $this->accountId('stock_adjustment_gain', $tenant),
+                '0.00',
+                $gain,
+                'Keuntungan selisih persediaan ' . $adjustmentNumber
+            );
+        }
+
+        if (bccomp($loss, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('stock_adjustment_loss', $tenant),
+                $loss,
+                '0.00',
+                'Kerugian selisih persediaan ' . $adjustmentNumber
+            );
+            $lines[] = $this->line(
+                $this->accountId('inventory_asset', $tenant),
+                '0.00',
+                $loss,
+                'Pengurangan persediaan stock adjustment ' . $adjustmentNumber
+            );
+        }
+
+        return $this->postJournal(
+            'inventory_adjustment',
+            $adjustmentId,
+            'inventory_adjustment_post',
+            $adjustmentNumber,
+            substr($adjustmentDate, 0, 10),
+            'Penyesuaian persediaan ' . $adjustmentNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
     /**
      * Transfer funds between two mapped cash/bank accounts.
      * Optional bank fees are recognized as operating expense in the same journal.
