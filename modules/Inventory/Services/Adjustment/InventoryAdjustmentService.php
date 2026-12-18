@@ -409,8 +409,8 @@ final class InventoryAdjustmentService
                     $unitCost = $item['unit_cost'] !== null
                         ? (float) $item['unit_cost']
                         : (float) ($batch['unit_cost'] ?? $balance['unit_cost'] ?? 0);
-                    if ($unitCost < 0 || !is_finite($unitCost)) {
-                        throw new RuntimeException('Biaya masuk stock adjustment tidak valid.');
+                    if ($unitCost <= 0 || !is_finite($unitCost)) {
+                        throw new RuntimeException('Biaya masuk stock adjustment harus lebih besar dari nol.');
                     }
                     $this->balances->receiveInventory(
                         $tenant['organization_id'], $tenant['organization_unit_id'],
