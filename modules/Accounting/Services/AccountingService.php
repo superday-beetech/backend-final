@@ -2775,6 +2775,155 @@ final class AccountingService
         );
     }
 
+    /**
+     * Reconcile posted journal headers against their detail lines for a period.
+     * The result is tenant-scoped and includes only posted entries.
+     */
+    public function getReconciliation(string $dateFrom, string $dateTo, ?array $tenant = null): array
+    {
+        $tenant ??= $this->currentTenant();
+        $this->assertDateRange($dateFrom, $dateTo);
+
+        $summary = $this->db->query(
+            'SELECT COUNT(*) AS journal_count,
+                    COALESCE(SUM(je.total_debit), 0) AS header_debit,
+                    COALESCE(SUM(je.total_credit), 0) AS header_credit,
+                    COALESCE(SUM(COALESCE(lines.line_debit, 0)), 0) AS line_debit,
+                    COALESCE(SUM(COALESCE(lines.line_credit, 0)), 0) AS line_credit
+             FROM journal_entries je
+             LEFT JOIN (
+                 SELECT journal_entry_id, organization_id, organization_unit_id,
+                        SUM(debit) AS line_debit, SUM(credit) AS line_credit
+                 FROM journal_lines
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                 GROUP BY journal_entry_id, organization_id, organization_unit_id
+             ) lines ON lines.journal_entry_id = je.id
+                   AND lines.organization_id = je.organization_id
+                   AND lines.organization_unit_id = je.organization_unit_id
+             WHERE je.organization_id = ? AND je.organization_unit_id = ?
+               AND je.status = "posted" AND je.journal_date BETWEEN ? AND ?',
+            [
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $dateFrom, $dateTo,
+            ]
+        )->getRowArray() ?? [];
+
+        $exceptions = $this->db->query(
+            'SELECT je.id, je.journal_number, je.journal_date, je.source_type,
+                    je.source_id, je.total_debit AS header_debit,
+                    je.total_credit AS header_credit,
+                    COALESCE(lines.line_debit, 0) AS line_debit,
+                    COALESCE(lines.line_credit, 0) AS line_credit
+             FROM journal_entries je
+             LEFT JOIN (
+                 SELECT journal_entry_id, organization_id, organization_unit_id,
+                        SUM(debit) AS line_debit, SUM(credit) AS line_credit
+                 FROM journal_lines
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                 GROUP BY journal_entry_id, organization_id, organization_unit_id
+             ) lines ON lines.journal_entry_id = je.id
+                   AND lines.organization_id = je.organization_id
+                   AND lines.organization_unit_id = je.organization_unit_id
+             WHERE je.organization_id = ? AND je.organization_unit_id = ?
+               AND je.status = "posted" AND je.journal_date BETWEEN ? AND ?
+               AND (
+                   ABS(je.total_debit - je.total_credit) > 0.005
+                   OR ABS(je.total_debit - COALESCE(lines.line_debit, 0)) > 0.005
+                   OR ABS(je.total_credit - COALESCE(lines.line_credit, 0)) > 0.005
+                   OR lines.journal_entry_id IS NULL
+               )
+             ORDER BY je.journal_date, je.id',
+            [
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $dateFrom, $dateTo,
+            ]
+        )->getResultArray();
+
+        $summary['is_reconciled'] = count($exceptions) === 0
+            && abs((float) ($summary['header_debit'] ?? 0) - (float) ($summary['header_credit'] ?? 0)) <= 0.005
+            && abs((float) ($summary['line_debit'] ?? 0) - (float) ($summary['line_credit'] ?? 0)) <= 0.005;
+
+        return [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'summary' => $summary,
+            'exceptions' => $exceptions,
+        ];
+    }
+
+    /**
+     * Summarize input and output tax accounts from posted journals.
+     * This is an accounting summary, not a statutory tax return.
+     */
+    public function getTaxReport(string $dateFrom, string $dateTo, ?array $tenant = null): array
+    {
+        $tenant ??= $this->currentTenant();
+        $this->assertDateRange($dateFrom, $dateTo);
+        $this->ensureDefaultSetup($tenant);
+
+        $taxAccounts = [
+            'input_tax' => $this->accountId('input_tax', $tenant),
+            'output_tax' => $this->accountId('output_tax', $tenant),
+        ];
+        $result = [];
+        foreach ($taxAccounts as $key => $accountId) {
+            $account = $this->db->table('chart_of_accounts')
+                ->select('id, code, name, normal_balance')
+                ->where('id', $accountId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->get()->getRowArray();
+
+            $totals = $this->db->query(
+                'SELECT COALESCE(SUM(jl.debit), 0) AS debit,
+                        COALESCE(SUM(jl.credit), 0) AS credit
+                 FROM journal_lines jl
+                 INNER JOIN journal_entries je
+                    ON je.id = jl.journal_entry_id
+                   AND je.organization_id = jl.organization_id
+                   AND je.organization_unit_id = jl.organization_unit_id
+                 WHERE jl.account_id = ?
+                   AND jl.organization_id = ? AND jl.organization_unit_id = ?
+                   AND je.status = "posted" AND je.journal_date BETWEEN ? AND ?',
+                [$accountId, $tenant['organization_id'], $tenant['organization_unit_id'], $dateFrom, $dateTo]
+            )->getRowArray() ?? [];
+
+            $items = $this->db->query(
+                'SELECT je.id AS journal_id, je.journal_number, je.journal_date,
+                        je.source_type, je.source_id, jl.description,
+                        jl.debit, jl.credit
+                 FROM journal_lines jl
+                 INNER JOIN journal_entries je
+                    ON je.id = jl.journal_entry_id
+                   AND je.organization_id = jl.organization_id
+                   AND je.organization_unit_id = jl.organization_unit_id
+                 WHERE jl.account_id = ?
+                   AND jl.organization_id = ? AND jl.organization_unit_id = ?
+                   AND je.status = "posted" AND je.journal_date BETWEEN ? AND ?
+                 ORDER BY je.journal_date, je.id, jl.line_number',
+                [$accountId, $tenant['organization_id'], $tenant['organization_unit_id'], $dateFrom, $dateTo]
+            )->getResultArray();
+
+            $result[$key] = [
+                'account' => $account,
+                'debit' => (string) ($totals['debit'] ?? '0.00'),
+                'credit' => (string) ($totals['credit'] ?? '0.00'),
+                'net' => bcsub((string) ($totals['credit'] ?? '0.00'), (string) ($totals['debit'] ?? '0.00'), self::MONEY_SCALE),
+                'items' => $items,
+            ];
+        }
+
+        return [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'input_tax' => $result['input_tax'],
+            'output_tax' => $result['output_tax'],
+            'net_tax_position' => bcsub($result['output_tax']['credit'], $result['input_tax']['debit'], self::MONEY_SCALE),
+            'disclaimer' => 'Ringkasan berdasarkan jurnal yang sudah diposting; bukan formulir atau pelaporan pajak resmi.',
+        ];
+    }
+
     public function getJournalEntries(array $filters = []): array
     {
         $tenant = $this->currentTenant();
