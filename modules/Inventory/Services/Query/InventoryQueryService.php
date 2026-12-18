@@ -460,13 +460,13 @@ class InventoryQueryService
             );
             $productAverage = $averageByProduct[$productId] ?? 0.0;
             $productFifo = $fifoByProduct[$productId] ?? 0.0;
-            $averageValue += $productAverage;
-            $fifoValue += $productFifo;
             if ($policy['costing_method'] === 'weighted_average') {
                 $totalValue += $productAverage;
+                $averageValue += $productAverage;
                 $averageProducts++;
             } else {
                 $totalValue += $productFifo;
+                $fifoValue += $productFifo;
                 $fifoProducts++;
             }
         }
