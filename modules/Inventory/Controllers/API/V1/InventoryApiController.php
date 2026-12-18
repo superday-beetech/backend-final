@@ -423,6 +423,67 @@ class InventoryApiController extends ApiController
     }
 
     /**
+     * Generic stock adjustment documents.
+     */
+    public function adjustments(): ResponseInterface
+    {
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getAdjustments($this->request->getGet()),
+            'Daftar stock adjustment berhasil dimuat.'
+        );
+    }
+
+    public function adjustment(int $id): ResponseInterface
+    {
+        if ($id < 1) {
+            return $this->apiFail('Stock adjustment ID tidak valid.', 422);
+        }
+        return $this->respondWithService(
+            fn () => $this->inventoryService->getAdjustmentDetail($id),
+            'Detail stock adjustment berhasil dimuat.'
+        );
+    }
+
+    public function createAdjustment(): ResponseInterface
+    {
+        $data = $this->getJsonBody();
+        if ($data instanceof ResponseInterface) {
+            return $data;
+        }
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+        return $this->respondWithService(
+            fn () => ['id' => $this->inventoryService->createAdjustment($data, $userId)],
+            'Draft stock adjustment berhasil dibuat.'
+        );
+    }
+
+    public function postAdjustment(int $id): ResponseInterface
+    {
+        if ($id < 1) {
+            return $this->apiFail('Stock adjustment ID tidak valid.', 422);
+        }
+        try {
+            $userId = $this->requireUserId();
+        } catch (Throwable $e) {
+            return $this->handleException($e);
+        }
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+        return $this->respondWithService(
+            fn () => $this->inventoryService->postAdjustment($id, $userId),
+            'Stock adjustment berhasil diposting.'
+        );
+    }
+
+    /**
  * Product Recall List
  */
     public function productRecalls(): ResponseInterface
