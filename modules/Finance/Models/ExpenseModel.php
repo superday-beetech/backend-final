@@ -12,6 +12,7 @@ class ExpenseModel extends MasterModel
 
     protected $allowedFields = [
         'expense_number',
+        'cashier_shift_id',
         'expense_date',
         'category',
         'description',
