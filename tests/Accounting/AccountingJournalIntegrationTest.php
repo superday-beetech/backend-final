@@ -1162,7 +1162,36 @@ final class AccountingJournalIntegrationTest extends TestCase
             self::TENANT
         ));
 
-        foreach ([$purchaseReturnId, $stockAdjustmentId] as $journalId) {
+        $inventoryAdjustmentId = $this->inTransaction(fn () => $service->postInventoryAdjustment(
+            304,
+            'ADJ-304',
+            '2026-12-14',
+            '12000.00',
+            '3000.00',
+            1,
+            self::TENANT
+        ));
+
+        self::assertSame(
+            $inventoryAdjustmentId,
+            $service->postInventoryAdjustment(
+                304,
+                'ADJ-304',
+                '2026-12-14',
+                '12000.00',
+                '3000.00',
+                1,
+                self::TENANT
+            )
+        );
+
+        $inventoryAdjustmentJournal = self::$db->table('journal_entries')
+            ->where('id', $inventoryAdjustmentId)
+            ->get()->getRowArray();
+        self::assertSame('inventory_adjustment', $inventoryAdjustmentJournal['reference_type']);
+        self::assertSame('ADJ-304', $inventoryAdjustmentJournal['reference_number']);
+
+        foreach ([$purchaseReturnId, $stockAdjustmentId, $inventoryAdjustmentId] as $journalId) {
             $journal = self::$db->table('journal_entries')->where('id', $journalId)->get()->getRowArray();
             self::assertSame('posted', $journal['status']);
             self::assertEqualsWithDelta(
