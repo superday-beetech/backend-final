@@ -200,14 +200,19 @@ final class CashierShiftService
             [$tenant['organization_id'], $tenant['organization_unit_id'], $from . ' 00:00:00', $to . ' 23:59:59']
         )->getResultArray();
         $dailyStock = $this->db->query(
-            "SELECT DATE(movement_date) AS report_date,
-                    COALESCE(SUM(quantity_in), 0) AS quantity_in,
-                    COALESCE(SUM(quantity_out), 0) AS quantity_out,
-                    COALESCE(SUM(quantity_in - quantity_out), 0) AS net_quantity
-             FROM stock_movements
-             WHERE organization_id = ? AND organization_unit_id = ?
-               AND movement_date >= ? AND movement_date <= ?
-             GROUP BY DATE(movement_date) ORDER BY report_date",
+            "SELECT DATE(sm.movement_date) AS report_date,
+                    sm.product_id, p.sku, p.name AS product_name,
+                    u.abbreviation AS unit,
+                    COALESCE(SUM(sm.quantity_in), 0) AS quantity_in,
+                    COALESCE(SUM(sm.quantity_out), 0) AS quantity_out,
+                    COALESCE(SUM(sm.quantity_in - sm.quantity_out), 0) AS net_quantity
+             FROM stock_movements sm
+             INNER JOIN products p ON p.id = sm.product_id
+             LEFT JOIN units u ON u.id = p.unit_id
+             WHERE sm.organization_id = ? AND sm.organization_unit_id = ?
+               AND sm.movement_date >= ? AND sm.movement_date <= ?
+             GROUP BY DATE(sm.movement_date), sm.product_id, p.sku, p.name, u.abbreviation
+             ORDER BY report_date, p.name",
             [$tenant['organization_id'], $tenant['organization_unit_id'], $from . ' 00:00:00', $to . ' 23:59:59']
         )->getResultArray();
         return [
