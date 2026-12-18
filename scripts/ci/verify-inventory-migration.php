@@ -41,6 +41,20 @@ if (!$apps->tableExists('stock_adjustments') || !$apps->tableExists('stock_adjus
 if (!$apps->fieldExists('parent_location_id', 'inventory_locations')) {
     throw new RuntimeException('Warehouse hierarchy migration did not create inventory_locations.parent_location_id.');
 }
+
+$locationType = $apps->query(
+    'SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+       AND COLUMN_NAME = ?',
+    ['inventory_locations', 'location_type']
+)->getRowArray();
+$locationEnum = (string) ($locationType['COLUMN_TYPE'] ?? '');
+foreach (["'zone'", "'aisle'", "'rack'", "'bin'"] as $locationKind) {
+    if (!str_contains($locationEnum, $locationKind)) {
+        throw new RuntimeException('Warehouse location enum is missing ' . $locationKind . '.');
+    }
+}
 $location = $apps->query(
     'SELECT id, organization_id, organization_unit_id
      FROM inventory_locations
