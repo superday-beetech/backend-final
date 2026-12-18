@@ -283,6 +283,84 @@ class ProductUnitRepository
     }
 
     /**
+     * Mengambil satuan penjualan aktif untuk banyak produk dalam satu query.
+     * Harga yang dikembalikan adalah harga umum efektif untuk qty awal 1.
+     *
+     * @param array<int, int|string> $productIds
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    public function getActiveSaleUnitsForProducts(
+        array $productIds,
+        string $at
+    ): array {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $productIds),
+            static fn (int $id): bool => $id > 0
+        )));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+        $sql = "
+            SELECT
+                pu.product_id,
+                pu.unit_id,
+                pu.conversion_factor,
+                pu.barcode,
+                u.name AS unit_name,
+                u.abbreviation AS unit_abbreviation,
+                (
+                    SELECT pp.price
+                    FROM product_prices pp
+                    WHERE pp.product_id = pu.product_id
+                      AND pp.unit_id = pu.unit_id
+                      AND pp.customer_key = ?
+                      AND pp.is_active = 1
+                      AND pp.valid_from <= ?
+                      AND (pp.valid_to IS NULL OR pp.valid_to > ?)
+                      AND pp.min_qty <= 1
+                    ORDER BY pp.min_qty DESC, pp.valid_from DESC, pp.id DESC
+                    LIMIT 1
+                ) AS selling_price
+            FROM product_units pu
+            INNER JOIN units u ON u.id = pu.unit_id
+            WHERE pu.product_id IN ({$placeholders})
+              AND pu.is_active = 1
+              AND pu.is_sale_unit = 1
+            ORDER BY pu.product_id ASC, pu.is_base DESC, pu.sort_order ASC, pu.id ASC
+        ";
+
+        $rows = $this->db->query(
+            $sql,
+            array_merge(
+                [ProductPriceRepository::GENERAL_KEY, $at, $at],
+                $ids
+            )
+        )->getResultArray();
+
+        $grouped = [];
+
+        foreach ($rows as $row) {
+            $productId = (int) $row['product_id'];
+            $grouped[$productId][] = [
+                'unit_id' => (int) $row['unit_id'],
+                'unit_name' => (string) $row['unit_name'],
+                'abbreviation' => (string) ($row['unit_abbreviation'] ?? ''),
+                'conversion_factor' => (float) $row['conversion_factor'],
+                'selling_price' => $row['selling_price'] !== null
+                    ? (float) $row['selling_price']
+                    : null,
+                'barcode' => $row['barcode'] ?? null,
+            ];
+        }
+
+        return $grouped;
+    }
+
+    /**
      * Mengambil satuan pembelian yang aktif.
      */
     public function getPurchaseUnits(int $productId): array
