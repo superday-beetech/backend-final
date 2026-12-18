@@ -375,6 +375,7 @@ class InventoryQueryService
                 $tenant['organization_unit_id'],
                 (int) $filters['location_id']
             );
+            $locationIds = $this->resolveLocationScopeIds($tenant, $locationId);
             $builder->join(
                 'inventory_balances ib',
                 'ib.batch_id = pb.id'
@@ -383,7 +384,7 @@ class InventoryQueryService
                 'inner',
                 false
             )
-                ->where('ib.location_id', $locationId)
+                ->whereIn('ib.location_id', $locationIds)
                 ->select('ib.quantity_on_hand AS location_quantity, ib.quantity_available AS location_available');
         }
 
