@@ -17,6 +17,7 @@ class SaleModel extends MasterModel
         'sale_number',
         'organization_id',
         'organization_unit_id',
+        'cashier_shift_id',
         'location_id',
         'customer_id',
         'sale_date',

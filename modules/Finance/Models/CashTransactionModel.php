@@ -12,6 +12,7 @@ class CashTransactionModel extends MasterModel
 
     protected $allowedFields = [
         'transaction_number',
+        'cashier_shift_id',
         'transaction_date',
         'transaction_type',
         'reference_type',
