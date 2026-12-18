@@ -106,7 +106,90 @@ class PrescriptionService
             ->orderBy('pi.id', 'ASC')
             ->get()->getResultArray();
 
+        $header['interaction_warnings'] = $this->findInteractionWarnings($header['items']);
+
         return $header;
+    }
+
+    /**
+     * Find only interactions explicitly maintained in the local drug-interaction
+     * reference table. These are review warnings, never an automated clinical decision.
+     */
+    private function findInteractionWarnings(array $items): array
+    {
+        $productIds = array_values(array_unique(array_map(
+            static fn (array $item): int => (int) $item['product_id'],
+            $items
+        )));
+        if (count($productIds) < 2) {
+            return [];
+        }
+
+        $ingredients = $this->db->table('product_attributes pa')
+            ->select('pa.product_id, pa.ref_id AS ingredient_id, ai.name AS ingredient_name')
+            ->join('active_ingredients ai', 'ai.id = pa.ref_id')
+            ->whereIn('pa.product_id', $productIds)
+            ->where('pa.attr_type', 'ingredient')
+            ->where('pa.ref_type', 'active_ingredients')
+            ->where('pa.is_active', 1)
+            ->get()->getResultArray();
+
+        $byProduct = [];
+        foreach ($ingredients as $ingredient) {
+            $byProduct[(int) $ingredient['product_id']][] = $ingredient;
+        }
+
+        $productNames = [];
+        foreach ($items as $item) {
+            $productNames[(int) $item['product_id']] = (string) $item['product_name'];
+        }
+
+        $warnings = [];
+        $count = count($productIds);
+        for ($i = 0; $i < $count; $i++) {
+            for ($j = $i + 1; $j < $count; $j++) {
+                $leftProduct = $productIds[$i];
+                $rightProduct = $productIds[$j];
+                foreach ($byProduct[$leftProduct] ?? [] as $left) {
+                    foreach ($byProduct[$rightProduct] ?? [] as $right) {
+                        $a = (int) $left['ingredient_id'];
+                        $b = (int) $right['ingredient_id'];
+                        if ($a < 1 || $b < 1 || $a === $b) {
+                            continue;
+                        }
+
+                        $interaction = $this->db->table('drug_interactions')
+                            ->where('is_active', 1)
+                            ->groupStart()
+                                ->groupStart()
+                                    ->where('ingredient_a_id', $a)
+                                    ->where('ingredient_b_id', $b)
+                                ->groupEnd()
+                                ->orGroupStart()
+                                    ->where('ingredient_a_id', $b)
+                                    ->where('ingredient_b_id', $a)
+                                ->groupEnd()
+                            ->groupEnd()
+                            ->get()->getRowArray();
+
+                        if ($interaction) {
+                            $warnings[] = [
+                                'product_a' => $productNames[$leftProduct] ?? '',
+                                'product_b' => $productNames[$rightProduct] ?? '',
+                                'ingredient_a' => (string) $left['ingredient_name'],
+                                'ingredient_b' => (string) $right['ingredient_name'],
+                                'severity' => (string) $interaction['severity'],
+                                'description' => (string) $interaction['description'],
+                                'management' => $interaction['management'] ?? null,
+                                'source' => $interaction['source'] ?? null,
+                            ];
+                        }
+                    }
+                }
+            }
+        }
+
+        return $warnings;
     }
 
     public function create(array $input): array
