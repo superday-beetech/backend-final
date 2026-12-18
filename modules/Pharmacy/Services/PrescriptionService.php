@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Pharmacy\\Services;
+namespace Modules\Pharmacy\Services;
 
-use Config\\Database;
+use Config\Database;
 use InvalidArgumentException;
-use Modules\\Core\\Config\\DatabaseConnect;
-use Modules\\Core\\Services\\OrganizationContextService;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 use Throwable;
 
@@ -143,7 +143,7 @@ class PrescriptionService
 
         $now = date('Y-m-d H:i:s');
         $date = (string) ($input['prescription_date'] ?? date('Y-m-d'));
-        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
         if (!$parsedDate || $parsedDate->format('Y-m-d') !== $date) {
             throw new InvalidArgumentException('Tanggal resep tidak valid.');
         }
