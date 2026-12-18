@@ -65,6 +65,7 @@ class PharmacyReplenishmentService
         $builder = $this->db->table('products p')
             ->select([
                 'p.id AS product_id',
+                'p.unit_id AS unit_id',
                 'p.sku',
                 'p.barcode',
                 'p.name AS product_name',
@@ -86,6 +87,7 @@ class PharmacyReplenishmentService
                 'left',
                 false
             )
+            ->join('inventory_locations il', 'il.id = ib.location_id', 'left')
             ->join('product_inventory_settings pis', 'pis.product_id = p.id', 'left')
             ->join(
                 'pharmacy_replenishment_settings prs',
@@ -109,7 +111,14 @@ class PharmacyReplenishmentService
             ->groupEnd()
             ->where('p.deleted_at', null)
             ->where('p.is_active', 1)
-            ->where('COALESCE(pis.stock_managed, 1) = 1', null, false);
+            ->where('COALESCE(pis.stock_managed, 1) = 1', null, false)
+            ->where("COALESCE(il.location_type, 'warehouse') <> 'transit'", null, false)
+            ->where('(ib.batch_id IS NULL OR EXISTS (
+                SELECT 1 FROM product_batches pb
+                WHERE pb.id = ib.batch_id
+                  AND pb.status = \'available\'
+                  AND (pb.expired_at IS NULL OR pb.expired_at >= CURDATE())
+            ))', null, false);
 
         if ($keyword !== '') {
             $builder->groupStart()
@@ -132,6 +141,7 @@ class PharmacyReplenishmentService
             ->where('movement_type', 'out')
             ->whereIn('reference_type', ['sale', 'delivery'])
             ->where('movement_date >=', $fromDate)
+            ->where('movement_date <=', date('Y-m-d H:i:s'))
             ->groupBy('product_id')
             ->get()
             ->getResultArray();
@@ -224,6 +234,7 @@ class PharmacyReplenishmentService
 
             $items[] = [
                 'product_id' => $productId,
+                'unit_id' => (int) $product['unit_id'],
                 'sku' => $product['sku'],
                 'barcode' => $product['barcode'],
                 'product_name' => $product['product_name'],
