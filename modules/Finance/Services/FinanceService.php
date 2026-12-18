@@ -553,6 +553,8 @@ class FinanceService
         $customerId = (int) ($data['customer_id'] ?? 0);
         $orderId    = !empty($data['distribution_order_id']) ? (int) $data['distribution_order_id'] : null;
         $saleId     = !empty($data['sale_id']) ? (int) $data['sale_id'] : null;
+        $cashierShiftId = isset($data['cashier_shift_id']) ? (int) $data['cashier_shift_id'] : null;
+        if ($cashierShiftId !== null && $cashierShiftId < 1) $cashierShiftId = null;
 
         if ($customerId < 1) {
             throw new RuntimeException('Pelanggan wajib ditentukan.');
@@ -565,6 +567,9 @@ class FinanceService
         $this->db->transBegin();
 
         try {
+            if ($cashierShiftId !== null) {
+                (new CashierShiftService())->requireActive($userId, $cashierShiftId);
+            }
             $context = (new OrganizationContextService())->getCurrentContext($userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
@@ -648,6 +653,7 @@ class FinanceService
                 'payment_number'        => $paymentNumber,
                 'organization_id'       => $tenant['organization_id'],
                 'organization_unit_id'  => $tenant['organization_unit_id'],
+                'cashier_shift_id'      => $cashierShiftId,
                 'customer_id'           => $customerId,
                 'sale_id'               => $saleId,
                 'distribution_order_id' => $orderId,
@@ -703,6 +709,7 @@ class FinanceService
                 'amount'             => $amount,
                 'payment_method'     => $data['payment_method'],
                 'created_by'         => $userId,
+                'cashier_shift_id'   => $cashierShiftId,
             ]);
 
             $accounting = new AccountingService($this->db);
