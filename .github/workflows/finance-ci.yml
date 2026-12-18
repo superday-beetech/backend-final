@@ -80,6 +80,9 @@ jobs:
       - name: Verify nullable lot, FIFO consumption, and layer reconciliation
         run: php scripts/ci/verify-inventory-migration.php
 
+      - name: Verify cashier shift migration on MySQL 8.4
+        run: php scripts/ci/verify-cashier-shift-migration.php
+
       - name: PHP syntax check
         shell: bash
         run: |
