@@ -42,6 +42,11 @@ class InventoryService
         return $this->query->getStockOverview($filters);
     }
 
+    public function getProductPolicy(int $productId): array
+    {
+        return $this->query->getProductPolicy($productId);
+    }
+
     public function getBatches(array $filters = []): array
     {
         return $this->query->getBatches($filters);
