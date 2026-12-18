@@ -10,6 +10,7 @@ use Dompdf\Dompdf;
 use Dompdf\Options;
 use InvalidArgumentException;
 use Modules\Pharmacy\Services\ReportService;
+use Modules\Pharmacy\Services\PharmacyInventoryAnalysisService;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -22,6 +23,53 @@ class ReportApiController extends ApiController
     public function __construct()
     {
         $this->reportService = new ReportService();
+    }
+
+    /**
+     * GET /pharmacy/report-api/abc-ven
+     */
+    public function abcVen(): ResponseInterface
+    {
+        try {
+            $data = (new PharmacyInventoryAnalysisService())->getAbcVenAnalysis(
+                $this->request->getGet()
+            );
+
+            return $this->response->setJSON([
+                'status' => 'success',
+                'message' => 'Analisis ABC-VEN berhasil dimuat.',
+                'data' => $data,
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return $this->errorResponse($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            return $this->handleError('ABC-VEN Analysis', $e);
+        }
+    }
+
+    /**
+     * POST /pharmacy/report-api/save-ven-classification
+     */
+    public function saveVenClassification(): ResponseInterface
+    {
+        $payload = $this->request->getJSON(true);
+        if (!is_array($payload)) {
+            return $this->errorResponse('Payload klasifikasi VEN tidak valid.', 400);
+        }
+
+        try {
+            $data = (new PharmacyInventoryAnalysisService())->saveVenClassification($payload);
+
+            return $this->response->setJSON([
+                'status' => 'success',
+                'message' => 'Klasifikasi VEN berhasil disimpan.',
+                'data' => $data,
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return $this->errorResponse($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            return $this->handleError('Save VEN Classification', $e);
+        }
     }
 
     /**
