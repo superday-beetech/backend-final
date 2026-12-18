@@ -51,6 +51,7 @@ final class CreateCashierShiftManagement extends Migration
             'sales' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
             'cash_transactions' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
             'expenses' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
+            'customer_payments' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
         ] as $table => $column) {
             if (!$apps->tableExists($table)) {
                 continue;
@@ -69,7 +70,7 @@ final class CreateCashierShiftManagement extends Migration
     public function down(): void
     {
         $apps = Database::connect('apps');
-        foreach (['sales', 'cash_transactions', 'expenses'] as $table) {
+        foreach (['sales', 'cash_transactions', 'expenses', 'customer_payments'] as $table) {
             if (!$apps->tableExists($table) || !$apps->fieldExists('cashier_shift_id', $table)) {
                 continue;
             }
