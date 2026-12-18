@@ -146,24 +146,15 @@ class InventoryApiController extends ApiController
      */
     public function stockOverview(): ResponseInterface
     {
-        return $this->respondWithService(
-            fn () => $this->inventoryService->getStockOverview(
-                $this->request->getGet()
-            ),
-            'Stock overview berhasil dimuat.'
-        );
-    }
+        $filters = $this->request->getGet();
 
-    /**
-     * Detailed stock valuation by product, location and batch.
-     */
-    public function stockValuation(): ResponseInterface
-    {
         return $this->respondWithService(
-            fn () => $this->inventoryService->getStockValuation(
-                $this->request->getGet()
-            ),
-            'Laporan valuasi persediaan berhasil dimuat.'
+            fn () => !empty($filters['valuation_detail'])
+                ? $this->inventoryService->getStockValuation($filters)
+                : $this->inventoryService->getStockOverview($filters),
+            !empty($filters['valuation_detail'])
+                ? 'Laporan valuasi persediaan berhasil dimuat.'
+                : 'Stock overview berhasil dimuat.'
         );
     }
 
