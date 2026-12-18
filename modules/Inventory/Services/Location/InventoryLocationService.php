@@ -26,16 +26,26 @@ class InventoryLocationService
     public function getInventoryLocations(array $filters = []): array
     {
         $tenant = $this->tenant->current();
-        $builder = $this->db->table('inventory_locations')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id']);
+        $builder = $this->db->table('inventory_locations l')
+            ->select('l.*, parent.location_code AS parent_location_code, parent.location_name AS parent_location_name')
+            ->join(
+                'inventory_locations parent',
+                'parent.id = l.parent_location_id'
+                    . ' AND parent.organization_id = l.organization_id'
+                    . ' AND parent.organization_unit_id = l.organization_unit_id',
+                'left',
+                false
+            )
+            ->where('l.organization_id', $tenant['organization_id'])
+            ->where('l.organization_unit_id', $tenant['organization_unit_id']);
 
         if (array_key_exists('is_active', $filters)) {
-            $builder->where('is_active', (int) (bool) $filters['is_active']);
+            $builder->where('l.is_active', (int) (bool) $filters['is_active']);
         }
 
-        return $builder->orderBy('is_default', 'DESC')
-            ->orderBy('location_name', 'ASC')
+        return $builder->orderBy('l.is_default', 'DESC')
+            ->orderBy('l.parent_location_id', 'ASC')
+            ->orderBy('l.location_name', 'ASC')
             ->get()->getResultArray();
     }
 
@@ -69,7 +79,32 @@ class InventoryLocationService
             throw new InvalidArgumentException('Lokasi default harus dalam keadaan aktif.');
         }
 
+        $parentLocationId = isset($data['parent_location_id']) && $data['parent_location_id'] !== ''
+            ? (int) $data['parent_location_id']
+            : null;
+        if ($parentLocationId !== null && $parentLocationId < 1) {
+            throw new InvalidArgumentException('Induk lokasi tidak valid.');
+        }
+        if ($type === 'rack' && $parentLocationId === null) {
+            throw new InvalidArgumentException('Rak harus ditempatkan di dalam gudang, toko, atau lokasi rak induk.');
+        }
+        if (in_array($type, ['warehouse', 'store', 'transit'], true) && $parentLocationId !== null) {
+            throw new InvalidArgumentException('Gudang, toko, dan lokasi transit harus menjadi lokasi tingkat atas.');
+        }
+
         $tenant = $this->tenant->current();
+        if ($parentLocationId !== null) {
+            $parent = $this->db->table('inventory_locations')
+                ->select('id, location_type')
+                ->where('id', $parentLocationId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_active', 1)
+                ->get()->getRowArray();
+            if ($parent === null || !in_array($parent['location_type'], ['warehouse', 'store', 'rack'], true)) {
+                throw new InvalidArgumentException('Induk lokasi harus aktif dan berada pada tenant yang sama.');
+            }
+        }
         $this->db->transBegin();
 
         try {
@@ -122,6 +157,7 @@ class InventoryLocationService
                 'location_code' => $code,
                 'location_name' => $name,
                 'location_type' => $type,
+                'parent_location_id' => $parentLocationId,
                 'is_default' => $isDefault ? 1 : 0,
                 'is_active' => $isActive ? 1 : 0,
                 'notes' => $notes !== '' ? $notes : null,
