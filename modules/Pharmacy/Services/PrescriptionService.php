@@ -273,7 +273,7 @@ class PrescriptionService
                 $seenProducts[$productId] = true;
 
                 $product = $this->db->table('products')
-                    ->select('id')
+                    ->select('id, unit_id')
                     ->where('id', $productId)
                     ->where('is_active', 1)
                     ->where('deleted_at', null)
@@ -281,6 +281,23 @@ class PrescriptionService
                     ->get()->getRowArray();
                 if (!$product) {
                     throw new InvalidArgumentException('Produk resep tidak ditemukan atau tidak aktif.');
+                }
+
+                $productUnit = $this->db->table('product_units')
+                    ->select('conversion_factor')
+                    ->where('product_id', $productId)
+                    ->where('unit_id', $unitIdItem)
+                    ->where('is_active', 1)
+                    ->get()->getRowArray();
+                if ($productUnit) {
+                    $factor = (float) $productUnit['conversion_factor'];
+                } elseif ((int) $product['unit_id'] === $unitIdItem) {
+                    $factor = 1.0;
+                } else {
+                    throw new InvalidArgumentException('Satuan tidak terdaftar untuk produk resep.');
+                }
+                if ($factor <= 0) {
+                    throw new InvalidArgumentException('Faktor konversi satuan produk tidak valid.');
                 }
 
                 $this->db->table('prescription_items')->insert([
