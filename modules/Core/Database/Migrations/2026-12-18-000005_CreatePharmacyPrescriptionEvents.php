@@ -32,6 +32,43 @@ class CreatePharmacyPrescriptionEvents extends Migration
         $this->forge->addKey(['organization_id', 'organization_unit_id', 'prescription_id'], false, false, 'idx_rx_events_tenant');
         $this->forge->addKey(['event_type', 'created_at'], false, false, 'idx_rx_events_type_date');
         $this->forge->createTable('prescription_events', true);
+
+        // Preserve a baseline timeline for prescriptions created before this
+        // event ledger was introduced. Detailed historical actions are only
+        // backfilled when their original actor/timestamp columns are present.
+        $this->db->query("
+            INSERT INTO prescription_events
+                (prescription_id, organization_id, organization_unit_id, event_type,
+                 from_status, to_status, actor_id, notes, created_at)
+            SELECT id, organization_id, organization_unit_id, 'created',
+                   NULL, 'pending', COALESCE(created_by, 0),
+                   'Riwayat awal resep (backfill).', COALESCE(created_at, NOW())
+            FROM prescriptions
+        ");
+
+        $this->db->query("
+            INSERT INTO prescription_events
+                (prescription_id, organization_id, organization_unit_id, event_type,
+                 from_status, to_status, actor_id, notes, created_at)
+            SELECT id, organization_id, organization_unit_id,
+                   CASE WHEN status = 'rejected' THEN 'rejected' ELSE 'approved' END,
+                   'pending', status, COALESCE(reviewed_by, updated_by, created_by, 0),
+                   COALESCE(review_notes, rejection_reason, 'Riwayat pemeriksaan (backfill).'),
+                   COALESCE(reviewed_at, updated_at, created_at, NOW())
+            FROM prescriptions
+            WHERE reviewed_at IS NOT NULL
+        ");
+
+        $this->db->query("
+            INSERT INTO prescription_events
+                (prescription_id, organization_id, organization_unit_id, event_type,
+                 from_status, to_status, sale_id, actor_id, notes, created_at)
+            SELECT id, organization_id, organization_unit_id, 'dispensed',
+                   'reviewed', 'dispensed', sale_id, COALESCE(dispensed_by, updated_by, created_by, 0),
+                   'Riwayat penyerahan (backfill).', COALESCE(dispensed_at, updated_at, created_at, NOW())
+            FROM prescriptions
+            WHERE status = 'dispensed' AND sale_id IS NOT NULL
+        ");
     }
 
     public function down(): void
