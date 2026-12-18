@@ -8,6 +8,7 @@ use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Accounting\Services\AccountingService;
+use Modules\Sales\Services\CashierShiftService;
 use RuntimeException;
 use Throwable;
 
@@ -938,6 +939,12 @@ class FinanceService
 
         $amount = (float) $data['amount'];
         $tenant = $this->currentTenant();
+        $cashierShiftId = isset($data['cashier_shift_id']) ? (int) $data['cashier_shift_id'] : null;
+        if ($cashierShiftId !== null && $cashierShiftId > 0) {
+            (new CashierShiftService())->requireActive($userId, $cashierShiftId);
+        } else {
+            $cashierShiftId = null;
+        }
 
         if (!is_finite($amount) || $amount <= 0) {
             throw new RuntimeException('Nominal pengeluaran harus lebih besar dari nol.');
@@ -950,6 +957,7 @@ class FinanceService
                 'expense_number' => $data['expense_number'],
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
+                'cashier_shift_id' => $cashierShiftId,
                 'expense_date' => $data['expense_date'],
                 'category' => $data['category'],
                 'description' => $data['description'],
@@ -975,6 +983,7 @@ class FinanceService
                 'amount' => $amount,
                 'payment_method' => $data['payment_method'],
                 'created_by' => $userId,
+                'cashier_shift_id' => $cashierShiftId,
             ]);
 
             (new AccountingService($this->db))->postExpense(
@@ -1132,6 +1141,7 @@ class FinanceService
             'transaction_number' => $data['transaction_number'],
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
+            'cashier_shift_id' => $data['cashier_shift_id'] ?? null,
             'transaction_date' => $data['transaction_date'],
             'transaction_type' => $data['transaction_type'],
             'reference_type' => $data['reference_type'],
