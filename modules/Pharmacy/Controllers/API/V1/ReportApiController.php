@@ -50,6 +50,28 @@ class ReportApiController extends ApiController
     /**
      * POST /pharmacy/report-api/save-ven-classification
      */
+    /**
+     * GET /pharmacy/report-api/slow-moving-stock
+     */
+    public function slowMovingStock(): ResponseInterface
+    {
+        try {
+            $data = (new PharmacyInventoryAnalysisService())->getSlowMovingStock(
+                $this->request->getGet()
+            );
+
+            return $this->response->setJSON([
+                'status' => 'success',
+                'message' => 'Analisis slow/dead stock berhasil dimuat.',
+                'data' => $data,
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return $this->errorResponse($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            return $this->handleError('Slow Moving Stock', $e);
+        }
+    }
+
     public function saveVenClassification(): ResponseInterface
     {
         $payload = $this->request->getJSON(true);
