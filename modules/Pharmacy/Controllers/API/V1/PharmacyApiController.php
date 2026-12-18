@@ -7,6 +7,7 @@ namespace Modules\Pharmacy\Controllers\API\V1;
 use App\Core\ApiController;
 use CodeIgniter\HTTP\ResponseInterface;
 use Modules\Pharmacy\Services\DashboardService;
+use Modules\Pharmacy\Services\PharmacyReplenishmentService;
 use Throwable;
 
 class PharmacyApiController extends ApiController
@@ -197,6 +198,32 @@ class PharmacyApiController extends ApiController
             return $this->handleError($e);
         }
     }
+    /**
+     * GET /api/v1/pharmacy/replenishment
+     *
+     * Replenishment recommendations are calculated from generic Inventory
+     * balances and posted sale/delivery stock issues.
+     */
+    public function replenishment(): ResponseInterface
+    {
+        try {
+            $data = (new PharmacyReplenishmentService())->getRecommendations(
+                $this->request->getGet()
+            );
+
+            return $this->apiOk($data);
+        } catch (Throwable $e) {
+            log_message('error', '[Pharmacy Replenishment] {message}', [
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->apiFail(
+                'Gagal menghitung rekomendasi pengadaan.',
+                500
+            );
+        }
+    }
+
     /**
      * Resolve reporting period from query parameters.
      *
