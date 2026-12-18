@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Modules\Core\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class CreateCashierShiftManagement extends Migration
 {
     public function up(): void
     {
-        $this->db->query("
+        $apps = Database::connect('apps');
+        $apps->query("
             CREATE TABLE IF NOT EXISTS cashier_shifts (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                 organization_id BIGINT UNSIGNED NOT NULL,
@@ -50,21 +52,22 @@ final class CreateCashierShiftManagement extends Migration
             'cash_transactions' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
             'expenses' => 'cashier_shift_id BIGINT UNSIGNED NULL AFTER organization_unit_id',
         ] as $table => $column) {
-            if ($this->db->tableExists($table) && !$this->db->fieldExists('cashier_shift_id', $table)) {
-                $this->db->query("ALTER TABLE {$table} ADD COLUMN {$column}");
-                $this->db->query("ALTER TABLE {$table} ADD INDEX idx_{$table}_cashier_shift (cashier_shift_id)");
+            if ($apps->tableExists($table) && !$apps->fieldExists('cashier_shift_id', $table)) {
+                $apps->query("ALTER TABLE {$table} ADD COLUMN {$column}");
+                $apps->query("ALTER TABLE {$table} ADD INDEX idx_{$table}_cashier_shift (cashier_shift_id)");
             }
         }
     }
 
     public function down(): void
     {
+        $apps = Database::connect('apps');
         foreach (['sales', 'cash_transactions', 'expenses'] as $table) {
-            if ($this->db->tableExists($table) && $this->db->fieldExists('cashier_shift_id', $table)) {
-                $this->db->query("ALTER TABLE {$table} DROP INDEX idx_{$table}_cashier_shift");
-                $this->db->query("ALTER TABLE {$table} DROP COLUMN cashier_shift_id");
+            if ($apps->tableExists($table) && $apps->fieldExists('cashier_shift_id', $table)) {
+                $apps->query("ALTER TABLE {$table} DROP INDEX idx_{$table}_cashier_shift");
+                $apps->query("ALTER TABLE {$table} DROP COLUMN cashier_shift_id");
             }
         }
-        $this->db->query('DROP TABLE IF EXISTS cashier_shifts');
+        $apps->query('DROP TABLE IF EXISTS cashier_shifts');
     }
 }
