@@ -787,6 +787,8 @@ class InventoryApiController extends ApiController
             $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
             $sheet->mergeCells("A4:{$lastColumn}4");
             $sheet->setCellValue('A4', 'Total Nilai Persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.'));
+            $sheet->mergeCells("A4:{$lastColumn}4");
+            $sheet->setCellValue('A4', 'Total Nilai Persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.'));
             foreach ($headers as $index => $header) {
                 $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '6', $header);
             }
@@ -945,10 +947,10 @@ class InventoryApiController extends ApiController
             $sheet->mergeCells("A3:{$lastColumn}3");
             $sheet->setCellValue('A3', 'Dicetak: ' . date('d-m-Y H:i:s'));
             foreach ($headers as $index => $header) {
-                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '5', $header);
+                $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1) . '6', $header);
             }
 
-            $row = 6;
+            $row = 7;
             foreach ($data['items'] as $index => $item) {
                 $values = [
                     $index + 1,
@@ -972,9 +974,9 @@ class InventoryApiController extends ApiController
                 $row++;
             }
 
-            $sheet->getStyle("A1:{$lastColumn}5")->getFont()->setBold(true);
-            $sheet->freezePane('A6');
-            $sheet->setAutoFilter("A5:{$lastColumn}" . max(5, $row - 1));
+            $sheet->getStyle("A1:{$lastColumn}6")->getFont()->setBold(true);
+            $sheet->freezePane('A7');
+            $sheet->setAutoFilter("A6:{$lastColumn}" . max(6, $row - 1));
             foreach (range(1, count($headers)) as $columnIndex) {
                 $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($columnIndex))->setAutoSize(true);
             }
@@ -1057,7 +1059,7 @@ class InventoryApiController extends ApiController
         if (count($items) !== $total) {
             throw new RuntimeException('Jumlah batch berubah saat ekspor. Silakan ulangi ekspor.');
         }
-        return ['items' => $items, 'total' => $total];
+        return ['items' => $items, 'total' => $total, 'summary' => $first['summary'] ?? []];
     }
 
     public function stockOverviewCsv(): ResponseInterface
