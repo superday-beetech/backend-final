@@ -220,63 +220,6 @@ final class CashierShiftService
         ];
     }
 
-    public function movement(array $data, int $userId): array
-    {
-        $tenant = $this->tenant($userId);
-        $this->db->transBegin();
-        try {
-            $shift = $this->requireActive($userId, (int) ($data['shift_id'] ?? 0));
-            $type = (string) ($data['transaction_type'] ?? '');
-            $method = (string) ($data['payment_method'] ?? '');
-            if (!in_array($type, ['in', 'out'], true) || !in_array($method, ['cash', 'transfer', 'qris', 'debit', 'credit', 'other'], true)) {
-                throw new RuntimeException('Jenis atau metode pergerakan kas tidak valid.');
-            }
-            $amount = $this->money($data['amount'] ?? null, 'Nominal', false);
-            $description = trim((string) ($data['description'] ?? ''));
-            if ($description === '') {
-                throw new RuntimeException('Keterangan wajib diisi.');
-            }
-            $now = date('Y-m-d H:i:s');
-            $number = 'CSM-' . date('YmdHis') . '-' . random_int(100, 999);
-            $this->db->table('cash_transactions')->insert([
-                'transaction_number' => $number, 'transaction_date' => $now,
-                'transaction_type' => $type, 'reference_type' => 'cashier_shift_movement',
-                'reference_id' => (int) $shift['id'], 'organization_id' => $tenant['organization_id'],
-                'organization_unit_id' => $tenant['organization_unit_id'], 'cashier_shift_id' => (int) $shift['id'],
-                'description' => $description, 'amount' => $amount, 'payment_method' => $method,
-                'created_by' => $userId, 'created_at' => $now,
-            ]);
-            $this->db->transCommit();
-            return $this->get((int) $shift['id'], $userId);
-        } catch (Throwable $e) {
-            $this->db->transRollback();
-            throw $e;
-        }
-    }
-
-    private function details(int $shiftId): array
-    {
-        $sales = $this->db->table('sales')
-            ->select('COUNT(*) AS transaction_count, COALESCE(SUM(total_amount), 0) AS sales_total, COALESCE(SUM(paid_amount), 0) AS paid_total', false)
-            ->where('cashier_shift_id', $shiftId)
-            ->where('status', 'posted')
-            ->get()->getRowArray() ?: [];
-        $expenses = $this->db->table('expenses')
-            ->where('cashier_shift_id', $shiftId)
-            ->orderBy('expense_date', 'DESC')
-            ->orderBy('id', 'DESC')
-            ->get()->getResultArray();
-        return [
-            'sales_summary' => [
-                'transaction_count' => (int) ($sales['transaction_count'] ?? 0),
-                'sales_total' => (float) ($sales['sales_total'] ?? 0),
-                'paid_total' => (float) ($sales['paid_total'] ?? 0),
-                'receivable_total' => round((float) ($sales['sales_total'] ?? 0) - (float) ($sales['paid_total'] ?? 0), 2),
-            ],
-            'expenses' => $expenses,
-        ];
-    }
-
     private function totals(int $shiftId): array
     {
         $rows = $this->db->table('cash_transactions')
