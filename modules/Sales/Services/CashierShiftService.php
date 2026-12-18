@@ -49,14 +49,6 @@ final class CashierShiftService
     public function requireActive(int $userId, ?int $shiftId = null): array
     {
         $tenant = $this->tenant($userId);
-        $builder = $this->db->table('cashier_shifts')
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('cashier_user_id', $userId)
-            ->where('status', 'open');
-        if ($shiftId !== null && $shiftId > 0) {
-            $builder->where('id', $shiftId);
-        }
         $shift = $this->db->query(
             'SELECT * FROM cashier_shifts WHERE organization_id = ? AND organization_unit_id = ? AND cashier_user_id = ? AND status = ?'
                 . (($shiftId !== null && $shiftId > 0) ? ' AND id = ?' : '')
