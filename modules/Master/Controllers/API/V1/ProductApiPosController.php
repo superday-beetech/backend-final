@@ -190,6 +190,18 @@ class ProductApiPosController extends ApiController
                         ->like('products.name', $search)
                         ->orLike('products.sku', $search)
                         ->orLike('products.barcode', $search)
+                        ->orWhere(
+                            "EXISTS (
+                                SELECT 1
+                                FROM product_units pu_search
+                                WHERE pu_search.product_id = products.id
+                                  AND pu_search.is_active = 1
+                                  AND pu_search.is_sale_unit = 1
+                                  AND pu_search.barcode LIKE " . $this->db->escape('%' . $search . '%') . "
+                            )",
+                            null,
+                            false
+                        )
                         ->groupEnd();
                 }
 
