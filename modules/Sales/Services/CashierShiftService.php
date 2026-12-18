@@ -48,12 +48,25 @@ final class CashierShiftService
 
     public function requireActive(int $userId, ?int $shiftId = null): array
     {
-        $shift = $this->current($userId);
-        if (!$shift) {
-            throw new RuntimeException('Kasir belum membuka shift. Buka shift terlebih dahulu.');
+        $tenant = $this->tenant($userId);
+        $builder = $this->db->table('cashier_shifts')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('cashier_user_id', $userId)
+            ->where('status', 'open');
+        if ($shiftId !== null && $shiftId > 0) {
+            $builder->where('id', $shiftId);
         }
-        if ($shiftId !== null && $shiftId > 0 && (int) $shift['id'] !== $shiftId) {
-            throw new RuntimeException('Shift aktif tidak sesuai dengan transaksi.');
+        $shift = $this->db->query(
+            'SELECT * FROM cashier_shifts WHERE organization_id = ? AND organization_unit_id = ? AND cashier_user_id = ? AND status = ?'
+                . (($shiftId !== null && $shiftId > 0) ? ' AND id = ?' : '')
+                . ' FOR UPDATE',
+            ($shiftId !== null && $shiftId > 0)
+                ? [$tenant['organization_id'], $tenant['organization_unit_id'], $userId, 'open', $shiftId]
+                : [$tenant['organization_id'], $tenant['organization_unit_id'], $userId, 'open']
+        )->getRowArray();
+        if (!$shift) {
+            throw new RuntimeException('Kasir belum membuka shift aktif atau shift tidak sesuai. Buka shift terlebih dahulu.');
         }
         return $shift;
     }
