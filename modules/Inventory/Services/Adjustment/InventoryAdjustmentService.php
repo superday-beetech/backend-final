@@ -427,7 +427,7 @@ final class InventoryAdjustmentService
                     $movementCost = $unitCost;
                     $gain += $quantity * $unitCost;
                     $costAmount = $quantity * $unitCost;
-                    $movementType = 'in';
+                    $movementType = 'adjustment_in';
                     $quantityIn = $quantity;
                     $quantityOut = 0.0;
                 } else {
@@ -455,7 +455,7 @@ final class InventoryAdjustmentService
                         }
                     }
                     $loss += $costAmount;
-                    $movementType = 'out';
+                    $movementType = 'adjustment_out';
                     $quantityIn = 0.0;
                     $quantityOut = $quantity;
                 }
