@@ -362,17 +362,23 @@ class PrescriptionService
             ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
             ->get()->getRowArray();
         if (!$prescription) throw new InvalidArgumentException('Resep tidak ditemukan.');
-        if ($prescription['status'] !== 'reviewed') {
-            throw new InvalidArgumentException('Resep harus disetujui apoteker sebelum dikaitkan dengan penyerahan.');
-        }
-        if (!empty($prescription['sale_id'])) {
-            throw new InvalidArgumentException('Resep sudah dikaitkan dengan transaksi penjualan.');
-        }
 
         $sale = $this->db->table('sales')->where('id', $saleId)
             ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
             ->where('status', 'posted')->get()->getRowArray();
         if (!$sale) throw new InvalidArgumentException('Transaksi penjualan posted tidak ditemukan pada unit aktif.');
+
+        // Idempotent retry: a lost HTTP response must not turn a successful
+        // prescription-to-sale link into a permanent client-side failure.
+        if (!empty($prescription['sale_id'])) {
+            if ((int) $prescription['sale_id'] === $saleId && $prescription['status'] === 'dispensed') {
+                return $this->detail($id);
+            }
+            throw new InvalidArgumentException('Resep sudah dikaitkan dengan transaksi penjualan lain.');
+        }
+        if ($prescription['status'] !== 'reviewed') {
+            throw new InvalidArgumentException('Resep harus disetujui apoteker sebelum dikaitkan dengan penyerahan.');
+        }
 
         $rxItems = $this->db->table('prescription_items')->where('prescription_id', $id)->get()->getResultArray();
         $saleItems = $this->db->table('sale_items')->where('sale_id', $saleId)->get()->getResultArray();
