@@ -72,7 +72,7 @@ class InventoryLocationService
         if ($name === '' || mb_strlen($name) > 120) {
             throw new InvalidArgumentException('Nama lokasi wajib diisi maksimal 120 karakter.');
         }
-        if (!in_array($type, ['warehouse', 'store', 'rack', 'transit', 'other'], true)) {
+        if (!in_array($type, ['warehouse', 'zone', 'aisle', 'rack', 'bin', 'store', 'transit', 'other'], true)) {
             throw new InvalidArgumentException('Jenis lokasi inventory tidak valid.');
         }
         if ($isDefault && !$isActive) {
@@ -85,10 +85,18 @@ class InventoryLocationService
         if ($parentLocationId !== null && $parentLocationId < 1) {
             throw new InvalidArgumentException('Induk lokasi tidak valid.');
         }
-        if ($type === 'rack' && $parentLocationId === null) {
-            throw new InvalidArgumentException('Rak harus ditempatkan di dalam gudang, toko, atau lokasi rak induk.');
+        $rootTypes = ['warehouse', 'store', 'transit'];
+        $parentTypes = [
+            'zone' => ['warehouse'],
+            'aisle' => ['zone'],
+            'rack' => ['warehouse', 'zone', 'aisle'],
+            'bin' => ['rack'],
+            'other' => ['warehouse', 'store', 'zone', 'aisle', 'rack', 'bin'],
+        ];
+        if (in_array($type, ['zone', 'aisle', 'rack', 'bin'], true) && $parentLocationId === null) {
+            throw new InvalidArgumentException('Zona, lorong, rak, dan bin wajib memiliki lokasi induk.');
         }
-        if (in_array($type, ['warehouse', 'store', 'transit'], true) && $parentLocationId !== null) {
+        if (in_array($type, $rootTypes, true) && $parentLocationId !== null) {
             throw new InvalidArgumentException('Gudang, toko, dan lokasi transit harus menjadi lokasi tingkat atas.');
         }
 
@@ -101,8 +109,8 @@ class InventoryLocationService
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->where('is_active', 1)
                 ->get()->getRowArray();
-            if ($parent === null || !in_array($parent['location_type'], ['warehouse', 'store', 'rack'], true)) {
-                throw new InvalidArgumentException('Induk lokasi harus aktif dan berada pada tenant yang sama.');
+            if ($parent === null || !in_array($parent['location_type'], $parentTypes[$type] ?? [], true)) {
+                throw new InvalidArgumentException('Jenis lokasi induk tidak sesuai atau bukan milik tenant aktif.');
             }
         }
         $this->db->transBegin();
