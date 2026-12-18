@@ -376,7 +376,9 @@ class InventoryQueryService
                 $tenant['organization_unit_id'],
                 (int) $filters['location_id']
             );
-            $locationIds = $this->resolveLocationScopeIds($tenant, $locationId);
+            $locationIds = !empty($filters['exact_location'])
+                ? [$locationId]
+                : $this->resolveLocationScopeIds($tenant, $locationId);
             $balanceScope = $this->db->table('inventory_balances')
                 ->select('batch_id, SUM(quantity_on_hand) AS location_quantity, SUM(quantity_available) AS location_available', false)
                 ->where('organization_id', $tenant['organization_id'])
