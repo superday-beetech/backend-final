@@ -261,7 +261,7 @@ class PharmacyApiController extends ApiController
     {
         try {
             return $this->apiOk(
-                (new \\Modules\\Pharmacy\\Services\\PharmacyOperatingModeService())->getSettings()
+                (new \Modules\Pharmacy\Services\PharmacyOperatingModeService())->getSettings()
             );
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Operating Settings] {message}', ['message' => $e->getMessage()]);
@@ -280,9 +280,9 @@ class PharmacyApiController extends ApiController
         }
 
         try {
-            $saved = (new \\Modules\\Pharmacy\\Services\\PharmacyOperatingModeService())->saveSettings($payload);
+            $saved = (new \Modules\Pharmacy\Services\PharmacyOperatingModeService())->saveSettings($payload);
             return $this->apiOk($saved, 'Pengaturan operasional farmasi berhasil disimpan.');
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Operating Settings Save] {message}', ['message' => $e->getMessage()]);
@@ -296,9 +296,9 @@ class PharmacyApiController extends ApiController
     public function prescriptions(): ResponseInterface
     {
         try {
-            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->list($this->request->getGet());
+            $data = (new \Modules\Pharmacy\Services\PrescriptionService())->list($this->request->getGet());
             return $this->apiOk($data, 'Daftar resep berhasil dimuat.');
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Prescriptions] {message}', ['message' => $e->getMessage()]);
@@ -312,9 +312,9 @@ class PharmacyApiController extends ApiController
     public function prescription($id = null): ResponseInterface
     {
         try {
-            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->detail((int) $id);
+            $data = (new \Modules\Pharmacy\Services\PrescriptionService())->detail((int) $id);
             return $this->apiOk($data, 'Detail resep berhasil dimuat.');
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 404);
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Prescription Detail] {message}', ['message' => $e->getMessage()]);
@@ -332,9 +332,9 @@ class PharmacyApiController extends ApiController
             return $this->apiFail('Payload resep tidak valid.', 400);
         }
         try {
-            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->create($payload);
+            $data = (new \Modules\Pharmacy\Services\PrescriptionService())->create($payload);
             return $this->apiOk($data, 'Resep berhasil dibuat.', 201);
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Prescription Create] {message}', ['message' => $e->getMessage()]);
@@ -352,9 +352,9 @@ class PharmacyApiController extends ApiController
             return $this->apiFail('Payload pemeriksaan resep tidak valid.', 400);
         }
         try {
-            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->review((int) $id, $payload);
+            $data = (new \Modules\Pharmacy\Services\PrescriptionService())->review((int) $id, $payload);
             return $this->apiOk($data, 'Hasil pemeriksaan resep berhasil disimpan.');
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Prescription Review] {message}', ['message' => $e->getMessage()]);
@@ -374,9 +374,9 @@ class PharmacyApiController extends ApiController
             return $this->apiFail('Transaksi penjualan posted wajib dipilih.', 422);
         }
         try {
-            $data = (new \\Modules\\Pharmacy\\Services\\PrescriptionService())->attachPostedSale((int) $id, $saleId);
+            $data = (new \Modules\Pharmacy\Services\PrescriptionService())->attachPostedSale((int) $id, $saleId);
             return $this->apiOk($data, 'Resep berhasil dikaitkan dengan transaksi penyerahan obat.');
-        } catch (\\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
             log_message('error', '[Pharmacy Prescription Dispense] {message}', ['message' => $e->getMessage()]);
