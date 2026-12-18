@@ -34,6 +34,15 @@ final class CreateSalesOfflineSyncSupport extends Migration
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
+        // The original migration used VARCHAR(40), while current document numbers
+        // may use up to 50 characters.
+        if ($this->db->tableExists('sales_number_reservations')
+            && $this->db->fieldExists('sale_number', 'sales_number_reservations')) {
+            $this->db->query(
+                'ALTER TABLE `sales_number_reservations` MODIFY `sale_number` VARCHAR(50) NOT NULL'
+            );
+        }
+
         // Older installations created this table before tenant scoping was added.
         // Keep historical rows readable; all new writes provide both tenant IDs.
         $reservationTable = 'sales_number_reservations';
