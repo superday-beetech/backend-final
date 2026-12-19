@@ -30,6 +30,7 @@ final class SaleItemPersister
     public function insert(
         int $saleId,
         int $organizationId,
+        int $organizationUnitId,
         array $preparedItems,
         string $now
     ): void {
