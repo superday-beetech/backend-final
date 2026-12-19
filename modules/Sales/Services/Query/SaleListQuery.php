@@ -100,7 +100,8 @@ final class SaleListQuery
             throw new InvalidArgumentException('Cakupan riwayat kasir tidak valid.');
         }
         if ($cashierScope === 'mine') {
-            $builder->groupStart()
+            $builder->whereIn('s.status', ['posted', 'held'])
+                ->groupStart()
                 ->where('s.created_by', $userId)
                 ->orWhere('cs.cashier_user_id', $userId)
                 ->groupEnd();
