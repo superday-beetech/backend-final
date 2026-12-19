@@ -596,18 +596,10 @@ final class OrganizationSettingsService
                 );
             }
 
-            // Hubungkan file dengan entitas Organization Setting.
-            service('storage')->attach(
-                fileId: $fileId,
-                module: 'Core',
-                entityType: 'OrganizationSetting',
-                entityId: (string) $setting['id'],
-                purpose: 'organization_setting',
-                createdBy: (int) $context['user_id']
-            );
-
-            // Simpan ID file sebagai value pengaturan.
-            $saved = $this->model->saveScoped(
+            // Simpan override terlebih dahulu agar relasi file menunjuk
+            // ke baris setting yang benar-benar ter-resolve, bukan definisi
+            // global/organisasi yang menjadi fallback.
+            $settingId = $this->model->saveScoped(
                 $name,
                 (string) $fileId,
                 $organizationId,
@@ -615,11 +607,21 @@ final class OrganizationSettingsService
                 (int) $context['user_id']
             );
 
-            if (! $saved) {
+            if ($settingId < 1) {
                 throw new RuntimeException(
                     'Gagal menyimpan referensi file ke pengaturan.'
                 );
             }
+
+            // Hubungkan file dengan setting pada scope aktual.
+            service('storage')->attach(
+                fileId: $fileId,
+                module: 'Core',
+                entityType: 'OrganizationSetting',
+                entityId: (string) $settingId,
+                purpose: 'organization_setting',
+                createdBy: (int) $context['user_id']
+            );
 
             if ($db->transStatus() === false) {
                 throw new RuntimeException(
