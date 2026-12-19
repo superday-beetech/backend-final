@@ -112,12 +112,15 @@ final class SaleHeaderLocker
             }
         }
 
+        // Hak baca mengikuti cakupan organisasi/unit. Hak mutasi selalu
+        // dibatasi kepada pembuat transaksi agar kasir lain tidak dapat
+        // mengubah, menahan, melanjutkan, membatalkan, atau mempostingnya.
         if (
-            $this->policy->saleAccessPolicy === 'creator'
+            $mutating
             && (int) ($sale['created_by'] ?? 0) !== $userId
         ) {
             throw new SaleAccessDeniedException(
-                'Anda tidak berhak mengakses transaksi ini.'
+                'Transaksi ini dibuat oleh kasir lain dan tidak dapat diubah oleh akun Anda.'
             );
         }
     }
