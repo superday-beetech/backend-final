@@ -269,7 +269,12 @@ final class DraftCreator
 
         $this->chargeService->insert($saleId, $charges, $now);
 
-        $this->itemPersister->insert($saleId, $preparedItems, $now);
+        $this->itemPersister->insert(
+            $saleId,
+            (int) $branch['organization_id'],
+            $preparedItems,
+            $now
+        );
 
         return $saleId;
     }
