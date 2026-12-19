@@ -71,6 +71,7 @@ final class NavigationManagementService
         $position = $this->stringValue($input['position'] ?? 'sidebar', 'Posisi menu');
         $section = $this->stringValue($input['section'] ?? 'backend', 'Section menu');
         $active = $input['is_active'] ?? null;
+        $divider = $input['is_divider'] ?? null;
         $groups = $this->normalizeGroups($input['groups'] ?? []);
 
         $this->assertScope($position, $section);
@@ -102,6 +103,7 @@ final class NavigationManagementService
                 'position'  => $position,
                 'section'   => $section,
                 'is_active' => in_array((string) $active, ['1', 'true', 'on'], true) ? 1 : 0,
+                'is_divider' => in_array((string) $divider, ['1', 'true', 'on'], true) ? 1 : 0,
             ];
 
             if ($id !== null) {
