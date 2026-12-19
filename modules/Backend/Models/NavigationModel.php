@@ -8,7 +8,7 @@ class NavigationModel extends Model
 {
     protected $table         = 'menus';
     protected $primaryKey    = 'id';
-    protected $allowedFields = ['title', 'slug', 'url', 'icon', 'description', 'parent_id', 'position', 'section', 'sequence', 'is_active'];
+    protected $allowedFields = ['title', 'slug', 'url', 'icon', 'description', 'parent_id', 'position', 'section', 'sequence', 'is_active', 'is_divider'];
     protected $useTimestamps = true;
 
     public function getAllGroups()
