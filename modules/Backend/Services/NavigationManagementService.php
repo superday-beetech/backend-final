@@ -77,12 +77,13 @@ final class NavigationManagementService
 
         $this->assertScope($position, $section);
 
-        if ($title === '' || mb_strlen($title) > 150) {
-            throw new InvalidArgumentException('Judul menu wajib diisi dan maksimal 150 karakter.');
+        if ($title === '' || mb_strlen($title) > 100) {
+            throw new InvalidArgumentException('Judul menu wajib diisi dan maksimal 100 karakter.');
         }
 
-        if (mb_strlen($url) > 2048 || mb_strlen($icon) > 150) {
-            throw new InvalidArgumentException('URL atau ikon menu terlalu panjang.');
+        // Keep validation aligned with the actual menus table column sizes.
+        if (mb_strlen($url) > 255 || mb_strlen($icon) > 50) {
+            throw new InvalidArgumentException('URL maksimal 255 karakter dan ikon maksimal 50 karakter.');
         }
 
         $this->assertGroupsExist($groups);
@@ -107,7 +108,20 @@ final class NavigationManagementService
             ];
 
             if ($dividerProvided) {
-                $data['is_divider'] = in_array((string) $divider, ['1', 'true', 'on'], true) ? 1 : 0;
+                $isDivider = in_array(strtolower((string) $divider), ['1', 'true', 'on'], true);
+
+                if ($isDivider) {
+                    // Canonical representation shared by legacy MenuRenderer and the API.
+                    $url = 'divider';
+                    $data['url'] = $url;
+                } elseif ($url === 'divider') {
+                    throw new InvalidArgumentException('URL "divider" adalah nilai khusus. Nonaktifkan divider dengan mengosongkan URL tersebut.');
+                }
+
+                $data['is_divider'] = $isDivider ? 1 : 0;
+            } elseif ($url === 'divider') {
+                // Backward compatibility for older clients that only sent the URL sentinel.
+                $data['is_divider'] = 1;
             }
 
             if ($id !== null) {
