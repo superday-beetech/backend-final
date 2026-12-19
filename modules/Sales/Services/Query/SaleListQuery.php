@@ -96,11 +96,23 @@ final class SaleListQuery
             throw new InvalidArgumentException('Cakupan riwayat kasir tidak valid.');
         }
         if ($cashierScope === 'mine') {
-            $builder->whereIn('s.status', ['posted', 'held'])
-                ->groupStart()
-                ->where('s.created_by', $userId)
-                ->orWhere('cs.cashier_user_id', $userId)
-                ->groupEnd();
+            // Riwayat POS dibatasi pada shift yang sedang terbuka milik kasir ini.
+            // Jika tidak ada shift aktif, hasil wajib kosong (bukan seluruh riwayat lama).
+            $activeShift = $this->db->table('cashier_shifts')
+                ->select('id')
+                ->where('organization_id', $branch['organization_id'])
+                ->where('organization_unit_id', $branch['unit_id'])
+                ->where('cashier_user_id', $userId)
+                ->where('status', 'open')
+                ->get()
+                ->getRowArray();
+
+            $builder->whereIn('s.status', ['posted', 'held']);
+            if ($activeShift) {
+                $builder->where('s.cashier_shift_id', (int) $activeShift['id']);
+            } else {
+                $builder->where('s.id', 0);
+            }
         }
         $dateFrom = trim((string) ($filters['date_from'] ?? ''));
         $dateTo = trim((string) ($filters['date_to'] ?? ''));
