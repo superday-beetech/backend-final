@@ -127,7 +127,7 @@ class SettingModel extends Model
         } elseif (is_scalar($value) || $value === null) {
             $serializedValue = (string) ($value ?? '');
         } else {
-            throw new \\InvalidArgumentException('Tipe nilai setting tidak didukung.');
+            throw new \InvalidArgumentException('Tipe nilai setting tidak didukung.');
         }
 
         $now = date('Y-m-d H:i:s');
