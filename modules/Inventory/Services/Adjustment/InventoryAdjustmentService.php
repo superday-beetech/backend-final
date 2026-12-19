@@ -11,6 +11,7 @@ use RuntimeException;
 use Throwable;
 use Modules\Accounting\Services\AccountingService;
 use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\Notifications\NotificationService;
 use Modules\Inventory\Models\StockMovementModel;
 use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
@@ -516,6 +517,29 @@ final class InventoryAdjustmentService
             if ($this->db->transStatus() === false || !$this->db->transCommit()) {
                 throw new RuntimeException('Transaksi posting stock adjustment gagal.');
             }
+
+            $creatorId = (int) ($header['created_by'] ?? 0);
+            if ($creatorId > 0) {
+                try {
+                    (new NotificationService())->createForUser([
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'recipient_user_id' => $creatorId,
+                        'created_by' => $userId,
+                        'category' => 'inventory',
+                        'severity' => 'success',
+                        'title' => 'Penyesuaian stok diposting',
+                        'message' => 'Stock Adjustment ' . (string) $header['adjustment_number'] . ' telah diposting.',
+                        'source_module' => 'Inventory',
+                        'entity_type' => 'stock_adjustment',
+                        'entity_id' => $adjustmentId,
+                        'dedupe_key' => 'stock-adjustment-posted:' . $adjustmentId,
+                    ]);
+                } catch (Throwable $notificationError) {
+                    log_message('error', '[InventoryAdjustmentService] Notification failed: ' . $notificationError->getMessage());
+                }
+            }
+
             return [
                 'adjustment_id' => $adjustmentId,
                 'adjustment_number' => $header['adjustment_number'],
