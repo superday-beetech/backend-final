@@ -77,12 +77,21 @@ final class SaleDetailQuery
         $this->headerLocker->assertAccess($sale, $userId, false);
 
         if ($cashierOnly) {
-            $cashierUserId = (int) ($sale['cashier_user_id'] ?? 0);
-            $creatorId = (int) ($sale['created_by'] ?? 0);
-            if ($creatorId !== $userId && $cashierUserId !== $userId) {
-                return null;
-            }
-            if (!in_array((string) ($sale['status'] ?? ''), ['posted', 'held'], true)) {
+            // Detail POS hanya boleh dibuka selama transaksi termasuk shift aktif kasir.
+            $activeShift = $this->db->table('cashier_shifts')
+                ->select('id')
+                ->where('organization_id', $branch['organization_id'])
+                ->where('organization_unit_id', $branch['unit_id'])
+                ->where('cashier_user_id', $userId)
+                ->where('status', 'open')
+                ->get()
+                ->getRowArray();
+
+            if (
+                !$activeShift
+                || (int) ($sale['cashier_shift_id'] ?? 0) !== (int) $activeShift['id']
+                || !in_array((string) ($sale['status'] ?? ''), ['posted', 'held'], true)
+            ) {
                 return null;
             }
         }
