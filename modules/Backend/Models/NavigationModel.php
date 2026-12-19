@@ -331,9 +331,11 @@ class NavigationModel extends Model
                 $parentId = 0;
             }
 
-            $url = trim((string) ($menu['url'] ?? ''));
+            $isDivider = (int) ($menu['is_divider'] ?? 0) === 1
+                || trim((string) ($menu['url'] ?? '')) === 'divider';
+            $url = $isDivider ? 'divider' : trim((string) ($menu['url'] ?? ''));
             $urlKey = strtolower(trim($url, '/'));
-            $path = $url === '' ? '' : '/' . ltrim($url, '/');
+            $path = $isDivider || $url === '' ? '' : '/' . ltrim($url, '/');
 
             $byPosition[$position][$parentId][] = [
                 'id'            => $id,
@@ -342,12 +344,13 @@ class NavigationModel extends Model
                 'slug'          => (string) ($menu['slug'] ?? ''),
                 'url'           => $url,
                 'path'          => $path,
+                'is_divider'    => $isDivider,
                 'name'          => (string) (($menu['slug'] ?? '') ?: 'menu-' . $id),
                 'component_key' => $menu['component_key'] ?? null,
                 'icon'          => $menu['icon'] ?? null,
                 'description'   => $menu['description'] ?? null,
                 'section'       => $section,
-                'permissions'   => array_values(array_unique($permissionsByUrl[$urlKey] ?? [])),
+                'permissions'   => $isDivider ? [] : array_values(array_unique($permissionsByUrl[$urlKey] ?? [])),
             ];
         }
 
