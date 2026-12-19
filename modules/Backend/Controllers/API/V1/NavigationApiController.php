@@ -132,9 +132,12 @@ final class NavigationApiController extends ApiController
                 return false;
             }
 
+            // parent_id is informational: null is valid for root nodes.
+            // NavigationModel derives the authoritative parent from the nested tree.
             if (
-                ! isset($node['parent_id'])
-                || ! is_numeric($node['parent_id'])
+                (array_key_exists('parent_id', $node)
+                    && $node['parent_id'] !== null
+                    && (! is_numeric($node['parent_id']) || (int) $node['parent_id'] < 0))
                 || ! isset($node['sequence'])
                 || ! is_numeric($node['sequence'])
                 || (int) $node['sequence'] <= 0
