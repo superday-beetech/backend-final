@@ -275,9 +275,9 @@ class SalesService
         return $this->listQuery->execute($filters, $userId);
     }
 
-    public function getSaleDetail(int $saleId, int $userId): ?array
+    public function getSaleDetail(int $saleId, int $userId, bool $cashierOnly = false): ?array
     {
-        return $this->detailQuery->execute($saleId, $userId);
+        return $this->detailQuery->execute($saleId, $userId, $cashierOnly);
     }
 
     // =========================================================
