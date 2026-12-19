@@ -134,13 +134,29 @@ class PrescriptionService
             ->get()->getResultArray();
 
         $header['interaction_warnings'] = $this->findInteractionWarnings($header['items']);
-        $header['events'] = $this->db->table('prescription_events e')
+        $events = $this->db->table('prescription_events e')
             ->select('e.id, e.event_type, e.from_status, e.to_status, e.sale_id, e.actor_id, e.notes, e.metadata, e.created_at')
             ->where('e.prescription_id', $id)
             ->where('e.organization_id', $orgId)
             ->where('e.organization_unit_id', $unitId)
             ->orderBy('e.id', 'ASC')
             ->get()->getResultArray();
+
+        // Normalize database JSON and nullable identifiers into a stable API shape.
+        foreach ($events as &$event) {
+            if (is_string($event['metadata'] ?? null) && $event['metadata'] !== '') {
+                $decoded = json_decode($event['metadata'], true);
+                $event['metadata'] = is_array($decoded) ? $decoded : null;
+            } else {
+                $event['metadata'] = null;
+            }
+
+            $event['actor_id'] = isset($event['actor_id']) ? (int) $event['actor_id'] : null;
+            $event['sale_id'] = isset($event['sale_id']) ? (int) $event['sale_id'] : null;
+        }
+        unset($event);
+
+        $header['events'] = $events;
 
         return $header;
     }
