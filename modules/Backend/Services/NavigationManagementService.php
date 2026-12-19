@@ -71,7 +71,8 @@ final class NavigationManagementService
         $position = $this->stringValue($input['position'] ?? 'sidebar', 'Posisi menu');
         $section = $this->stringValue($input['section'] ?? 'backend', 'Section menu');
         $active = $input['is_active'] ?? null;
-        $divider = $input['is_divider'] ?? null;
+        $dividerProvided = array_key_exists('is_divider', $input);
+        $divider = $dividerProvided ? $input['is_divider'] : null;
         $groups = $this->normalizeGroups($input['groups'] ?? []);
 
         $this->assertScope($position, $section);
@@ -103,8 +104,11 @@ final class NavigationManagementService
                 'position'  => $position,
                 'section'   => $section,
                 'is_active' => in_array((string) $active, ['1', 'true', 'on'], true) ? 1 : 0,
-                'is_divider' => in_array((string) $divider, ['1', 'true', 'on'], true) ? 1 : 0,
             ];
+
+            if ($dividerProvided) {
+                $data['is_divider'] = in_array((string) $divider, ['1', 'true', 'on'], true) ? 1 : 0;
+            }
 
             if ($id !== null) {
                 $existing = $this->menus->find($id);
@@ -138,6 +142,7 @@ final class NavigationManagementService
                 $menuId = $id;
                 $created = false;
             } else {
+                $data['is_divider'] ??= 0;
                 $data['sequence'] = $this->nextSequence($position, $section);
                 $insertedId = $this->menus->insert($data, true);
 
