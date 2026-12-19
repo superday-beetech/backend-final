@@ -144,13 +144,10 @@ class PrescriptionService
 
         // Normalize database JSON and nullable identifiers into a stable API shape.
         foreach ($events as &$event) {
-            if (is_array($event['metadata'] ?? null)) {
-                // Some database drivers may already decode JSON columns.
-                $event['metadata'] = $event['metadata'];
-            } elseif (is_string($event['metadata'] ?? null) && $event['metadata'] !== '') {
+            if (is_string($event['metadata'] ?? null) && $event['metadata'] !== '') {
                 $decoded = json_decode($event['metadata'], true);
                 $event['metadata'] = is_array($decoded) ? $decoded : null;
-            } else {
+            } elseif (!is_array($event['metadata'] ?? null)) {
                 $event['metadata'] = null;
             }
 
