@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 13, 2026 at 11:00 AM
+-- Generation Time: Dec 19, 2026 at 02:41 PM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -21,19 +21,157 @@ SET time_zone = "+00:00";
 -- Database: `cakra_apps`
 --
 
-DELIMITER $$
---
--- Procedures
---
-CREATE DEFINER=`root`@`localhost` PROCEDURE `sp_assert_batch_scope` (IN `p_batch_id` BIGINT UNSIGNED, IN `p_org` BIGINT UNSIGNED, IN `p_unit` BIGINT UNSIGNED)   BEGIN
-  IF p_batch_id IS NOT NULL AND NOT EXISTS (
-       SELECT 1 FROM product_batches
-       WHERE id = p_batch_id AND organization_id = p_org
-         AND (organization_unit_id IS NULL OR organization_unit_id = p_unit)) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Batch tidak berlaku untuk unit ini';
-  END IF;
-END$$
+-- --------------------------------------------------------
 
+--
+-- Table structure for table `accounting_account_mappings`
+--
+
+CREATE TABLE `accounting_account_mappings` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL DEFAULT '0',
+  `mapping_key` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_id` bigint UNSIGNED NOT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `accounting_account_mappings`
+--
+
+INSERT INTO `accounting_account_mappings` (`id`, `organization_id`, `organization_unit_id`, `mapping_key`, `account_id`, `created_at`, `updated_at`) VALUES
+(1, 2, 0, 'inventory_asset', 4, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(2, 2, 0, 'grni', 7, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(3, 2, 0, 'accounts_payable', 6, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(4, 2, 0, 'supplier_advance', 8, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(5, 2, 0, 'input_tax', 5, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(6, 2, 0, 'purchase_price_variance', 13, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(7, 2, 0, 'purchase_expense', 14, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(8, 2, 0, 'purchase_other_charges', 14, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(9, 2, 0, 'cash_account:cash', 1, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(10, 2, 0, 'cash_account:transfer', 2, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(11, 2, 0, 'cash_account:debit', 2, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(12, 2, 0, 'cash_account:credit', 2, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(76, 2, 0, 'accounts_receivable', 3, '2026-12-14 15:08:28', '2026-12-14 15:08:28'),
+(77, 2, 0, 'sales_revenue', 10, '2026-12-14 15:08:28', '2026-12-14 15:08:28'),
+(88, 2, 0, 'stock_adjustment_gain', 137, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(89, 2, 0, 'output_tax', 129, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(90, 2, 0, 'cogs', 12, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(91, 2, 0, 'stock_adjustment_loss', 139, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(93, 2, 0, 'supplier_return_receivable', 132, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(94, 2, 0, 'customer_advance', 133, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(99, 2, 0, 'operating_expense', 15, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(104, 2, 0, 'cash_account:qris', 2, '2026-12-18 23:54:17', '2026-12-19 17:01:31'),
+(105, 2, 0, 'cash_account:other', 1, '2026-12-18 23:54:17', '2026-12-18 23:54:17');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `accounting_periods`
+--
+
+CREATE TABLE `accounting_periods` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `period_year` smallint UNSIGNED NOT NULL,
+  `period_month` tinyint UNSIGNED NOT NULL,
+  `start_date` date NOT NULL,
+  `end_date` date NOT NULL,
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
+  `closed_at` datetime DEFAULT NULL,
+  `closed_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `accounting_periods`
+--
+
+INSERT INTO `accounting_periods` (`id`, `organization_id`, `organization_unit_id`, `period_year`, `period_month`, `start_date`, `end_date`, `status`, `closed_at`, `closed_by`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 2026, 12, '2026-12-01', '2026-12-31', 'open', NULL, NULL, '2026-12-19 15:32:45', '2026-12-19 15:32:45');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `account_types`
+--
+
+CREATE TABLE `account_types` (
+  `id` tinyint UNSIGNED NOT NULL,
+  `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `normal_balance` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `sort_order` smallint UNSIGNED NOT NULL DEFAULT '0',
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `account_types`
+--
+
+INSERT INTO `account_types` (`id`, `code`, `name`, `normal_balance`, `description`, `is_active`, `sort_order`, `created_at`, `updated_at`) VALUES
+(1, 'asset', 'Aset', 'debit', 'Sumber daya yang dimiliki entitas', 1, 1, NULL, NULL),
+(2, 'liability', 'Liabilitas', 'credit', 'Kewajiban kepada pihak ketiga', 1, 2, NULL, NULL),
+(3, 'equity', 'Ekuitas', 'credit', 'Hak pemilik atas aset', 1, 3, NULL, NULL),
+(4, 'revenue', 'Pendapatan', 'credit', 'Arus masuk manfaat ekonomi', 1, 4, NULL, NULL),
+(5, 'expense', 'Beban', 'debit', 'Arus keluar manfaat ekonomi', 1, 6, NULL, NULL),
+(6, 'contra_asset', 'Aset Kontra', 'credit', 'Akun kontra aset', 1, 6, NULL, NULL),
+(7, 'contra_revenue', 'Kontra Pendapatan', 'debit', 'Pengurang pendapatan, seperti retur penjualan', 1, 5, NULL, NULL);
+
+--
+-- Triggers `account_types`
+--
+DELIMITER $$
+CREATE TRIGGER `trg_account_types_guard_delete` BEFORE DELETE ON `account_types` FOR EACH ROW BEGIN
+    DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
+
+    SELECT id
+      INTO v_coa_id
+      FROM chart_of_accounts
+     WHERE account_type_id = OLD.id
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_coa_id IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Account type is referenced by chart of accounts and cannot be deleted';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_account_types_guard_update` BEFORE UPDATE ON `account_types` FOR EACH ROW BEGIN
+    DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
+    DECLARE v_is_referenced TINYINT(1) DEFAULT 0;
+
+    SELECT id
+      INTO v_coa_id
+      FROM chart_of_accounts
+     WHERE account_type_id = OLD.id
+     LIMIT 1
+     FOR UPDATE;
+
+    SET v_is_referenced = (v_coa_id IS NOT NULL);
+
+    IF v_is_referenced = 1
+       AND (
+           OLD.id <> NEW.id
+           OR BINARY OLD.code <> BINARY NEW.code
+           OR BINARY OLD.normal_balance <> BINARY NEW.normal_balance
+           OR OLD.is_active <> NEW.is_active
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Referenced account type identity, code, normal balance, and active state are immutable';
+    END IF;
+END
+$$
 DELIMITER ;
 
 -- --------------------------------------------------------
@@ -65,6 +203,46 @@ INSERT INTO `active_ingredients` (`id`, `name`, `inn_name`, `cas_number`, `descr
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `cashier_shifts`
+--
+
+CREATE TABLE `cashier_shifts` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `cashier_user_id` bigint UNSIGNED NOT NULL,
+  `shift_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
+  `opened_at` datetime NOT NULL,
+  `opening_cash` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `closed_at` datetime DEFAULT NULL,
+  `closing_cash` decimal(18,2) DEFAULT NULL,
+  `expected_cash` decimal(18,2) DEFAULT NULL,
+  `cash_difference` decimal(18,2) DEFAULT NULL,
+  `total_cash_in` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_cash_out` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_non_cash_in` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_non_cash_out` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `opening_note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `closing_note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `opened_by` bigint UNSIGNED NOT NULL,
+  `closed_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  `active_cashier_user_id` bigint UNSIGNED GENERATED ALWAYS AS ((case when (`status` = _utf8mb4'open') then `cashier_user_id` else NULL end)) STORED
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `cashier_shifts`
+--
+
+INSERT INTO `cashier_shifts` (`id`, `organization_id`, `organization_unit_id`, `cashier_user_id`, `shift_number`, `status`, `opened_at`, `opening_cash`, `closed_at`, `closing_cash`, `expected_cash`, `cash_difference`, `total_cash_in`, `total_cash_out`, `total_non_cash_in`, `total_non_cash_out`, `opening_note`, `closing_note`, `opened_by`, `closed_by`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 1, 'SH-CABMAJ-20261218-96891', 'closed', '2026-12-18 18:56:15', 100000.00, '2026-12-19 15:31:42', 100000.00, 100000.00, 0.00, 0.00, 0.00, 0.00, 0.00, 'test pertama', NULL, 1, 1, '2026-12-18 18:56:15', '2026-12-19 15:31:42'),
+(2, 2, 3, 1, 'SH-CABMAJ-20261219-19789', 'open', '2026-12-19 17:53:26', 20000.00, NULL, NULL, NULL, NULL, 0.00, 0.00, 0.00, 0.00, NULL, NULL, 1, NULL, '2026-12-19 17:53:26', '2026-12-19 17:53:26');
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `cash_transactions`
 --
 
@@ -81,8 +259,121 @@ CREATE TABLE `cash_transactions` (
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `cashier_shift_id` bigint UNSIGNED DEFAULT NULL
 ) ;
+
+--
+-- Dumping data for table `cash_transactions`
+--
+
+INSERT INTO `cash_transactions` (`id`, `transaction_number`, `transaction_date`, `transaction_type`, `reference_type`, `reference_id`, `description`, `amount`, `payment_method`, `created_by`, `created_at`, `organization_id`, `organization_unit_id`, `cashier_shift_id`) VALUES
+(10, 'CASH-CP-CABMAJ-20261219-000001', '2026-12-19 00:00:00', 'in', 'customer_payment', 6, 'Pembayaran pelanggan: abce', 123.00, 'cash', 1, '2026-12-19 15:32:45', 2, 3, NULL);
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `cash_transfers`
+--
+
+CREATE TABLE `cash_transfers` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `transfer_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transfer_date` date NOT NULL,
+  `from_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` decimal(18,2) NOT NULL,
+  `fee_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `fee_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reference_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `posted_at` datetime DEFAULT NULL,
+  `posted_by` bigint UNSIGNED DEFAULT NULL,
+  `created_by` bigint UNSIGNED NOT NULL,
+  `created_at` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Triggers `cash_transfers`
+--
+DELIMITER $$
+CREATE TRIGGER `trg_cash_transfers_guard_delete` BEFORE DELETE ON `cash_transfers` FOR EACH ROW BEGIN
+    IF OLD.status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Posted cash transfers cannot be deleted';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_cash_transfers_guard_insert` BEFORE INSERT ON `cash_transfers` FOR EACH ROW BEGIN
+    IF NEW.status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Cash transfer must be created as draft before posting';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_cash_transfers_guard_update` BEFORE UPDATE ON `cash_transfers` FOR EACH ROW BEGIN
+    DECLARE v_journal_count BIGINT DEFAULT 0;
+
+    IF OLD.status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Posted cash transfers are immutable';
+    END IF;
+
+    IF NEW.organization_id <> OLD.organization_id
+       OR NEW.organization_unit_id <> OLD.organization_unit_id
+       OR NEW.transfer_number <> OLD.transfer_number
+       OR NEW.transfer_date <> OLD.transfer_date
+       OR NEW.from_payment_method <> OLD.from_payment_method
+       OR NEW.to_payment_method <> OLD.to_payment_method
+       OR NEW.amount <> OLD.amount
+       OR NEW.fee_amount <> OLD.fee_amount
+       OR NOT (NEW.fee_payment_method <=> OLD.fee_payment_method)
+       OR NOT (NEW.reference_number <=> OLD.reference_number)
+       OR NOT (NEW.notes <=> OLD.notes)
+       OR NEW.created_by <> OLD.created_by
+       OR NEW.created_at <> OLD.created_at THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Cash transfer details are immutable after creation';
+    END IF;
+
+    IF NEW.status <> OLD.status
+       AND NOT (OLD.status = 'draft' AND NEW.status = 'posted') THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Cash transfer status transition is not allowed';
+    END IF;
+
+    IF NEW.status = 'posted'
+       AND (NEW.posted_at IS NULL OR NEW.posted_by IS NULL) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Posted cash transfer requires posting metadata';
+    END IF;
+
+    IF NEW.status = 'posted' THEN
+        SELECT COUNT(*)
+          INTO v_journal_count
+          FROM journal_entries
+         WHERE source_type = 'cash_transfer'
+           AND source_id = OLD.id
+           AND organization_id = OLD.organization_id
+           AND organization_unit_id = OLD.organization_unit_id
+           AND journal_code = 'cash_transfer_post'
+           AND status = 'posted';
+
+        IF v_journal_count <> 1 THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Cash transfer cannot be posted without its posted journal';
+        END IF;
+    END IF;
+END
+$$
+DELIMITER ;
 
 -- --------------------------------------------------------
 
@@ -152,6 +443,105 @@ INSERT INTO `category_types` (`id`, `module`, `code`, `label`, `sort_order`, `is
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `chart_of_accounts`
+--
+
+CREATE TABLE `chart_of_accounts` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `account_type_id` tinyint UNSIGNED NOT NULL,
+  `normal_balance` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `parent_id` bigint UNSIGNED DEFAULT NULL,
+  `is_system` tinyint(1) NOT NULL DEFAULT '0',
+  `allow_posting` tinyint(1) NOT NULL DEFAULT '1',
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `description` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `chart_of_accounts`
+--
+
+INSERT INTO `chart_of_accounts` (`id`, `organization_id`, `code`, `name`, `account_type`, `account_type_id`, `normal_balance`, `parent_id`, `is_system`, `allow_posting`, `is_active`, `description`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
+(1, 2, '1010', 'Kas', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(2, 2, '1020', 'Bank', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(3, 2, '1100', 'Piutang Usaha', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(4, 2, '1200', 'Persediaan', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(5, 2, '1300', 'Pajak Masukan', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(6, 2, '2100', 'Utang Usaha', 'liability', 2, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(7, 2, '2110', 'Barang Diterima Belum Ditagih (GRNI)', 'liability', 2, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(8, 2, '2120', 'Uang Muka Pembelian', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(9, 2, '3000', 'Modal', 'equity', 3, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(10, 2, '4000', 'Penjualan', 'revenue', 4, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(11, 2, '4100', 'Retur Penjualan', 'contra_revenue', 7, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(12, 2, '5000', 'Harga Pokok Penjualan', 'expense', 5, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(13, 2, '5100', 'Selisih Harga Pembelian', 'expense', 5, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(14, 2, '6000', 'Pembelian Non-Persediaan', 'expense', 5, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(15, 2, '6100', 'Beban Operasional', 'expense', 5, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-13 19:18:21', '2026-12-13 19:18:21'),
+(129, 2, '2200', 'Utang Pajak Keluaran', 'liability', 2, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(132, 2, '2130', 'Piutang Retur Pembelian', 'asset', 1, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(133, 2, '2300', 'Uang Muka Pelanggan', 'liability', 2, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(137, 2, '4200', 'Keuntungan Selisih Persediaan', 'revenue', 4, 'credit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-18 23:54:17', '2026-12-18 23:54:17'),
+(139, 2, '5200', 'Beban Selisih Persediaan', 'expense', 5, 'debit', NULL, 1, 1, 1, NULL, NULL, NULL, '2026-12-18 23:54:17', '2026-12-18 23:54:17');
+
+--
+-- Triggers `chart_of_accounts`
+--
+DELIMITER $$
+CREATE TRIGGER `trg_coa_account_type_guard_insert` BEFORE INSERT ON `chart_of_accounts` FOR EACH ROW BEGIN
+    DECLARE v_code VARCHAR(30) DEFAULT NULL;
+    DECLARE v_normal_balance VARCHAR(10) DEFAULT NULL;
+
+    SELECT code, normal_balance
+      INTO v_code, v_normal_balance
+      FROM account_types
+     WHERE id = NEW.account_type_id
+       AND is_active = 1
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_code IS NULL
+       OR BINARY NEW.account_type <> BINARY v_code
+       OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_coa_account_type_guard_update` BEFORE UPDATE ON `chart_of_accounts` FOR EACH ROW BEGIN
+    DECLARE v_code VARCHAR(30) DEFAULT NULL;
+    DECLARE v_normal_balance VARCHAR(10) DEFAULT NULL;
+
+    SELECT code, normal_balance
+      INTO v_code, v_normal_balance
+      FROM account_types
+     WHERE id = NEW.account_type_id
+       AND is_active = 1
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_code IS NULL
+       OR BINARY NEW.account_type <> BINARY v_code
+       OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
+    END IF;
+END
+$$
+DELIMITER ;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `customers`
 --
 
@@ -181,7 +571,8 @@ CREATE TABLE `customers` (
 INSERT INTO `customers` (`id`, `code`, `member_number`, `barcode`, `name`, `customer_type`, `customer_type_id`, `phone`, `email`, `address`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`) VALUES
 (1, 'CUS-00001', NULL, '8889978657667', 'abce', 'grosir', 2, '082214', 'abc@gmail.com', 'ksasa', 1, 1, 1, '2026-11-06 18:56:25', '2026-11-06 18:56:33', NULL),
 (2, 'CUS-00002', NULL, NULL, 'Customer 2', 'Retail', 1, '088234221', 'customer@gmail.com', '-', 1, 1, NULL, '2026-11-29 06:34:33', '2026-11-29 06:34:33', NULL),
-(3, 'CUS-CNA-00002', NULL, NULL, 'ADI', 'Individu', 9, '099898', 'adi@gmail.com', 'ajhsjahsjahsas', 1, 1, NULL, '2026-12-10 00:14:56', '2026-12-10 00:14:56', 2);
+(3, 'CUS-CNA-00002', NULL, NULL, 'ADI', 'Individu', 9, '099898', 'adi@gmail.com', 'ajhsjahsjahsas', 1, 1, NULL, '2026-12-10 00:14:56', '2026-12-10 00:14:56', 2),
+(4, 'CUS-CNA-00003', NULL, NULL, 'UMKM Angkasa', 'UMKM', 5, '08888888', 'cus@gmail.com', 'angkasa', 1, 1, NULL, '2026-12-19 17:03:42', '2026-12-19 17:03:42', 2);
 
 -- --------------------------------------------------------
 
@@ -204,8 +595,16 @@ CREATE TABLE `customer_payments` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `cashier_shift_id` bigint UNSIGNED DEFAULT NULL
 ) ;
+
+--
+-- Dumping data for table `customer_payments`
+--
+
+INSERT INTO `customer_payments` (`id`, `payment_number`, `customer_id`, `sale_id`, `distribution_order_id`, `payment_date`, `amount`, `payment_method`, `reference_number`, `notes`, `created_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `cashier_shift_id`) VALUES
+(6, 'CP-CABMAJ-20261219-000001', 1, NULL, NULL, '2026-12-19', 123.00, 'cash', NULL, NULL, 1, NULL, NULL, 2, 3, NULL);
 
 -- --------------------------------------------------------
 
@@ -442,21 +841,26 @@ CREATE TABLE `document_number_counters` (
 --
 
 INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organization_id`, `organization_unit_id`, `location_code`, `next_number`, `created_at`, `updated_at`) VALUES
+('customer_payment', '20261219', 2, 3, '', 2, '2026-12-19 15:32:44', '2026-12-19 15:32:44'),
 ('good_receipt', '20261207', 2, 3, '', 5, '2026-12-07 12:44:12', '2026-12-07 20:11:42'),
 ('good_receipt', '20261211', 2, 3, '', 4, '2026-12-11 03:39:41', '2026-12-11 04:05:07'),
 ('good_receipt', '20261213', 2, 3, '', 3, '2026-12-13 00:48:52', '2026-12-13 05:52:38'),
+('good_receipt', '20261219', 2, 3, '', 2, '2026-12-19 16:57:11', '2026-12-19 16:57:11'),
 ('inventory', '20261130', 0, 0, 'CAB-MAJ', 2, '2026-11-30 00:51:59', '2026-11-30 00:51:59'),
 ('purchase_invoice', '20261207', 2, 3, '', 2, '2026-12-07 19:40:45', '2026-12-07 19:40:45'),
 ('purchase_invoice', '20261211', 2, 3, '', 2, '2026-12-11 03:59:06', '2026-12-11 03:59:06'),
 ('purchase_invoice', '20261213', 2, 3, '', 2, '2026-12-13 11:00:50', '2026-12-13 11:00:50'),
 ('purchase_order', '20261213', 2, 3, '', 4, '2026-12-13 05:48:02', '2026-12-13 05:48:02'),
+('purchase_order', '20261219', 2, 3, '', 2, '2026-12-19 16:56:35', '2026-12-19 16:56:35'),
 ('sales', '20261130', 2, 3, '', 6, '2026-11-30 00:50:15', '2026-11-30 19:31:15'),
 ('sales', '20261201', 2, 3, '', 6, '2026-12-01 09:06:38', '2026-12-01 13:59:59'),
 ('sales', '20261202', 2, 3, '', 3, '2026-12-02 05:07:37', '2026-12-02 05:10:22'),
 ('sales', '20261204', 2, 3, '', 8, '2026-12-04 02:23:50', '2026-12-04 08:49:44'),
 ('sales', '20261205', 2, 3, '', 2, '2026-12-05 09:14:14', '2026-12-05 09:14:14'),
 ('sales', '20261208', 2, 3, '', 2, '2026-12-08 21:53:12', '2026-12-08 21:53:12'),
-('sales', '20261211', 2, 3, '', 3, '2026-12-11 17:56:26', '2026-12-11 19:47:52');
+('sales', '20261211', 2, 3, '', 3, '2026-12-11 17:56:26', '2026-12-11 19:47:52'),
+('sales', '20261218', 2, 3, '', 3, '2026-12-18 08:48:59', '2026-12-18 22:26:34'),
+('sales', '20261219', 2, 3, '', 8, '2026-12-19 14:22:25', '2026-12-19 19:54:05');
 
 -- --------------------------------------------------------
 
@@ -533,300 +937,9 @@ CREATE TABLE `expenses` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `cashier_shift_id` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_accounts`
---
-
-CREATE TABLE `finance_accounts` (
-  `id` int NOT NULL,
-  `parent_id` int DEFAULT NULL,
-  `code` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `type_id` int UNSIGNED NOT NULL,
-  `is_cash` tinyint(1) DEFAULT '0',
-  `is_active` tinyint(1) NOT NULL DEFAULT '0',
-  `is_transaction` tinyint(1) NOT NULL DEFAULT '1',
-  `is_adjustment` tinyint(1) NOT NULL,
-  `order` int NOT NULL DEFAULT '0',
-  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_accounts`
---
-
-INSERT INTO `finance_accounts` (`id`, `parent_id`, `code`, `name`, `type_id`, `is_cash`, `is_active`, `is_transaction`, `is_adjustment`, `order`, `created_at`, `updated_at`) VALUES
-(1, NULL, '1000', 'ASET', 1, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-15 01:48:04'),
-(2, NULL, '2000', 'KEWAJIBAN / LIABILITY', 2, 0, 1, 0, 0, 1, '2025-09-10 07:21:56', '2025-09-16 23:38:37'),
-(3, NULL, '3000', 'EKUITAS', 3, 0, 1, 0, 0, 2, '2025-09-10 07:21:56', '2025-09-15 08:44:20'),
-(4, NULL, '4000', 'PENDAPATAN', 4, 0, 1, 0, 0, 3, '2025-09-10 07:21:56', '2025-09-15 06:50:28'),
-(5, NULL, '5000', 'BEBAN', 5, 0, 1, 0, 0, 4, '2025-09-10 07:21:56', '2025-09-15 08:44:13'),
-(6, 1, '1100', 'ASET LANCAR', 1, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-16 22:36:27'),
-(7, 1, '1200', 'ASET TIDAK LANCAR', 1, 0, 1, 0, 0, 1, '2025-09-10 07:21:56', '2025-09-16 22:36:27'),
-(8, 2, '2100', 'KEWAJIBAN LANCAR', 2, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-14 22:22:41'),
-(9, 2, '2200', 'KEWAJIBAN JANGKA PANJANG', 2, 0, 1, 0, 0, 2, '2025-09-10 07:21:56', '2025-09-14 22:22:41'),
-(10, 3, '3100', 'MODAL', 3, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-12 00:44:16'),
-(11, 3, '3200', 'LABA DITAHAN / BERJALAN', 3, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-12 00:44:17'),
-(12, 4, '4100', 'PENJUALAN', 4, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-14 23:46:10'),
-(13, 4, '4200', 'PENDAPATAN LAIN', 4, 0, 1, 0, 0, 1, '2025-09-10 07:21:56', '2025-09-14 23:46:10'),
-(14, 5, '5100', 'BEBAN POKOK PENJUALAN', 5, 0, 1, 0, 1, 1, '2025-09-10 07:21:56', '2026-10-10 06:33:32'),
-(15, 5, '5200', 'BEBAN OPERASIONAL', 5, 0, 1, 0, 0, 1, '2025-09-10 07:21:56', '2025-09-12 00:44:24'),
-(16, 5, '5300', 'BEBAN NON OPERASIONAL', 5, 0, 1, 0, 0, 2, '2025-09-10 07:21:56', '2025-09-12 00:44:25'),
-(17, 6, '1110', 'Kas dan Setara Kas', 1, 1, 1, 0, 0, 0, '2025-09-10 07:21:56', '2026-10-10 06:35:26'),
-(18, 17, '1113', 'Dompet Digital', 1, 1, 1, 1, 0, 2, '2025-09-10 07:21:56', '2026-10-10 06:39:59'),
-(19, 17, '1112', 'Bank', 1, 1, 1, 1, 0, 1, '2025-09-10 07:21:56', '2026-10-10 06:39:59'),
-(20, 24, '1142', 'Barang Dalam Proses', 1, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-16 23:11:51'),
-(21, 6, '1120', 'Piutang Usaha', 1, 0, 1, 1, 1, 1, '2025-09-10 07:21:56', '2026-10-10 06:35:26'),
-(22, 6, '1130', 'Piutang lain-lain', 1, 0, 1, 1, 1, 2, '2025-09-10 07:21:56', '2026-10-10 06:36:09'),
-(23, 24, '1141', 'Bahan Baku', 1, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-16 23:11:45'),
-(24, 6, '1140', 'Persediaan Barang', 1, 0, 1, 1, 0, 3, '2025-09-10 07:21:56', '2026-10-10 06:35:26'),
-(25, 6, '1160', 'Piutang Pendapatan', 1, 0, 1, 1, 1, 5, '2025-09-10 07:21:56', '2026-10-10 06:35:26'),
-(26, 6, '1170', 'Cadangan Kerugian Piutang', 1, 0, 1, 1, 1, 6, '2025-09-10 07:21:56', '2026-10-10 06:35:26'),
-(27, 6, '1192', 'Pajak Dibayar Dimuka', 1, 0, 1, 1, 0, 7, '2025-09-10 07:21:56', '2026-10-10 06:35:26'),
-(28, 28, '1131', 'Pendapatan Yang Akan Diterima', 1, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-11 18:30:18'),
-(29, 7, '1210', 'Investasi Jangka Panjang', 1, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-16 22:40:47'),
-(30, 7, '1220', 'Harta Tetap', 1, 0, 1, 1, 1, 2, '2025-09-10 07:21:56', '2025-09-16 22:33:07'),
-(31, 7, '1240', 'Akumulasi Penyusutan Harta Tetap', 1, 0, 1, 1, 0, 4, '2025-09-10 07:21:56', '2025-09-16 23:30:12'),
-(32, 8, '2110', 'Utang Usaha', 2, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-18 17:42:29'),
-(33, 8, '2120', 'Utang Lain', 2, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-18 17:42:29'),
-(34, 8, '2140', 'Utang Bank Jangka Pendek', 2, 0, 1, 1, 0, 3, '2025-09-10 07:21:56', '2025-09-18 17:42:29'),
-(35, 8, '2150', 'Biaya Masih Harus Dibayar / Beban Akrual', 2, 0, 1, 1, 1, 4, '2025-09-10 07:21:56', '2025-09-18 17:42:29'),
-(36, 9, '2210', 'Pinjaman Jangka Panjang', 2, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-18 17:43:24'),
-(37, 10, '3110', 'Modal Disetor', 3, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-14 22:25:35'),
-(38, 11, '3210', 'Laba Tahun Berjalan', 3, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-14 22:25:42'),
-(39, 12, '4110', 'Pendapatan Penjualan', 4, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-16 23:42:32'),
-(40, 12, '4120', 'Penjualan Jasa', 4, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-16 23:42:45'),
-(41, 13, '4210', 'Pendapatan Bunga', 4, 0, 1, 1, 0, 0, '2025-09-10 07:21:56', '2025-09-16 23:43:01'),
-(42, 13, '4220', 'Pendapatan Usaha Lain', 4, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-16 23:43:13'),
-(43, 14, '5110', 'Beban Pembelian', 5, 0, 1, 1, 0, 99, '2025-09-10 07:21:56', '2025-09-24 01:28:11'),
-(44, 44, '5120', 'Diskon Pembelian', 5, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-11 18:08:35'),
-(45, 14, '5120', 'Retur Pembelian', 5, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-16 23:49:18'),
-(46, 15, '5260', 'Beban Atas Pendapatan Lain', 5, 0, 1, 1, 0, 5, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(47, 15, '5250', 'Beban Administrasi & Umum', 5, 0, 1, 1, 0, 4, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(48, 15, '5240', 'Beban Iklan & Promosi', 5, 0, 1, 1, 1, 3, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(49, 15, '5280', 'Beban Penyusutan', 5, 0, 1, 1, 1, 7, '2025-09-10 07:21:56', '2025-09-16 23:45:15'),
-(50, 16, '5330', 'Beban Piutang Tak Tertagih', 5, 0, 1, 1, 1, 2, '2025-09-10 07:21:56', '2025-09-16 23:49:08'),
-(51, 16, '5320', 'Beban Bunga', 5, 0, 1, 1, 0, 1, '2025-09-10 07:21:56', '2025-09-16 23:49:03'),
-(52, 16, '5310', 'Beban Pajak', 5, 0, 1, 1, 1, 0, '2025-09-10 07:21:56', '2025-09-16 23:48:59'),
-(94, 94, 'CC', 'CC', 0, 0, 1, 1, 0, 2, '2025-09-11 08:16:02', '2025-09-11 18:17:36'),
-(95, NULL, '6000', 'BEBAN OPERASIONAL', 5, 0, 0, 1, 0, 5, '2025-09-10 07:21:56', '2026-10-14 16:10:58'),
-(96, NULL, '7000', 'BEBAN NON OPERASIONAL', 5, 0, 0, 1, 0, 6, '2025-09-10 07:21:56', '2025-09-15 01:30:28'),
-(97, NULL, '1-900', 'SALDO AWAL', 5, 0, 0, 1, 0, 7, '2025-09-10 07:21:56', '2025-09-15 18:18:34'),
-(98, 17, '1111', 'Kas Tunai', 1, 1, 1, 1, 0, 0, '2025-09-10 07:21:56', '2026-10-10 06:39:59'),
-(99, 6, '1150', 'Beban Dibayar Dimuka / Uang Muka', 0, 0, 1, 1, 1, 4, '2025-09-14 22:11:27', '2026-10-10 06:35:26'),
-(100, 7, '1230', 'Aset Tidak Lancar Lainnya', 1, 0, 1, 1, 0, 3, '2025-09-14 22:11:27', '2025-09-20 08:46:59'),
-(101, 8, '2130', 'Pendapatan Diterima Dimuka', 2, 0, 1, 1, 1, 2, '2025-09-14 22:11:27', '2025-09-18 17:42:29'),
-(102, 15, '5220', 'Beban Listrik/Telepon', 5, 0, 1, 1, 1, 1, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(103, 15, '5210', 'Beban Gaji', 5, 0, 1, 1, 1, 0, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(104, 15, '5230', 'Beban Sewa', 5, 0, 1, 1, 1, 2, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(105, 15, '5270', 'Beban Asuransi', 5, 0, 1, 1, 1, 6, '2025-09-10 07:21:56', '2025-09-16 23:45:10'),
-(106, 97, '1110100', 'Ekuitas Saldo Awal', 3, 0, 1, 0, 0, 0, '2025-09-10 07:21:56', '2025-09-15 18:23:26'),
-(107, 97, '1110200', 'Laba Ditahan', 3, 0, 1, 0, 0, 1, '2025-09-10 07:21:56', '2025-09-15 18:23:32'),
-(108, 97, '1110300', 'Laba/Rugi Periode Berjalan', 3, 0, 1, 0, 0, 2, '2025-09-10 07:21:56', '2025-09-15 18:23:35'),
-(110, 30, '1221', 'Tanah', 1, 0, 1, 1, 0, 0, '2025-09-16 23:11:04', '2025-09-16 23:37:56'),
-(111, 30, '1222', 'Bangunan dan Gedung', 1, 0, 1, 1, 0, 1, '2025-09-16 23:20:43', '2025-09-19 02:11:31'),
-(112, 30, '1223', 'Kendaraan', 1, 0, 1, 1, 0, 2, '2025-09-16 23:29:27', '2025-09-16 23:37:56'),
-(113, 30, '1224', 'Mesin dan Peralatan', 1, 0, 1, 1, 0, 3, '2025-09-16 23:29:41', '2025-09-19 02:11:45'),
-(114, 31, '1241', 'Akumulasi Penyusutan Bangunan', 1, 0, 1, 1, 0, 0, '2025-09-16 23:30:20', '2025-09-16 23:38:04'),
-(115, 31, '1242', 'Akumulasi Penyusutan Kendaraan', 1, 0, 1, 1, 0, 1, '2025-09-16 23:30:39', '2025-09-16 23:38:04'),
-(116, 31, '1243', 'Akumulasi Penyusutan Peralatan', 1, 0, 1, 1, 0, 2, '2025-09-16 23:37:40', '2025-09-16 23:38:04'),
-(117, 8, '2160', 'Utang Pajak', 2, 0, 1, 1, 0, 5, '2025-09-16 23:40:13', '2025-09-20 08:46:43'),
-(118, 10, '3120', 'Prive / Pengambilan Pribadi', 3, 0, 1, 1, 0, 0, '2025-09-16 23:41:03', '2025-09-16 23:41:03'),
-(119, 11, '3220', 'Saldo Laba Ditahan', 3, 0, 1, 1, 0, 0, '2025-09-16 23:41:58', '2025-09-16 23:41:58'),
-(120, 8, '2170', 'Pinjaman jangka pendek', 2, 0, 1, 1, 0, 6, '2025-09-18 17:30:41', '2025-09-18 17:42:29'),
-(121, 8, '2180', 'Liabilitas lancar lain-lain', 2, 0, 1, 1, 0, 7, '2025-09-18 17:36:55', '2025-09-18 17:42:29'),
-(122, 9, '2220', 'Utang sewa guna usaha', 2, 0, 1, 1, 0, 1, '2025-09-18 17:42:59', '2025-09-18 17:43:24'),
-(123, 100, '1231', 'Aset Tak Berwujud', 1, 0, 1, 1, 0, 99, '2025-09-19 02:22:31', '2025-09-20 08:47:19'),
-(124, 8, '2190', 'Barang Diterima Belum Ditagihkan (GRNI)', 2, 0, 1, 1, 0, 99, '2025-09-21 11:06:24', '2025-09-21 11:06:24');
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_account_entities`
---
-
-CREATE TABLE `finance_account_entities` (
-  `id` int NOT NULL,
-  `entity_type_id` int NOT NULL,
-  `ref_id` int DEFAULT NULL,
-  `code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
-  `name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_account_entities`
---
-
-INSERT INTO `finance_account_entities` (`id`, `entity_type_id`, `ref_id`, `code`, `name`, `created_at`, `updated_at`) VALUES
-(14, 3, 10, '002', 'Bank Mandiri - 5678901234 (PT Contoh)', '2025-09-11 18:17:02', '2025-09-22 06:41:22'),
-(15, 1, NULL, '001', 'Kas Ditangan Entities', '2025-09-11 20:27:15', '2026-10-10 06:24:28'),
-(16, 9, NULL, '1181', 'ppppppp', '2025-09-11 20:27:47', '2025-09-11 20:27:47'),
-(17, 9, NULL, '3.1.1', 'Madu Hutans', '2025-09-11 20:29:40', '2025-09-11 20:29:40'),
-(18, 9, NULL, '3.1.1', 'Madu Hutans', '2025-09-11 20:34:08', '2025-09-11 20:34:08'),
-(19, 9, NULL, '3.1.1', 'Madu Hutans', '2025-09-11 20:43:26', '2025-09-11 20:43:26'),
-(20, 9, NULL, '3.1.1', 'Madu Hutans', '2025-09-11 20:44:20', '2025-09-11 20:44:20'),
-(21, 6, 1, '001', 'SUPLAYER', '2025-09-11 20:44:25', '2025-09-12 04:21:28'),
-(22, 10, NULL, '001', 'Madu Hutans', '2025-09-11 20:46:14', '2025-09-11 20:46:14'),
-(23, 9, NULL, '3.1.1', 'Madu Hutans', '2025-09-11 20:48:50', '2025-09-11 20:48:50'),
-(24, 2, 7, '001', 'DANA - 081223344556 (PT Contoh)', '2025-09-11 20:52:01', '2025-09-22 06:40:44'),
-(25, 3, 9, '003', '[Bank] Bank BCA - 1234567890 (PT Contoh)', '2025-09-12 00:54:44', '2025-09-12 06:56:31'),
-(26, 2, 6, '002', 'GoPay - 081987654321 (PT Contoh)', '2025-09-12 05:43:31', '2025-09-12 05:43:31'),
-(33, 6, 2, '1233', 'SUPLAYER 2', '2025-09-24 02:02:48', '2025-09-24 02:02:48');
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_account_entity_map`
---
-
-CREATE TABLE `finance_account_entity_map` (
-  `id` int NOT NULL,
-  `account_id` int NOT NULL,
-  `entity_id` int NOT NULL,
-  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_account_entity_map`
---
-
-INSERT INTO `finance_account_entity_map` (`id`, `account_id`, `entity_id`, `created_at`, `updated_at`) VALUES
-(31, 18, 24, '2025-09-11 20:52:01', '2025-09-15 00:09:49'),
-(32, 19, 25, '2025-09-12 00:54:44', '2026-10-10 06:32:32'),
-(33, 123, 21, '2025-09-12 04:14:45', '2026-10-10 06:42:37'),
-(34, 19, 14, '2025-09-12 05:43:09', '2026-10-10 06:31:14'),
-(35, 18, 26, '2025-09-12 05:43:31', '2026-10-10 01:19:30'),
-(38, 98, 15, '2025-09-22 05:44:38', '2026-10-10 06:20:32');
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_account_subtypes`
---
-
-CREATE TABLE `finance_account_subtypes` (
-  `id` int UNSIGNED NOT NULL,
-  `type_id` int UNSIGNED NOT NULL,
-  `code` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_account_subtypes`
---
-
-INSERT INTO `finance_account_subtypes` (`id`, `type_id`, `code`, `name`) VALUES
-(1, 1, 'current', 'Aset Lancar'),
-(2, 1, 'fixed', 'Aset Tetap'),
-(3, 1, 'investment', 'Investasi'),
-(4, 2, 'short_term', 'Kewajiban Jangka Pendek'),
-(5, 2, 'long_term', 'Kewajiban Jangka Panjang'),
-(6, 4, 'operational', 'Pendapatan Operasional'),
-(7, 4, 'non_operational', 'Pendapatan Non-Operasional'),
-(8, 5, 'operational', 'Beban Operasional'),
-(9, 5, 'non_operational', 'Beban Non-Operasional'),
-(10, 1, 'intangible', 'Aset Tidak Berwujud'),
-(11, 5, 'sales', 'Beban Penjualan');
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_account_types`
---
-
-CREATE TABLE `finance_account_types` (
-  `id` int UNSIGNED NOT NULL,
-  `code` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_account_types`
---
-
-INSERT INTO `finance_account_types` (`id`, `code`, `name`) VALUES
-(1, 'asset', 'Aset'),
-(2, 'liability', 'Kewajiban'),
-(3, 'equity', 'Ekuitas'),
-(4, 'revenue', 'Pendapatan'),
-(5, 'expense', 'Beban');
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_bank_accounts`
---
-
-CREATE TABLE `finance_bank_accounts` (
-  `id` int NOT NULL,
-  `coa_id` int NOT NULL,
-  `bank_code` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
-  `bank_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `account_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `account_holder` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `bank_type` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `is_active` tinyint(1) DEFAULT '1',
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_bank_accounts`
---
-
-INSERT INTO `finance_bank_accounts` (`id`, `coa_id`, `bank_code`, `bank_name`, `account_number`, `account_holder`, `bank_type`, `is_active`, `created_at`, `updated_at`) VALUES
-(5, 18, '001', 'OVO', '081234567890', 'PT Contoh', 'wallet', 1, NULL, '2025-09-11 17:16:56'),
-(6, 18, '002', 'GoPay', '081987654321', 'PT Contoh', 'wallet', 1, NULL, NULL),
-(7, 18, '003', 'DANA', '081223344556', 'PT Contoh', 'wallet', 1, NULL, NULL),
-(8, 19, '001', 'Bank BRI', '9876543210', 'PT Contoh', 'bank', 1, NULL, '2025-09-11 14:41:07'),
-(9, 19, '002', 'Bank BCA', '1234567890', 'PT Contoh', 'bank', 1, NULL, NULL),
-(10, 19, '003', 'Bank Mandiri', '5678901234', 'PT Contoh', 'bank', 1, NULL, NULL);
-
--- --------------------------------------------------------
-
---
--- Table structure for table `finance_entity_types`
---
-
-CREATE TABLE `finance_entity_types` (
-  `id` int NOT NULL,
-  `code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `finance_entity_types`
---
-
-INSERT INTO `finance_entity_types` (`id`, `code`, `name`) VALUES
-(1, 'cash', 'Kas'),
-(2, 'wallet', 'Dompet Digital'),
-(3, 'bank', 'Bank'),
-(4, 'employee', 'Karyawan'),
-(5, 'tax', 'Otoritas pajak'),
-(6, 'supplier', 'Pemasok / Supplier'),
-(7, 'customer', 'Pelanggan / Customer'),
-(8, 'distributor', 'Distributor'),
-(9, 'product', 'Produk'),
-(10, '900', 'Uang Muka'),
-(11, '910', 'Biaya Dibayar Dimuka'),
-(12, '920', 'Pajak'),
-(13, '930', 'Proyek'),
-(14, '940', 'Departemen'),
-(15, '950', 'Produk'),
-(16, '960', 'Jasa'),
-(23, 'service', 'Jasa / Service'),
-(24, 'project', 'Proyek'),
-(25, 'department', 'Departemen');
 
 -- --------------------------------------------------------
 
@@ -863,7 +976,8 @@ INSERT INTO `goods_receipts` (`id`, `receipt_number`, `purchase_order_id`, `supp
 (13, 'GR-CABMAJ-20261211-000002', 8, 3, '2026-12-11', 'SJ-0213', 'posted', NULL, 1, 1, '2026-12-11 04:04:18', '2026-12-11 04:04:44', 2, 3, 1, NULL, NULL),
 (14, 'GR-CABMAJ-20261211-000003', 8, 3, '2026-12-11', 'SJ-0023', 'draft', NULL, 1, 1, '2026-12-11 04:05:07', '2026-12-11 04:05:07', 2, 3, 1, NULL, NULL),
 (15, 'GR-CABMAJ-20261213-000001', 8, 3, '2026-12-13', 'AAasas', 'posted', NULL, 1, 1, '2026-12-13 00:48:52', '2026-12-13 00:57:05', 2, 3, 1, NULL, NULL),
-(16, 'GR-CABMAJ-20261213-000002', 11, 2, '2026-12-13', NULL, 'posted', NULL, 1, 1, '2026-12-13 05:52:38', '2026-12-13 10:59:38', 2, 3, 1, NULL, NULL);
+(16, 'GR-CABMAJ-20261213-000002', 11, 2, '2026-12-13', NULL, 'posted', NULL, 1, 1, '2026-12-13 05:52:38', '2026-12-13 10:59:38', 2, 3, 1, NULL, NULL),
+(17, 'GR-CABMAJ-20261219-000001', 12, 2, '2026-12-19', 'SJ-AAA-001', 'draft', NULL, 1, 1, '2026-12-19 16:57:11', '2026-12-19 16:57:11', 2, 3, 1, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -897,7 +1011,8 @@ INSERT INTO `goods_receipt_items` (`id`, `goods_receipt_id`, `purchase_order_ite
 (31, 13, 30, 19, 7.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-11 04:04:18', '2026-12-11 04:04:18'),
 (32, 14, 30, 19, 2.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-11 04:05:07', '2026-12-11 04:05:07'),
 (33, 15, 30, 19, 1.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-13 00:48:52', '2026-12-13 00:48:52'),
-(34, 16, 33, 23, 2.000, 3, 1.000000, NULL, NULL, 800.00, NULL, '2026-12-13 05:52:38', '2026-12-13 05:52:38');
+(34, 16, 33, 23, 2.000, 3, 1.000000, NULL, NULL, 800.00, NULL, '2026-12-13 05:52:38', '2026-12-13 05:52:38'),
+(35, 17, 34, 22, 2.000, 3, 1.000000, NULL, NULL, 600.00, NULL, '2026-12-19 16:57:11', '2026-12-19 16:57:11');
 
 -- --------------------------------------------------------
 
@@ -1042,7 +1157,8 @@ CREATE TABLE `inventory_locations` (
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `location_code` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `location_name` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
-  `location_type` enum('warehouse','store','rack','transit','other') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'warehouse',
+  `location_type` enum('warehouse','zone','aisle','rack','bin','store','transit','other') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'warehouse',
+  `parent_location_id` bigint UNSIGNED DEFAULT NULL,
   `is_default` tinyint(1) NOT NULL DEFAULT '0',
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
@@ -1055,9 +1171,9 @@ CREATE TABLE `inventory_locations` (
 -- Dumping data for table `inventory_locations`
 --
 
-INSERT INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_id`, `location_code`, `location_name`, `location_type`, `is_default`, `is_active`, `notes`, `created_at`, `updated_at`) VALUES
-(1, 2, 3, 'WH-MAIN', 'Gudang Utama', 'warehouse', 1, 1, NULL, '2026-12-10 12:53:32', '2026-12-10 12:53:32'),
-(2, 2, 3, 'WH-001', 'Gudang Urang', 'warehouse', 0, 1, NULL, '2026-12-13 01:15:53', '2026-12-13 01:15:53');
+INSERT INTO `inventory_locations` (`id`, `organization_id`, `organization_unit_id`, `location_code`, `location_name`, `location_type`, `parent_location_id`, `is_default`, `is_active`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 'WH-MAIN', 'Gudang Utama', 'warehouse', NULL, 1, 1, NULL, '2026-12-10 12:53:32', '2026-12-10 12:53:32'),
+(2, 2, 3, 'WH-001', 'Gudang Urang', 'warehouse', NULL, 0, 1, NULL, '2026-12-13 01:15:53', '2026-12-13 01:15:53');
 
 -- --------------------------------------------------------
 
@@ -1163,6 +1279,255 @@ CREATE TABLE `inventory_transfer_item_layers` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `journal_entries`
+--
+
+CREATE TABLE `journal_entries` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `journal_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `journal_date` date NOT NULL,
+  `period_id` bigint UNSIGNED NOT NULL,
+  `description` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_id` bigint UNSIGNED NOT NULL,
+  `source_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `journal_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'posted',
+  `total_debit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_credit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `reversed_from_id` bigint UNSIGNED DEFAULT NULL,
+  `posted_at` datetime NOT NULL,
+  `posted_by` bigint UNSIGNED NOT NULL,
+  `created_at` datetime NOT NULL,
+  `created_by` bigint UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `journal_entries`
+--
+
+INSERT INTO `journal_entries` (`id`, `organization_id`, `organization_unit_id`, `journal_number`, `journal_date`, `period_id`, `description`, `source_type`, `source_id`, `source_number`, `journal_code`, `status`, `total_debit`, `total_credit`, `reversed_from_id`, `posted_at`, `posted_by`, `created_at`, `created_by`) VALUES
+(1, 2, 3, 'JRN-202612-00000001', '2026-12-19', 1, 'Uang muka pelanggan CP-CABMAJ-20261219-000001', 'customer_payment', 6, 'CP-CABMAJ-20261219-000001', 'customer_payment_post', 'posted', 123.00, 123.00, NULL, '2026-12-19 15:32:45', 1, '2026-12-19 15:32:45', 1);
+
+--
+-- Triggers `journal_entries`
+--
+DELIMITER $$
+CREATE TRIGGER `trg_journal_entries_guard_update` BEFORE UPDATE ON `journal_entries` FOR EACH ROW BEGIN
+    DECLARE v_line_count BIGINT DEFAULT 0;
+    DECLARE v_line_debit DECIMAL(18,2) DEFAULT 0.00;
+    DECLARE v_line_credit DECIMAL(18,2) DEFAULT 0.00;
+    DECLARE v_invalid_line_count BIGINT DEFAULT 0;
+    DECLARE v_invalid_account_count BIGINT DEFAULT 0;
+
+    IF OLD.status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Posted journal entries are immutable';
+    END IF;
+
+    IF NEW.status = 'posted' THEN
+
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(debit), 0),
+            COALESCE(SUM(credit), 0)
+        INTO
+            v_line_count,
+            v_line_debit,
+            v_line_credit
+        FROM journal_lines
+        WHERE journal_entry_id = OLD.id
+          AND organization_id = OLD.organization_id
+          AND organization_unit_id = OLD.organization_unit_id;
+
+        SELECT COUNT(*)
+        INTO v_invalid_line_count
+        FROM journal_lines
+        WHERE journal_entry_id = OLD.id
+          AND organization_id = OLD.organization_id
+          AND organization_unit_id = OLD.organization_unit_id
+          AND (
+                debit < 0
+                OR credit < 0
+                OR (debit > 0 AND credit > 0)
+                OR (debit = 0 AND credit = 0)
+          );
+
+        SELECT COUNT(*)
+        INTO v_invalid_account_count
+        FROM journal_lines jl
+        INNER JOIN chart_of_accounts coa
+            ON coa.id = jl.account_id
+           AND coa.organization_id = jl.organization_id
+        WHERE jl.journal_entry_id = OLD.id
+          AND jl.organization_id = OLD.organization_id
+          AND jl.organization_unit_id = OLD.organization_unit_id
+          AND (
+                coa.is_active <> 1
+                OR coa.allow_posting <> 1
+                OR coa.account_type_id IS NULL
+          );
+
+        IF v_line_count < 2
+           OR v_invalid_line_count > 0
+           OR v_invalid_account_count > 0
+           OR NEW.total_debit <= 0
+           OR NEW.total_credit <= 0
+           OR NEW.total_debit <> NEW.total_credit
+           OR v_line_debit <> NEW.total_debit
+           OR v_line_credit <> NEW.total_credit
+        THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT =
+                'Journal lines or accounts are invalid or do not balance with journal header';
+        END IF;
+
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_journal_entries_no_posted_delete` BEFORE DELETE ON `journal_entries` FOR EACH ROW BEGIN
+    IF OLD.status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Posted journal entries cannot be deleted';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_journal_entries_no_posted_insert` BEFORE INSERT ON `journal_entries` FOR EACH ROW BEGIN
+    IF NEW.status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+            'Journal must be created as draft before posting';
+    END IF;
+END
+$$
+DELIMITER ;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `journal_lines`
+--
+
+CREATE TABLE `journal_lines` (
+  `id` bigint UNSIGNED NOT NULL,
+  `journal_entry_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `line_number` smallint UNSIGNED NOT NULL,
+  `account_id` bigint UNSIGNED NOT NULL,
+  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `debit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `credit` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `partner_type` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `partner_id` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `journal_lines`
+--
+
+INSERT INTO `journal_lines` (`id`, `journal_entry_id`, `organization_id`, `organization_unit_id`, `line_number`, `account_id`, `description`, `debit`, `credit`, `partner_type`, `partner_id`, `created_at`) VALUES
+(1, 1, 2, 3, 1, 1, 'Penerimaan uang muka pelanggan', 123.00, 0.00, 'customer', 1, '2026-12-19 15:32:45'),
+(2, 1, 2, 3, 2, 133, 'Kewajiban uang muka pelanggan', 0.00, 123.00, 'customer', 1, '2026-12-19 15:32:45');
+
+--
+-- Triggers `journal_lines`
+--
+DELIMITER $$
+CREATE TRIGGER `trg_journal_lines_guard_delete` BEFORE DELETE ON `journal_lines` FOR EACH ROW BEGIN
+    DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+    SELECT status
+      INTO v_status
+      FROM journal_entries
+     WHERE id = OLD.journal_entry_id
+       AND organization_id = OLD.organization_id
+       AND organization_unit_id = OLD.organization_unit_id
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_status IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+    END IF;
+
+    IF v_status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Posted journal lines cannot be deleted';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_journal_lines_guard_insert` BEFORE INSERT ON `journal_lines` FOR EACH ROW BEGIN
+    DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+    SELECT status
+      INTO v_status
+      FROM journal_entries
+     WHERE id = NEW.journal_entry_id
+       AND organization_id = NEW.organization_id
+       AND organization_unit_id = NEW.organization_unit_id
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_status IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+    END IF;
+
+    IF v_status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Cannot add lines to a posted journal';
+    END IF;
+END
+$$
+DELIMITER ;
+DELIMITER $$
+CREATE TRIGGER `trg_journal_lines_guard_update` BEFORE UPDATE ON `journal_lines` FOR EACH ROW BEGIN
+    DECLARE v_status VARCHAR(12) DEFAULT NULL;
+
+    IF NEW.journal_entry_id <> OLD.journal_entry_id
+       OR NEW.organization_id <> OLD.organization_id
+       OR NEW.organization_unit_id <> OLD.organization_unit_id THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Journal line parent and tenant identity are immutable';
+    END IF;
+
+    SELECT status
+      INTO v_status
+      FROM journal_entries
+     WHERE id = OLD.journal_entry_id
+       AND organization_id = OLD.organization_id
+       AND organization_unit_id = OLD.organization_unit_id
+     LIMIT 1
+     FOR UPDATE;
+
+    IF v_status IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
+    END IF;
+
+    IF v_status = 'posted' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Posted journal lines are immutable';
+    END IF;
+END
+$$
+DELIMITER ;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `master_code_counters`
 --
 
@@ -1179,8 +1544,104 @@ CREATE TABLE `master_code_counters` (
 --
 
 INSERT INTO `master_code_counters` (`entity_type`, `organization_id`, `last_number`, `created_at`, `updated_at`) VALUES
-('customer', 2, 2, '2026-12-09 19:20:36', '2026-12-10 00:14:56'),
-('supplier', 2, 2, '2026-12-09 19:20:48', '2026-12-09 23:57:32');
+('customer', 2, 3, '2026-12-09 19:20:36', '2026-12-19 17:03:42'),
+('supplier', 2, 3, '2026-12-09 19:20:48', '2026-12-19 16:59:04');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `notifications`
+--
+
+CREATE TABLE `notifications` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED DEFAULT NULL,
+  `recipient_user_id` bigint UNSIGNED NOT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `category` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `severity` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'info',
+  `title` varchar(180) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `message` varchar(1000) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_module` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `entity_type` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `entity_id` bigint UNSIGNED DEFAULT NULL,
+  `metadata` json DEFAULT NULL,
+  `dedupe_key` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `read_at` datetime DEFAULT NULL,
+  `archived_at` datetime DEFAULT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `pharmacy_operating_settings`
+--
+
+CREATE TABLE `pharmacy_operating_settings` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `default_mode` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'distribution',
+  `patient_service_enabled` tinyint(1) NOT NULL DEFAULT '0',
+  `distribution_enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `require_pharmacist_review` tinyint(1) NOT NULL DEFAULT '1',
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `pharmacy_operating_settings`
+--
+
+INSERT INTO `pharmacy_operating_settings` (`id`, `organization_id`, `organization_unit_id`, `default_mode`, `patient_service_enabled`, `distribution_enabled`, `require_pharmacist_review`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
+(1, 2, 3, 'distribution', 0, 1, 1, 1, 1, '2026-12-19 00:38:49', '2026-12-19 00:39:26');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `pharmacy_replenishment_settings`
+--
+
+CREATE TABLE `pharmacy_replenishment_settings` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `minimum_stock` decimal(18,3) NOT NULL DEFAULT '0.000',
+  `safety_stock` decimal(18,3) NOT NULL DEFAULT '0.000',
+  `lead_time_days` smallint UNSIGNED NOT NULL DEFAULT '7',
+  `target_cover_days` smallint UNSIGNED NOT NULL DEFAULT '30',
+  `preferred_supplier_id` bigint UNSIGNED DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `pharmacy_ven_classifications`
+--
+
+CREATE TABLE `pharmacy_ven_classifications` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `ven_class` enum('V','E','N') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `reviewed_by` bigint UNSIGNED DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime DEFAULT NULL,
+  `updated_at` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -1204,6 +1665,12 @@ CREATE TABLE `prescriptions` (
   `notes` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,
   `created_by` bigint UNSIGNED DEFAULT NULL,
   `updated_by` bigint UNSIGNED DEFAULT NULL,
+  `reviewed_by` bigint UNSIGNED DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `review_notes` text COLLATE utf8mb4_unicode_ci,
+  `rejection_reason` text COLLATE utf8mb4_unicode_ci,
+  `dispensed_by` bigint UNSIGNED DEFAULT NULL,
+  `dispensed_at` datetime DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
@@ -1251,13 +1718,6 @@ CREATE TABLE `print_templates` (
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
---
--- Dumping data for table `print_templates`
---
-
-INSERT INTO `print_templates` (`id`, `name`, `type`, `paper_type`, `paper_config`, `design_json`, `created_by`, `created_at`, `updated_at`) VALUES
-(1, 'test', 'kwitansi', '80mm', '{\"type\": \"80mm\", \"unit\": \"mm\", \"width\": 80, \"height\": 0, \"orientation\": \"portrait\"}', '{\"elements\": []}', 1, '2026-11-11 21:40:13', '2026-11-11 21:40:13');
-
 -- --------------------------------------------------------
 
 --
@@ -1296,7 +1756,7 @@ INSERT INTO `products` (`id`, `organization_id`, `sku`, `barcode`, `name`, `cate
 (6, 2, '22222', '22222', 'Rokok', 5, 2, 10000.00, 12500.00, 'nmxz', 1, 1, 1, '2026-11-19 06:32:58', '2026-11-19 06:32:58', NULL),
 (7, 2, 'PCT-500', '8991234567890', 'Paracetamol 500mg', 1, 2, 2000.00, 2500.00, NULL, 1, 1, NULL, '2026-11-20 19:12:10', NULL, NULL),
 (8, 2, 'SKU-008', '8990000000008', 'Amoxicillin 500mg', 2, 3, 1500.00, 2000.00, 'Antibiotik', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
-(9, 2, 'SKU-009', '8990000000009', 'Ibuprofen 400mg', 1, 3, 1200.00, 1800.00, 'NSAID', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
+(9, 2, 'SKU-NOR-009', '8990000000009', 'Ibuprofen 400mg', 1, 3, 1200.00, 1800.00, 'NSAID', 1, 1, 1, '2026-11-20 23:50:42', '2026-12-19 16:54:45', NULL),
 (10, 2, 'SKU-010', '8990000000010', 'Cetirizine 10mg', 5, 3, 800.00, 1200.00, 'Antihistamin', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
 (11, 2, 'SKU-011', '8990000000011', 'Omeprazole 20mg', 2, 3, 2000.00, 3000.00, 'PPI', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
 (12, 2, 'SKU-012', '8990000000012', 'Vitamin C 500mg', 4, 3, 500.00, 1000.00, 'Suplemen', 1, 1, 1, '2026-11-20 23:50:42', '2026-11-20 23:50:42', NULL),
@@ -1584,7 +2044,9 @@ INSERT INTO `product_prices` (`id`, `product_id`, `unit_id`, `customer_type`, `m
 (25, 23, 3, NULL, 1.000, 1500.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
 (26, 24, 3, NULL, 1.000, 1300.00, '2026-11-21 04:34:34', NULL, 1, '2026-11-21 04:34:34', '2026-11-21 04:34:34'),
 (27, 23, 5, NULL, 1.000, 20000.00, '2026-12-02 04:05:34', NULL, 1, '2026-12-02 04:05:34', '2026-12-02 04:05:34'),
-(28, 28, 5, NULL, 1.000, 0.00, '2026-12-02 07:52:45', NULL, 1, '2026-12-02 07:52:45', '2026-12-02 07:52:45');
+(28, 28, 5, NULL, 1.000, 0.00, '2026-12-02 07:52:45', NULL, 1, '2026-12-02 07:52:45', '2026-12-02 07:52:45'),
+(29, 9, 5, NULL, 1.000, 1750.00, '2026-12-19 16:54:45', NULL, 1, '2026-12-19 16:54:46', '2026-12-19 16:54:46'),
+(30, 9, 4, NULL, 1.000, 1000.00, '2026-12-19 16:54:46', NULL, 1, '2026-12-19 16:54:46', '2026-12-19 16:54:46');
 
 -- --------------------------------------------------------
 
@@ -1698,8 +2160,8 @@ INSERT INTO `product_units` (`id`, `product_id`, `unit_id`, `conversion_factor`,
 (34, 3, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
 (35, 8, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
 (36, 8, 4, 10.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
-(37, 9, 5, 100.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
-(38, 9, 4, 10.000000, NULL, 0, 1, 1, 1, 10, '2026-11-21 04:32:43', '2026-11-21 04:32:43'),
+(37, 9, 5, 100.000000, NULL, 0, 1, 1, 1, 1, '2026-11-21 04:32:43', '2026-12-19 16:54:45'),
+(38, 9, 4, 10.000000, NULL, 0, 1, 1, 1, 2, '2026-11-21 04:32:43', '2026-12-19 16:54:45'),
 (39, 23, 5, 1.000000, NULL, 0, 0, 1, 1, 1, '2026-12-02 04:05:34', '2026-12-02 04:05:34'),
 (40, 28, 5, 1.000000, '123456789', 1, 1, 1, 1, 0, '2026-12-02 07:52:45', '2026-12-02 07:52:45');
 
@@ -1845,7 +2307,8 @@ INSERT INTO `purchase_orders` (`id`, `order_number`, `supplier_id`, `purchase_mo
 (8, 'PO-CABMAJ-20261211-000001', 3, 'delivery', '2026-12-11', '2026-12-11', 'partial', 70000.00, 0.00, 0.00, 70000.00, NULL, 1, 1, '2026-12-11 03:38:42', '2026-12-13 00:57:05', 2, 3, NULL, NULL),
 (9, 'PO-CABMAJ-20261213-000001', 3, 'delivery', '2026-12-13', '2026-12-14', 'approved', 1500.00, 0.00, 0.00, 1500.00, NULL, 1, 1, '2026-12-13 04:01:36', '2026-12-13 04:03:37', 2, 3, NULL, NULL),
 (10, 'PO-CABMAJ-20261213-000002', 3, 'delivery', '2026-12-13', '2026-12-13', 'approved', 16800.00, 0.00, 0.00, 16800.00, NULL, 1, 1, '2026-12-13 04:17:22', '2026-12-13 10:58:07', 2, 3, NULL, NULL),
-(11, 'PO-CABMAJ-20261213-000003', 2, 'delivery', '2026-12-13', '2026-12-18', 'partial', 4000.00, 0.00, 0.00, 4000.00, NULL, 1, 1, '2026-12-13 05:48:02', '2026-12-13 10:59:38', 2, 3, NULL, NULL);
+(11, 'PO-CABMAJ-20261213-000003', 2, 'delivery', '2026-12-13', '2026-12-18', 'partial', 4000.00, 0.00, 0.00, 4000.00, NULL, 1, 1, '2026-12-13 05:48:02', '2026-12-13 10:59:38', 2, 3, NULL, NULL),
+(12, 'PO-CABMAJ-20261219-000001', 2, 'delivery', '2026-12-19', '2026-12-20', 'approved', 9000.00, 0.00, 0.00, 9000.00, NULL, 1, 1, '2026-12-19 16:56:35', '2026-12-19 16:56:49', 2, 3, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -1877,7 +2340,8 @@ INSERT INTO `purchase_order_items` (`id`, `purchase_order_id`, `product_id`, `qu
 (30, 8, 19, 100.000, 3, 1.000000, 700.00, 0.00, 70000.00, NULL, '2026-12-11 03:38:42', '2026-12-11 03:38:42'),
 (31, 9, 14, 5.000, 3, 1.000000, 300.00, 0.00, 1500.00, NULL, '2026-12-13 04:01:36', '2026-12-13 04:01:36'),
 (32, 10, 10, 21.000, 3, 1.000000, 800.00, 0.00, 16800.00, NULL, '2026-12-13 04:17:22', '2026-12-13 04:17:22'),
-(33, 11, 23, 5.000, 3, 1.000000, 800.00, 0.00, 4000.00, NULL, '2026-12-13 05:48:02', '2026-12-13 05:48:02');
+(33, 11, 23, 5.000, 3, 1.000000, 800.00, 0.00, 4000.00, NULL, '2026-12-13 05:48:02', '2026-12-13 05:48:02'),
+(34, 12, 22, 15.000, 3, 1.000000, 600.00, 0.00, 9000.00, NULL, '2026-12-19 16:56:35', '2026-12-19 16:56:35');
 
 -- --------------------------------------------------------
 
@@ -1936,6 +2400,7 @@ CREATE TABLE `sales` (
   `sale_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `cashier_shift_id` bigint UNSIGNED DEFAULT NULL,
   `location_id` bigint UNSIGNED NOT NULL,
   `customer_id` bigint UNSIGNED DEFAULT NULL,
   `sale_date` datetime NOT NULL,
@@ -1960,6 +2425,15 @@ CREATE TABLE `sales` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
+
+--
+-- Dumping data for table `sales`
+--
+
+INSERT INTO `sales` (`id`, `sale_number`, `organization_id`, `organization_unit_id`, `cashier_shift_id`, `location_id`, `customer_id`, `sale_date`, `status`, `subtotal`, `discount_amount`, `tax_amount`, `rounding_amount`, `total_amount`, `paid_amount`, `amount_received`, `change_amount`, `payment_status`, `settlement_mode`, `payment_method`, `reference_number`, `due_date`, `collateral_note`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
+(32, 'POS-CABMAJ-20261219-000003', 2, 3, NULL, 1, NULL, '2026-12-19 19:14:36', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:14:36', '2026-12-19 19:15:57'),
+(33, 'POS-CABMAJ-20261219-000004', 2, 3, NULL, 1, NULL, '2026-12-19 19:19:48', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:19:48', '2026-12-19 19:20:35'),
+(34, 'POS-CABMAJ-20261219-000005', 2, 3, NULL, 1, NULL, '2026-12-19 19:20:39', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:20:39', '2026-12-19 19:53:57');
 
 -- --------------------------------------------------------
 
@@ -1987,7 +2461,7 @@ CREATE TABLE `sales_audit_logs` (
 CREATE TABLE `sales_number_reservations` (
   `id` bigint UNSIGNED NOT NULL,
   `reservation_key` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `sale_number` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `sale_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
   `location_code` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `organization_id` bigint UNSIGNED NOT NULL,
   `organization_unit_id` bigint UNSIGNED NOT NULL,
@@ -2005,7 +2479,16 @@ CREATE TABLE `sales_number_reservations` (
 INSERT INTO `sales_number_reservations` (`id`, `reservation_key`, `sale_number`, `location_code`, `organization_id`, `organization_unit_id`, `user_id`, `sale_id`, `status`, `created_at`, `updated_at`) VALUES
 (57, '2ef31f1a-7679-41d0-8b0b-c3a58b1aeb1f', 'POS-CAB-MAJ-20261208-000001', 'CAB-MAJ', 2, 3, 1, NULL, 'reserved', '2026-12-08 21:53:12', '2026-12-08 21:53:12'),
 (58, 't2.u3.d93971a98926b8095c7539ff54ffd4db9a099a64ad9c122176520e708d4635c3', 'POS-CABMAJ-20261211-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-11 17:56:26', '2026-12-11 17:56:26'),
-(59, 't2.u3.0dddb81c2925e2123744c0f38c4d04cec88cd56a960fd3c779da53ad76bda2b3', 'POS-CABMAJ-20261211-000002', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-11 19:47:52', '2026-12-11 19:47:52');
+(59, 't2.u3.0dddb81c2925e2123744c0f38c4d04cec88cd56a960fd3c779da53ad76bda2b3', 'POS-CABMAJ-20261211-000002', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-11 19:47:52', '2026-12-11 19:47:52'),
+(60, 't2.u3.326979a796cb496d644f16cdca8d136e8aa251763f7503c83cbccfce91dadfb8', 'POS-CABMAJ-20261218-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-18 08:48:59', '2026-12-18 08:48:59'),
+(61, 't2.u3.d01e1847bf576c3689fe205a3c6f27c99ff7a9bf2851746d79950c64b00976c5', 'POS-CABMAJ-20261218-000002', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-18 22:26:34', '2026-12-18 22:26:34'),
+(62, 't2.u3.d11f4b999c860c3451b2842e3053adc541817b27247169217774b4a5d38afc6b', 'POS-CABMAJ-20261219-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 14:22:25', '2026-12-19 14:22:25'),
+(63, 't2.u3.609d2225d50190135a5fe1222a90c85022660b18ce1442940f7333bb1c1500d6', 'POS-CABMAJ-20261219-000002', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 15:30:21', '2026-12-19 15:30:21'),
+(64, 't2.u3.a22078406f1914bed54825dc349aa7295a3882d9778632410472897d14798aad', 'POS-CABMAJ-20261219-000003', 'CABMAJ', 2, 3, 1, 32, 'consumed', '2026-12-19 17:41:50', '2026-12-19 19:14:36'),
+(65, 't2.u3.3d6086d506ac520e290c340c911034289d3556afff961f126bdeee6370b442eb', 'POS-CABMAJ-20261219-000004', 'CABMAJ', 2, 3, 1, 33, 'consumed', '2026-12-19 19:19:43', '2026-12-19 19:19:48'),
+(66, 't2.u3.14ad89c9b8b3f883f63605d05bd27afbab64cff94bb77959397db384d710106c', 'POS-CABMAJ-20261219-000005', 'CABMAJ', 2, 3, 1, 34, 'consumed', '2026-12-19 19:20:39', '2026-12-19 19:20:39'),
+(67, 't2.u3.cb43b15be3c9de16c845f6d597e56f36170a2fc7b8abf811f402aca75ed74f8c', 'POS-CABMAJ-20261219-000006', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 19:46:51', '2026-12-19 19:46:51'),
+(68, 't2.u3.e3bb15f18afc8b5735423f0db46046c88dd949329ba24ad9413794a782bb1df8', 'POS-CABMAJ-20261219-000007', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 19:54:05', '2026-12-19 19:54:05');
 
 -- --------------------------------------------------------
 
@@ -2099,6 +2582,15 @@ CREATE TABLE `sale_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Dumping data for table `sale_items`
+--
+
+INSERT INTO `sale_items` (`id`, `sale_id`, `organization_id`, `organization_unit_id`, `product_id`, `batch_id`, `quantity`, `unit_id`, `conversion_factor`, `unit_price`, `discount_amount`, `subtotal`, `unit_cost`, `notes`, `created_at`, `updated_at`) VALUES
+(22, 32, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:14:36', '2026-12-19 19:14:36'),
+(23, 33, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:19:48', '2026-12-19 19:19:48'),
+(24, 34, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:20:39', '2026-12-19 19:20:39');
+
 -- --------------------------------------------------------
 
 --
@@ -2135,6 +2627,55 @@ CREATE TABLE `sale_sync_requests` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `stock_adjustments`
+--
+
+CREATE TABLE `stock_adjustments` (
+  `id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `location_id` bigint UNSIGNED NOT NULL,
+  `adjustment_number` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `adjustment_date` date NOT NULL,
+  `status` enum('draft','posted','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `reason` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `total_gain_value` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `total_loss_value` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `created_by` bigint UNSIGNED NOT NULL,
+  `posted_by` bigint UNSIGNED DEFAULT NULL,
+  `cancelled_by` bigint UNSIGNED DEFAULT NULL,
+  `posted_at` datetime DEFAULT NULL,
+  `cancelled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `stock_adjustment_items`
+--
+
+CREATE TABLE `stock_adjustment_items` (
+  `id` bigint UNSIGNED NOT NULL,
+  `stock_adjustment_id` bigint UNSIGNED NOT NULL,
+  `product_id` bigint UNSIGNED NOT NULL,
+  `batch_id` bigint UNSIGNED DEFAULT NULL,
+  `serial_number` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tracking_method` enum('none','lot','serial') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `direction` enum('in','out') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `quantity` decimal(18,3) NOT NULL,
+  `unit_cost` decimal(18,6) DEFAULT NULL,
+  `cost_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
+  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL
+) ;
 
 -- --------------------------------------------------------
 
@@ -2254,7 +2795,8 @@ CREATE TABLE `suppliers` (
 INSERT INTO `suppliers` (`id`, `organization_id`, `code`, `name`, `phone`, `email`, `address`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
 (1, 1, 'SUP-00001', 'abcd', '0988', 'abcd@gmail.com', 'ksalks', 1, 1, NULL, '2026-11-06 18:52:05', '2026-11-06 18:52:05'),
 (2, 2, 'SUP-00002', 'JOKO', '08225476', 'joko@gail.com', 'hjhjhjh', 1, 1, NULL, '2026-12-06 22:12:12', '2026-12-06 22:12:12'),
-(3, 2, 'SUP-CNA-00002', 'KIMIA FARMA', '0812345678', 'farma@gmail.com', 'jkdjskdjsd', 1, 1, NULL, '2026-12-09 23:57:32', '2026-12-09 23:57:32');
+(3, 2, 'SUP-CNA-00002', 'KIMIA FARMA', '0812345678', 'farma@gmail.com', 'jkdjskdjsd', 1, 1, NULL, '2026-12-09 23:57:32', '2026-12-09 23:57:32'),
+(4, 2, 'SUP-CNA-00003', 'PT Angkasa', '088888888', 'suppliar@gmail.com', 'luar jauhh', 1, 1, NULL, '2026-12-19 16:59:04', '2026-12-19 16:59:04');
 
 -- --------------------------------------------------------
 
@@ -2331,11 +2873,48 @@ INSERT INTO `units` (`id`, `name`, `abbreviation`, `created_at`, `updated_at`, `
 --
 
 --
+-- Indexes for table `accounting_account_mappings`
+--
+ALTER TABLE `accounting_account_mappings`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_accounting_mapping_scope` (`organization_id`,`organization_unit_id`,`mapping_key`),
+  ADD KEY `idx_accounting_mapping_account` (`account_id`),
+  ADD KEY `fk_accounting_mapping_account_tenant` (`account_id`,`organization_id`);
+
+--
+-- Indexes for table `accounting_periods`
+--
+ALTER TABLE `accounting_periods`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_accounting_period` (`organization_id`,`organization_unit_id`,`period_year`,`period_month`),
+  ADD UNIQUE KEY `uq_accounting_period_id_tenant` (`id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_accounting_period_status` (`organization_id`,`organization_unit_id`,`status`,`start_date`,`end_date`);
+
+--
+-- Indexes for table `account_types`
+--
+ALTER TABLE `account_types`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_account_type_code` (`code`),
+  ADD KEY `idx_account_type_active` (`is_active`,`sort_order`);
+
+--
 -- Indexes for table `active_ingredients`
 --
 ALTER TABLE `active_ingredients`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uq_ai_name` (`name`);
+
+--
+-- Indexes for table `cashier_shifts`
+--
+ALTER TABLE `cashier_shifts`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_cashier_shift_number` (`organization_id`,`organization_unit_id`,`shift_number`),
+  ADD UNIQUE KEY `uq_cashier_active_shift` (`organization_id`,`organization_unit_id`,`active_cashier_user_id`),
+  ADD KEY `idx_cashier_shift_date` (`organization_id`,`organization_unit_id`,`opened_at`),
+  ADD KEY `idx_cashier_shift_cashier` (`cashier_user_id`,`opened_at`),
+  ADD KEY `idx_cashier_shift_status` (`status`);
 
 --
 -- Indexes for table `cash_transactions`
@@ -2346,7 +2925,16 @@ ALTER TABLE `cash_transactions`
   ADD KEY `transaction_date` (`transaction_date`),
   ADD KEY `transaction_type` (`transaction_type`),
   ADD KEY `reference_type_reference_id` (`reference_type`,`reference_id`),
-  ADD KEY `idx_ct_org_unit_date` (`organization_id`,`organization_unit_id`,`transaction_date`);
+  ADD KEY `idx_ct_org_unit_date` (`organization_id`,`organization_unit_id`,`transaction_date`),
+  ADD KEY `idx_cash_transactions_cashier_shift` (`cashier_shift_id`);
+
+--
+-- Indexes for table `cash_transfers`
+--
+ALTER TABLE `cash_transfers`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_cash_transfer_number` (`organization_id`,`organization_unit_id`,`transfer_number`),
+  ADD KEY `idx_cash_transfer_date` (`organization_id`,`organization_unit_id`,`transfer_date`,`status`);
 
 --
 -- Indexes for table `categories`
@@ -2364,6 +2952,19 @@ ALTER TABLE `categories`
 ALTER TABLE `category_types`
   ADD PRIMARY KEY (`id`),
   ADD UNIQUE KEY `uk_module_code` (`module`,`code`);
+
+--
+-- Indexes for table `chart_of_accounts`
+--
+ALTER TABLE `chart_of_accounts`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_coa_organization_code` (`organization_id`,`code`),
+  ADD UNIQUE KEY `uq_coa_id_org` (`id`,`organization_id`),
+  ADD KEY `idx_coa_parent` (`organization_id`,`parent_id`),
+  ADD KEY `idx_coa_type` (`organization_id`,`account_type`,`is_active`),
+  ADD KEY `fk_coa_parent_tenant` (`parent_id`,`organization_id`),
+  ADD KEY `fk_coa_account_type` (`account_type_id`),
+  ADD KEY `idx_coa_account_type` (`organization_id`,`account_type_id`,`is_active`);
 
 --
 -- Indexes for table `customers`
@@ -2389,7 +2990,8 @@ ALTER TABLE `customer_payments`
   ADD KEY `distribution_order_id` (`distribution_order_id`),
   ADD KEY `payment_date` (`payment_date`),
   ADD KEY `fk_customer_payments_sale` (`sale_id`),
-  ADD KEY `idx_cp_org_unit_date` (`organization_id`,`organization_unit_id`,`payment_date`);
+  ADD KEY `idx_cp_org_unit_date` (`organization_id`,`organization_unit_id`,`payment_date`),
+  ADD KEY `idx_customer_payments_cashier_shift` (`cashier_shift_id`);
 
 --
 -- Indexes for table `customer_payment_allocations`
@@ -2496,58 +3098,8 @@ ALTER TABLE `expenses`
   ADD UNIQUE KEY `uq_exp_tenant_number` (`organization_id`,`expense_number`),
   ADD KEY `expense_date` (`expense_date`),
   ADD KEY `category` (`category`),
-  ADD KEY `idx_expenses_tenant_unit` (`organization_id`,`organization_unit_id`);
-
---
--- Indexes for table `finance_accounts`
---
-ALTER TABLE `finance_accounts`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `fk_fa_parent` (`parent_id`),
-  ADD KEY `fk_fa_type` (`type_id`);
-
---
--- Indexes for table `finance_account_entities`
---
-ALTER TABLE `finance_account_entities`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `fk_entity_type` (`entity_type_id`);
-
---
--- Indexes for table `finance_account_entity_map`
---
-ALTER TABLE `finance_account_entity_map`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `fk_fae_account` (`account_id`),
-  ADD KEY `fk_fae_entity` (`entity_id`);
-
---
--- Indexes for table `finance_account_subtypes`
---
-ALTER TABLE `finance_account_subtypes`
-  ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `uq_subtype` (`type_id`,`code`);
-
---
--- Indexes for table `finance_account_types`
---
-ALTER TABLE `finance_account_types`
-  ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `code` (`code`);
-
---
--- Indexes for table `finance_bank_accounts`
---
-ALTER TABLE `finance_bank_accounts`
-  ADD PRIMARY KEY (`id`),
-  ADD KEY `coa_id` (`coa_id`);
-
---
--- Indexes for table `finance_entity_types`
---
-ALTER TABLE `finance_entity_types`
-  ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `code` (`code`);
+  ADD KEY `idx_expenses_tenant_unit` (`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_expenses_cashier_shift` (`cashier_shift_id`);
 
 --
 -- Indexes for table `goods_receipts`
@@ -2619,7 +3171,8 @@ ALTER TABLE `inventory_locations`
   ADD UNIQUE KEY `uq_inventory_location_code` (`organization_id`,`organization_unit_id`,`location_code`),
   ADD UNIQUE KEY `uq_inventory_location_identity` (`id`,`organization_id`,`organization_unit_id`),
   ADD UNIQUE KEY `uq_inventory_one_active_default` (`organization_id`,`organization_unit_id`,`active_default_scope`),
-  ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`);
+  ADD KEY `idx_inventory_locations_tenant` (`organization_id`,`organization_unit_id`,`is_active`),
+  ADD KEY `idx_inventory_locations_parent` (`organization_id`,`organization_unit_id`,`parent_location_id`);
 
 --
 -- Indexes for table `inventory_serials`
@@ -2659,10 +3212,69 @@ ALTER TABLE `inventory_transfer_item_layers`
   ADD KEY `fk_itil_dest_batch` (`destination_batch_id`,`organization_id`);
 
 --
+-- Indexes for table `journal_entries`
+--
+ALTER TABLE `journal_entries`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_journal_number` (`organization_id`,`organization_unit_id`,`journal_number`),
+  ADD UNIQUE KEY `uq_journal_id_tenant` (`id`,`organization_id`,`organization_unit_id`),
+  ADD UNIQUE KEY `uq_journal_source_event` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`journal_code`),
+  ADD KEY `idx_journal_date` (`organization_id`,`organization_unit_id`,`journal_date`,`status`),
+  ADD KEY `idx_journal_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`),
+  ADD KEY `idx_journal_period` (`period_id`),
+  ADD KEY `fk_journal_period_tenant` (`period_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_journal_reversal_tenant` (`reversed_from_id`,`organization_id`,`organization_unit_id`);
+
+--
+-- Indexes for table `journal_lines`
+--
+ALTER TABLE `journal_lines`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_journal_line_number` (`journal_entry_id`,`line_number`),
+  ADD KEY `idx_journal_lines_account` (`organization_id`,`organization_unit_id`,`account_id`,`journal_entry_id`),
+  ADD KEY `idx_journal_lines_partner` (`organization_id`,`organization_unit_id`,`partner_type`,`partner_id`),
+  ADD KEY `fk_journal_line_entry_tenant` (`journal_entry_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `fk_journal_line_account_tenant` (`account_id`,`organization_id`);
+
+--
 -- Indexes for table `master_code_counters`
 --
 ALTER TABLE `master_code_counters`
   ADD PRIMARY KEY (`entity_type`,`organization_id`);
+
+--
+-- Indexes for table `notifications`
+--
+ALTER TABLE `notifications`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_notifications_recipient_dedupe` (`organization_id`,`recipient_user_id`,`dedupe_key`),
+  ADD KEY `idx_notifications_inbox` (`organization_id`,`recipient_user_id`,`archived_at`,`created_at`),
+  ADD KEY `idx_notifications_unread` (`organization_id`,`recipient_user_id`,`read_at`,`archived_at`),
+  ADD KEY `idx_notifications_unit` (`organization_id`,`organization_unit_id`,`recipient_user_id`),
+  ADD KEY `idx_notifications_expiry` (`expires_at`);
+
+--
+-- Indexes for table `pharmacy_operating_settings`
+--
+ALTER TABLE `pharmacy_operating_settings`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_pharmacy_operating_settings_scope` (`organization_id`,`organization_unit_id`);
+
+--
+-- Indexes for table `pharmacy_replenishment_settings`
+--
+ALTER TABLE `pharmacy_replenishment_settings`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_pharmacy_replenishment_scope_product` (`organization_id`,`organization_unit_id`,`product_id`),
+  ADD KEY `idx_pharmacy_replenishment_scope_active` (`organization_id`,`organization_unit_id`,`is_active`);
+
+--
+-- Indexes for table `pharmacy_ven_classifications`
+--
+ALTER TABLE `pharmacy_ven_classifications`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_pharmacy_ven_scope_product` (`organization_id`,`organization_unit_id`,`product_id`),
+  ADD KEY `idx_pharmacy_ven_scope_class` (`organization_id`,`organization_unit_id`,`ven_class`,`is_active`);
 
 --
 -- Indexes for table `prescriptions`
@@ -2892,7 +3504,8 @@ ALTER TABLE `sales`
   ADD KEY `idx_sales_payment_due` (`payment_status`,`due_date`),
   ADD KEY `idx_sales_org_unit_status` (`organization_id`,`organization_unit_id`,`status`,`id`),
   ADD KEY `idx_sales_org_unit_date` (`organization_id`,`organization_unit_id`,`sale_date`),
-  ADD KEY `fk_sales_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`);
+  ADD KEY `fk_sales_location_tenant` (`location_id`,`organization_id`,`organization_unit_id`),
+  ADD KEY `idx_sales_cashier_shift` (`cashier_shift_id`);
 
 --
 -- Indexes for table `sales_audit_logs`
@@ -2981,6 +3594,23 @@ ALTER TABLE `sale_sync_requests`
   ADD KEY `idx_sale_sync_requests_tenant_unit` (`organization_id`,`organization_unit_id`);
 
 --
+-- Indexes for table `stock_adjustments`
+--
+ALTER TABLE `stock_adjustments`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_stock_adjustments_number` (`organization_id`,`organization_unit_id`,`adjustment_number`),
+  ADD KEY `idx_stock_adjustments_tenant_date` (`organization_id`,`organization_unit_id`,`adjustment_date`),
+  ADD KEY `idx_stock_adjustments_location_status` (`location_id`,`status`);
+
+--
+-- Indexes for table `stock_adjustment_items`
+--
+ALTER TABLE `stock_adjustment_items`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_stock_adjustment_items_header` (`stock_adjustment_id`,`id`),
+  ADD KEY `idx_stock_adjustment_items_product` (`product_id`,`batch_id`);
+
+--
 -- Indexes for table `stock_movements`
 --
 ALTER TABLE `stock_movements`
@@ -3061,15 +3691,45 @@ ALTER TABLE `units`
 --
 
 --
+-- AUTO_INCREMENT for table `accounting_account_mappings`
+--
+ALTER TABLE `accounting_account_mappings`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=452;
+
+--
+-- AUTO_INCREMENT for table `accounting_periods`
+--
+ALTER TABLE `accounting_periods`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+--
+-- AUTO_INCREMENT for table `account_types`
+--
+ALTER TABLE `account_types`
+  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
+
+--
 -- AUTO_INCREMENT for table `active_ingredients`
 --
 ALTER TABLE `active_ingredients`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
+-- AUTO_INCREMENT for table `cashier_shifts`
+--
+ALTER TABLE `cashier_shifts`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+
+--
 -- AUTO_INCREMENT for table `cash_transactions`
 --
 ALTER TABLE `cash_transactions`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `cash_transfers`
+--
+ALTER TABLE `cash_transfers`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
@@ -3085,10 +3745,16 @@ ALTER TABLE `category_types`
   MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=14;
 
 --
+-- AUTO_INCREMENT for table `chart_of_accounts`
+--
+ALTER TABLE `chart_of_accounts`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=443;
+
+--
 -- AUTO_INCREMENT for table `customers`
 --
 ALTER TABLE `customers`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `customer_payments`
@@ -3151,52 +3817,10 @@ ALTER TABLE `expenses`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
--- AUTO_INCREMENT for table `finance_accounts`
---
-ALTER TABLE `finance_accounts`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=126;
-
---
--- AUTO_INCREMENT for table `finance_account_entities`
---
-ALTER TABLE `finance_account_entities`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=34;
-
---
--- AUTO_INCREMENT for table `finance_account_entity_map`
---
-ALTER TABLE `finance_account_entity_map`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=141;
-
---
--- AUTO_INCREMENT for table `finance_account_subtypes`
---
-ALTER TABLE `finance_account_subtypes`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=12;
-
---
--- AUTO_INCREMENT for table `finance_account_types`
---
-ALTER TABLE `finance_account_types`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
-
---
--- AUTO_INCREMENT for table `finance_bank_accounts`
---
-ALTER TABLE `finance_bank_accounts`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
-
---
--- AUTO_INCREMENT for table `finance_entity_types`
---
-ALTER TABLE `finance_entity_types`
-  MODIFY `id` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=26;
-
---
 -- AUTO_INCREMENT for table `goods_receipts`
 --
 ALTER TABLE `goods_receipts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=17;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=18;
 
 --
 -- AUTO_INCREMENT for table `goods_receipt_items`
@@ -3259,6 +3883,42 @@ ALTER TABLE `inventory_transfer_item_layers`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT for table `journal_entries`
+--
+ALTER TABLE `journal_entries`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+--
+-- AUTO_INCREMENT for table `journal_lines`
+--
+ALTER TABLE `journal_lines`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+
+--
+-- AUTO_INCREMENT for table `notifications`
+--
+ALTER TABLE `notifications`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `pharmacy_operating_settings`
+--
+ALTER TABLE `pharmacy_operating_settings`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+
+--
+-- AUTO_INCREMENT for table `pharmacy_replenishment_settings`
+--
+ALTER TABLE `pharmacy_replenishment_settings`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `pharmacy_ven_classifications`
+--
+ALTER TABLE `pharmacy_ven_classifications`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `prescriptions`
 --
 ALTER TABLE `prescriptions`
@@ -3274,7 +3934,7 @@ ALTER TABLE `prescription_items`
 -- AUTO_INCREMENT for table `print_templates`
 --
 ALTER TABLE `print_templates`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `products`
@@ -3358,7 +4018,7 @@ ALTER TABLE `purchase_invoice_receipt_allocations`
 -- AUTO_INCREMENT for table `purchase_orders`
 --
 ALTER TABLE `purchase_orders`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=12;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=13;
 
 --
 -- AUTO_INCREMENT for table `purchase_order_items`
@@ -3433,6 +4093,18 @@ ALTER TABLE `sale_sync_requests`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
+-- AUTO_INCREMENT for table `stock_adjustments`
+--
+ALTER TABLE `stock_adjustments`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `stock_adjustment_items`
+--
+ALTER TABLE `stock_adjustment_items`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `stock_movements`
 --
 ALTER TABLE `stock_movements`
@@ -3454,7 +4126,7 @@ ALTER TABLE `stock_opname_items`
 -- AUTO_INCREMENT for table `suppliers`
 --
 ALTER TABLE `suppliers`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `supplier_payments`
@@ -3479,10 +4151,23 @@ ALTER TABLE `units`
 --
 
 --
+-- Constraints for table `accounting_account_mappings`
+--
+ALTER TABLE `accounting_account_mappings`
+  ADD CONSTRAINT `fk_accounting_mapping_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`, `organization_id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
 -- Constraints for table `categories`
 --
 ALTER TABLE `categories`
   ADD CONSTRAINT `fk_categories_parent` FOREIGN KEY (`parent_id`) REFERENCES `categories` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `chart_of_accounts`
+--
+ALTER TABLE `chart_of_accounts`
+  ADD CONSTRAINT `fk_coa_account_type` FOREIGN KEY (`account_type_id`) REFERENCES `account_types` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_coa_parent_tenant` FOREIGN KEY (`parent_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`, `organization_id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `customers`
@@ -3606,6 +4291,20 @@ ALTER TABLE `inventory_transfer_item_layers`
   ADD CONSTRAINT `fk_itil_batch` FOREIGN KEY (`batch_id`,`organization_id`) REFERENCES `product_batches` (`id`, `organization_id`),
   ADD CONSTRAINT `fk_itil_dest_batch` FOREIGN KEY (`destination_batch_id`,`organization_id`) REFERENCES `product_batches` (`id`, `organization_id`),
   ADD CONSTRAINT `fk_itil_item` FOREIGN KEY (`transfer_item_id`) REFERENCES `inventory_transfer_items` (`id`) ON DELETE RESTRICT;
+
+--
+-- Constraints for table `journal_entries`
+--
+ALTER TABLE `journal_entries`
+  ADD CONSTRAINT `fk_journal_period_tenant` FOREIGN KEY (`period_id`,`organization_id`,`organization_unit_id`) REFERENCES `accounting_periods` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_journal_reversal_tenant` FOREIGN KEY (`reversed_from_id`,`organization_id`,`organization_unit_id`) REFERENCES `journal_entries` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Constraints for table `journal_lines`
+--
+ALTER TABLE `journal_lines`
+  ADD CONSTRAINT `fk_journal_line_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`, `organization_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  ADD CONSTRAINT `fk_journal_line_entry_tenant` FOREIGN KEY (`journal_entry_id`,`organization_id`,`organization_unit_id`) REFERENCES `journal_entries` (`id`, `organization_id`, `organization_unit_id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 
 --
 -- Constraints for table `prescriptions`
@@ -3832,590 +4531,6 @@ ALTER TABLE `supplier_payments`
 ALTER TABLE `supplier_payment_allocations`
   ADD CONSTRAINT `fk_spa_purchase_invoice` FOREIGN KEY (`purchase_invoice_id`) REFERENCES `purchase_invoices` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_spa_supplier_payment` FOREIGN KEY (`supplier_payment_id`) REFERENCES `supplier_payments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
---
--- Accounting master and double-entry ledger (additive to the latest main dump)
---
-CREATE TABLE IF NOT EXISTS `account_types` (
-  `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `normal_balance` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `is_active` tinyint(1) NOT NULL DEFAULT 1,
-  `sort_order` smallint UNSIGNED NOT NULL DEFAULT 0,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_account_type_code` (`code`),
-  KEY `idx_account_type_active` (`is_active`,`sort_order`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT INTO `account_types`
-  (`code`,`name`,`normal_balance`,`description`,`sort_order`)
-VALUES
-  ('asset','Aset','debit','Sumber daya yang dimiliki entitas',1),
-  ('liability','Liabilitas','credit','Kewajiban kepada pihak ketiga',2),
-  ('equity','Ekuitas','credit','Hak pemilik atas aset',3),
-  ('revenue','Pendapatan','credit','Arus masuk manfaat ekonomi',4),
-  ('contra_asset','Kontra Aset','credit','Pengurang nilai aset',5),
-  ('contra_revenue','Kontra Pendapatan','debit','Pengurang pendapatan seperti retur penjualan',6),
-  ('expense','Beban','debit','Arus keluar manfaat ekonomi',7)
-ON DUPLICATE KEY UPDATE
-  `name` = VALUES(`name`),
-  `normal_balance` = VALUES(`normal_balance`),
-  `description` = VALUES(`description`),
-  `sort_order` = VALUES(`sort_order`);
-
-CREATE TABLE IF NOT EXISTS `chart_of_accounts` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `account_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `account_type_id` tinyint UNSIGNED NOT NULL,
-  `normal_balance` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `parent_id` bigint UNSIGNED DEFAULT NULL,
-  `is_system` tinyint(1) NOT NULL DEFAULT 0,
-  `allow_posting` tinyint(1) NOT NULL DEFAULT 1,
-  `is_active` tinyint(1) NOT NULL DEFAULT 1,
-  `description` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `created_by` bigint UNSIGNED DEFAULT NULL,
-  `updated_by` bigint UNSIGNED DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_coa_organization_code` (`organization_id`,`code`),
-  UNIQUE KEY `uq_coa_id_org` (`id`,`organization_id`),
-  KEY `idx_coa_parent` (`organization_id`,`parent_id`),
-  KEY `idx_coa_type` (`organization_id`,`account_type`,`is_active`),
-  KEY `fk_coa_parent_tenant` (`parent_id`,`organization_id`),
-  KEY `fk_coa_account_type` (`account_type_id`),
-  KEY `idx_coa_account_type` (`organization_id`,`account_type_id`,`is_active`),
-  CONSTRAINT `fk_coa_account_type` FOREIGN KEY (`account_type_id`) REFERENCES `account_types` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT `fk_coa_parent_tenant` FOREIGN KEY (`parent_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `accounting_account_mappings` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL DEFAULT 0,
-  `mapping_key` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `account_id` bigint UNSIGNED NOT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_accounting_mapping_scope` (`organization_id`,`organization_unit_id`,`mapping_key`),
-  KEY `idx_accounting_mapping_account` (`account_id`),
-  CONSTRAINT `fk_accounting_mapping_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `accounting_periods` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `period_year` smallint UNSIGNED NOT NULL,
-  `period_month` tinyint UNSIGNED NOT NULL,
-  `start_date` date NOT NULL,
-  `end_date` date NOT NULL,
-  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
-  `closed_at` datetime DEFAULT NULL,
-  `closed_by` bigint UNSIGNED DEFAULT NULL,
-  `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_accounting_period` (`organization_id`,`organization_unit_id`,`period_year`,`period_month`),
-  UNIQUE KEY `uq_accounting_period_id_tenant` (`id`,`organization_id`,`organization_unit_id`),
-  KEY `idx_accounting_period_status` (`organization_id`,`organization_unit_id`,`status`,`start_date`,`end_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `journal_entries` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `journal_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `journal_date` date NOT NULL,
-  `period_id` bigint UNSIGNED NOT NULL,
-  `description` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `source_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `source_id` bigint UNSIGNED NOT NULL,
-  `source_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `journal_code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
-  `total_debit` decimal(18,2) NOT NULL DEFAULT '0.00',
-  `total_credit` decimal(18,2) NOT NULL DEFAULT '0.00',
-  `reversed_from_id` bigint UNSIGNED DEFAULT NULL,
-  `posted_at` datetime NOT NULL,
-  `posted_by` bigint UNSIGNED NOT NULL,
-  `created_at` datetime NOT NULL,
-  `created_by` bigint UNSIGNED NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_journal_number` (`organization_id`,`organization_unit_id`,`journal_number`),
-  UNIQUE KEY `uq_journal_id_tenant` (`id`,`organization_id`,`organization_unit_id`),
-  UNIQUE KEY `uq_journal_source_event` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`,`journal_code`),
-  KEY `idx_journal_date` (`organization_id`,`organization_unit_id`,`journal_date`,`status`),
-  KEY `idx_journal_source` (`organization_id`,`organization_unit_id`,`source_type`,`source_id`),
-  KEY `idx_journal_period` (`period_id`),
-  CONSTRAINT `fk_journal_period_tenant` FOREIGN KEY (`period_id`,`organization_id`,`organization_unit_id`) REFERENCES `accounting_periods` (`id`,`organization_id`,`organization_unit_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT `fk_journal_reversal_tenant` FOREIGN KEY (`reversed_from_id`,`organization_id`,`organization_unit_id`) REFERENCES `journal_entries` (`id`,`organization_id`,`organization_unit_id`) ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `journal_lines` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `journal_entry_id` bigint UNSIGNED NOT NULL,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `line_number` smallint UNSIGNED NOT NULL,
-  `account_id` bigint UNSIGNED NOT NULL,
-  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `debit` decimal(18,2) NOT NULL DEFAULT '0.00',
-  `credit` decimal(18,2) NOT NULL DEFAULT '0.00',
-  `partner_type` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `partner_id` bigint UNSIGNED DEFAULT NULL,
-  `created_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_journal_line_number` (`journal_entry_id`,`line_number`),
-  KEY `idx_journal_lines_account` (`organization_id`,`organization_unit_id`,`account_id`,`journal_entry_id`),
-  KEY `idx_journal_lines_partner` (`organization_id`,`organization_unit_id`,`partner_type`,`partner_id`),
-  CONSTRAINT `fk_journal_line_entry_tenant` FOREIGN KEY (`journal_entry_id`,`organization_id`,`organization_unit_id`) REFERENCES `journal_entries` (`id`,`organization_id`,`organization_unit_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT `fk_journal_line_account_tenant` FOREIGN KEY (`account_id`,`organization_id`) REFERENCES `chart_of_accounts` (`id`,`organization_id`) ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
---
--- Finance cash/bank transfer source documents
---
-CREATE TABLE IF NOT EXISTS `cash_transfers` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `transfer_number` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `transfer_date` date NOT NULL,
-  `from_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `to_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `amount` decimal(18,2) NOT NULL,
-  `fee_amount` decimal(18,2) NOT NULL DEFAULT '0.00',
-  `fee_payment_method` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `reference_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `notes` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `status` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
-  `posted_at` datetime DEFAULT NULL,
-  `posted_by` bigint UNSIGNED DEFAULT NULL,
-  `created_by` bigint UNSIGNED NOT NULL,
-  `created_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_cash_transfer_number` (`organization_id`,`organization_unit_id`,`transfer_number`),
-  KEY `idx_cash_transfer_date` (`organization_id`,`organization_unit_id`,`transfer_date`,`status`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-INSERT INTO `document_number_types`
-  (`document_type`,`prefix`,`is_active`,`created_at`,`updated_at`)
-VALUES ('cash_transfer','CFT',1,NOW(),NOW())
-ON DUPLICATE KEY UPDATE
-  `prefix` = VALUES(`prefix`),
-  `is_active` = VALUES(`is_active`),
-  `updated_at` = VALUES(`updated_at`);
-
-
-ALTER TABLE inventory_balances
-    ADD CONSTRAINT chk_inventory_balances_quantity_invariant
-    CHECK (
-        quantity_on_hand >= 0
-        AND quantity_reserved >= 0
-        AND quantity_available >= 0
-        AND unit_cost >= 0
-        AND quantity_reserved <= quantity_on_hand
-        AND quantity_available = quantity_on_hand - quantity_reserved
-    );
-
--- Accounting journal immutability, account-type consistency, and cash-transfer guards.
-DELIMITER $
-DROP TRIGGER IF EXISTS `trg_journal_entries_no_posted_insert`$
-CREATE TRIGGER trg_journal_entries_no_posted_insert
-            BEFORE INSERT ON journal_entries
-            FOR EACH ROW
-            BEGIN
-                IF NEW.status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Journal must be created as draft before posting';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_journal_entries_guard_update`$
-CREATE TRIGGER trg_journal_entries_guard_update
-            BEFORE UPDATE ON journal_entries
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_line_count BIGINT DEFAULT 0;
-                DECLARE v_line_debit DECIMAL(18,2) DEFAULT 0.00;
-                DECLARE v_line_credit DECIMAL(18,2) DEFAULT 0.00;
-                DECLARE v_invalid_line_count BIGINT DEFAULT 0;
-                DECLARE v_invalid_account_count BIGINT DEFAULT 0;
-
-                IF OLD.status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted journal entries are immutable';
-                END IF;
-
-                IF NEW.status = 'posted' THEN
-                    SELECT COUNT(*), COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0)
-                      INTO v_line_count, v_line_debit, v_line_credit
-                      FROM journal_lines
-                     WHERE journal_entry_id = OLD.id
-                       AND organization_id = OLD.organization_id
-                       AND organization_unit_id = OLD.organization_unit_id;
-
-                    SELECT COUNT(*)
-                      INTO v_invalid_line_count
-                      FROM journal_lines
-                     WHERE journal_entry_id = OLD.id
-                       AND organization_id = OLD.organization_id
-                       AND organization_unit_id = OLD.organization_unit_id
-                       AND (
-                            debit < 0
-                            OR credit < 0
-                            OR (debit > 0 AND credit > 0)
-                            OR (debit = 0 AND credit = 0)
-                       );
-
-                    SELECT COUNT(*)
-                      INTO v_invalid_account_count
-                      FROM journal_lines jl
-                      INNER JOIN chart_of_accounts coa
-                        ON coa.id = jl.account_id
-                       AND coa.organization_id = jl.organization_id
-                     WHERE jl.journal_entry_id = OLD.id
-                       AND jl.organization_id = OLD.organization_id
-                       AND jl.organization_unit_id = OLD.organization_unit_id
-                       AND (
-                            coa.is_active <> 1
-                            OR coa.allow_posting <> 1
-                            OR coa.account_type_id IS NULL
-                       );
-
-                    IF v_line_count < 2
-                       OR v_invalid_line_count > 0
-                       OR v_invalid_account_count > 0
-                       OR NEW.total_debit <= 0
-                       OR NEW.total_credit <= 0
-                       OR NEW.total_debit <> NEW.total_credit
-                       OR v_line_debit <> NEW.total_debit
-                       OR v_line_credit <> NEW.total_credit THEN
-                        SIGNAL SQLSTATE '45000'
-                            SET MESSAGE_TEXT = 'Journal lines or accounts are invalid or do not balance with journal header';
-                    END IF;
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_journal_entries_no_posted_delete`$
-CREATE TRIGGER trg_journal_entries_no_posted_delete
-            BEFORE DELETE ON journal_entries
-            FOR EACH ROW
-            BEGIN
-                IF OLD.status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted journal entries cannot be deleted';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_journal_lines_guard_insert`$
-CREATE TRIGGER trg_journal_lines_guard_insert
-            BEFORE INSERT ON journal_lines
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_status VARCHAR(12) DEFAULT NULL;
-
-                SELECT status
-                  INTO v_status
-                  FROM journal_entries
-                 WHERE id = NEW.journal_entry_id
-                   AND organization_id = NEW.organization_id
-                   AND organization_unit_id = NEW.organization_unit_id
-                 LIMIT 1
-                 FOR UPDATE;
-
-                IF v_status IS NULL THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
-                END IF;
-
-                IF v_status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Cannot add lines to a posted journal';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_journal_lines_guard_update`$
-CREATE TRIGGER trg_journal_lines_guard_update
-            BEFORE UPDATE ON journal_lines
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_status VARCHAR(12) DEFAULT NULL;
-
-                IF NEW.journal_entry_id <> OLD.journal_entry_id
-                   OR NEW.organization_id <> OLD.organization_id
-                   OR NEW.organization_unit_id <> OLD.organization_unit_id THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Journal line parent and tenant identity are immutable';
-                END IF;
-
-                SELECT status
-                  INTO v_status
-                  FROM journal_entries
-                 WHERE id = OLD.journal_entry_id
-                   AND organization_id = OLD.organization_id
-                   AND organization_unit_id = OLD.organization_unit_id
-                 LIMIT 1
-                 FOR UPDATE;
-
-                IF v_status IS NULL THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
-                END IF;
-
-                IF v_status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted journal lines are immutable';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_journal_lines_guard_delete`$
-CREATE TRIGGER trg_journal_lines_guard_delete
-            BEFORE DELETE ON journal_lines
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_status VARCHAR(12) DEFAULT NULL;
-
-                SELECT status
-                  INTO v_status
-                  FROM journal_entries
-                 WHERE id = OLD.journal_entry_id
-                   AND organization_id = OLD.organization_id
-                   AND organization_unit_id = OLD.organization_unit_id
-                 LIMIT 1
-                 FOR UPDATE;
-
-                IF v_status IS NULL THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Parent journal was not found for journal line';
-                END IF;
-
-                IF v_status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted journal lines cannot be deleted';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_coa_account_type_guard_insert`$
-CREATE TRIGGER trg_coa_account_type_guard_insert
-            BEFORE INSERT ON chart_of_accounts
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_code VARCHAR(30) DEFAULT NULL;
-                DECLARE v_normal_balance VARCHAR(10) DEFAULT NULL;
-
-                SELECT code, normal_balance
-                  INTO v_code, v_normal_balance
-                  FROM account_types
-                 WHERE id = NEW.account_type_id
-                   AND is_active = 1
-                 LIMIT 1
-                 FOR UPDATE;
-
-                IF v_code IS NULL
-                   OR BINARY NEW.account_type <> BINARY v_code
-                   OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_coa_account_type_guard_update`$
-CREATE TRIGGER trg_coa_account_type_guard_update
-            BEFORE UPDATE ON chart_of_accounts
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_code VARCHAR(30) DEFAULT NULL;
-                DECLARE v_normal_balance VARCHAR(10) DEFAULT NULL;
-
-                SELECT code, normal_balance
-                  INTO v_code, v_normal_balance
-                  FROM account_types
-                 WHERE id = NEW.account_type_id
-                   AND is_active = 1
-                 LIMIT 1
-                 FOR UPDATE;
-
-                IF v_code IS NULL
-                   OR BINARY NEW.account_type <> BINARY v_code
-                   OR BINARY NEW.normal_balance <> BINARY v_normal_balance THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Chart of account type does not match account type master';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_account_types_guard_update`$
-CREATE TRIGGER trg_account_types_guard_update
-            BEFORE UPDATE ON account_types
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
-                DECLARE v_is_referenced TINYINT(1) DEFAULT 0;
-
-                SELECT id
-                  INTO v_coa_id
-                  FROM chart_of_accounts
-                 WHERE account_type_id = OLD.id
-                 LIMIT 1
-                 FOR UPDATE;
-
-                SET v_is_referenced = (v_coa_id IS NOT NULL);
-
-                IF v_is_referenced = 1
-                   AND (
-                       OLD.id <> NEW.id
-                       OR BINARY OLD.code <> BINARY NEW.code
-                       OR BINARY OLD.normal_balance <> BINARY NEW.normal_balance
-                       OR OLD.is_active <> NEW.is_active
-                   ) THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Referenced account type identity, code, normal balance, and active state are immutable';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_account_types_guard_delete`$
-CREATE TRIGGER trg_account_types_guard_delete
-            BEFORE DELETE ON account_types
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_coa_id BIGINT UNSIGNED DEFAULT NULL;
-
-                SELECT id
-                  INTO v_coa_id
-                  FROM chart_of_accounts
-                 WHERE account_type_id = OLD.id
-                 LIMIT 1
-                 FOR UPDATE;
-
-                IF v_coa_id IS NOT NULL THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Account type is referenced by chart of accounts and cannot be deleted';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_cash_transfers_guard_insert`$
-CREATE TRIGGER trg_cash_transfers_guard_insert
-            BEFORE INSERT ON cash_transfers
-            FOR EACH ROW
-            BEGIN
-                IF NEW.status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Cash transfer must be created as draft before posting';
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_cash_transfers_guard_update`$
-CREATE TRIGGER trg_cash_transfers_guard_update
-            BEFORE UPDATE ON cash_transfers
-            FOR EACH ROW
-            BEGIN
-                DECLARE v_journal_count BIGINT DEFAULT 0;
-
-                IF OLD.status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted cash transfers are immutable';
-                END IF;
-
-                IF NEW.organization_id <> OLD.organization_id
-                   OR NEW.organization_unit_id <> OLD.organization_unit_id
-                   OR NEW.transfer_number <> OLD.transfer_number
-                   OR NEW.transfer_date <> OLD.transfer_date
-                   OR NEW.from_payment_method <> OLD.from_payment_method
-                   OR NEW.to_payment_method <> OLD.to_payment_method
-                   OR NEW.amount <> OLD.amount
-                   OR NEW.fee_amount <> OLD.fee_amount
-                   OR NOT (NEW.fee_payment_method <=> OLD.fee_payment_method)
-                   OR NOT (NEW.reference_number <=> OLD.reference_number)
-                   OR NOT (NEW.notes <=> OLD.notes)
-                   OR NEW.created_by <> OLD.created_by
-                   OR NEW.created_at <> OLD.created_at THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Cash transfer details are immutable after creation';
-                END IF;
-
-                IF NEW.status <> OLD.status
-                   AND NOT (OLD.status = 'draft' AND NEW.status = 'posted') THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Cash transfer status transition is not allowed';
-                END IF;
-
-                IF NEW.status = 'posted'
-                   AND (NEW.posted_at IS NULL OR NEW.posted_by IS NULL) THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted cash transfer requires posting metadata';
-                END IF;
-
-                IF NEW.status = 'posted' THEN
-                    SELECT COUNT(*)
-                      INTO v_journal_count
-                      FROM journal_entries
-                     WHERE source_type = 'cash_transfer'
-                       AND source_id = OLD.id
-                       AND organization_id = OLD.organization_id
-                       AND organization_unit_id = OLD.organization_unit_id
-                       AND journal_code = 'cash_transfer_post'
-                       AND status = 'posted';
-
-                    IF v_journal_count <> 1 THEN
-                        SIGNAL SQLSTATE '45000'
-                            SET MESSAGE_TEXT = 'Cash transfer cannot be posted without its posted journal';
-                    END IF;
-                END IF;
-            END;$
-
-DROP TRIGGER IF EXISTS `trg_cash_transfers_guard_delete`$
-CREATE TRIGGER trg_cash_transfers_guard_delete
-            BEFORE DELETE ON cash_transfers
-            FOR EACH ROW
-            BEGIN
-                IF OLD.status = 'posted' THEN
-                    SIGNAL SQLSTATE '45000'
-                        SET MESSAGE_TEXT = 'Posted cash transfers cannot be deleted';
-                END IF;
-            END;$
-DELIMITER ;
-
-
--- Persistent in-app notification inbox (stored in cakra_apps).
-CREATE TABLE `notifications` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED DEFAULT NULL,
-  `recipient_user_id` bigint UNSIGNED NOT NULL,
-  `created_by` bigint UNSIGNED DEFAULT NULL,
-  `category` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `severity` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'info',
-  `title` varchar(180) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `message` varchar(1000) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `source_module` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `action_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `entity_type` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `entity_id` bigint UNSIGNED DEFAULT NULL,
-  `metadata` json DEFAULT NULL,
-  `dedupe_key` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `read_at` datetime DEFAULT NULL,
-  `archived_at` datetime DEFAULT NULL,
-  `expires_at` datetime DEFAULT NULL,
-  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_notifications_recipient_dedupe` (`organization_id`,`recipient_user_id`,`dedupe_key`),
-  KEY `idx_notifications_inbox` (`organization_id`,`recipient_user_id`,`archived_at`,`created_at`),
-  KEY `idx_notifications_unread` (`organization_id`,`recipient_user_id`,`read_at`,`archived_at`),
-  KEY `idx_notifications_unit` (`organization_id`,`organization_unit_id`,`recipient_user_id`),
-  KEY `idx_notifications_expiry` (`expires_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
