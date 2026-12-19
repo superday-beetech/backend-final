@@ -46,8 +46,9 @@ class MenuRenderer
             if ($childCount > 9) {
                 $twoCoulumn = 'two-column';
             }
-            // Divider by menu_url
-            if ($url === 'divider') {
+            // Divider flag is canonical; URL sentinel remains for legacy menu records.
+            $isDivider = !empty($item['is_divider']) || $url === 'divider';
+            if ($isDivider) {
                 $html .= $this->preset['item_divider_open']
                     . sprintf($this->preset['anchor_divider'], strtoupper($label  ?? ''))
                     . $this->preset['item_divider_close'];
