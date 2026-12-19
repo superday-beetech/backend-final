@@ -239,6 +239,7 @@ final class DraftUpdater
         $this->itemPersister->insert(
             $saleId,
             (int) $branch['organization_id'],
+            (int) $branch['unit_id'],
             $preparedItems,
             $now
         );
