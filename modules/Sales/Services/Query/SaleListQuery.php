@@ -91,10 +91,6 @@ final class SaleListQuery
         $builder->where('s.organization_id', $branch['organization_id'])
             ->whereIn('s.organization_unit_id', $units);
 
-        if ($this->policy->saleAccessPolicy === 'creator') {
-            $builder->where('s.created_by', $userId);
-        }
-
         $cashierScope = trim((string) ($filters['cashier_scope'] ?? ''));
         if ($cashierScope !== '' && $cashierScope !== 'mine') {
             throw new InvalidArgumentException('Cakupan riwayat kasir tidak valid.');
