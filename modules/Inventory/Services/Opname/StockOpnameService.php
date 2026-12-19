@@ -477,28 +477,6 @@ class StockOpnameService
 
             $this->commitTransaction();
 
-            $creatorId = (int) ($opname['created_by'] ?? 0);
-            if ($creatorId > 0) {
-                try {
-                    (new NotificationService())->createForUser([
-                        'organization_id' => $tenant['organization_id'],
-                        'organization_unit_id' => $tenant['organization_unit_id'],
-                        'recipient_user_id' => $creatorId,
-                        'created_by' => $userId,
-                        'category' => 'inventory',
-                        'severity' => 'success',
-                        'title' => 'Stock opname diposting',
-                        'message' => 'Stock Opname ' . (string) $opname['opname_number'] . ' telah diposting dan selisih stok telah diproses.',
-                        'source_module' => 'Inventory',
-                        'entity_type' => 'stock_opname',
-                        'entity_id' => $opnameId,
-                        'dedupe_key' => 'stock-opname-posted:' . $opnameId,
-                    ]);
-                } catch (Throwable $notificationError) {
-                    log_message('error', '[StockOpnameService] Notification failed: ' . $notificationError->getMessage());
-                }
-            }
-
             return [
                 'opname_id'     => $opnameId,
                 'updated_items' => count($normalizedItems),
@@ -850,6 +828,28 @@ class StockOpnameService
             }
 
             $this->commitTransaction();
+
+            $creatorId = (int) ($opname['created_by'] ?? 0);
+            if ($creatorId > 0) {
+                try {
+                    (new NotificationService())->createForUser([
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'recipient_user_id' => $creatorId,
+                        'created_by' => $userId,
+                        'category' => 'inventory',
+                        'severity' => 'success',
+                        'title' => 'Stock opname diposting',
+                        'message' => 'Stock Opname ' . (string) $opname['opname_number'] . ' telah diposting dan selisih stok telah diproses.',
+                        'source_module' => 'Inventory',
+                        'entity_type' => 'stock_opname',
+                        'entity_id' => $opnameId,
+                        'dedupe_key' => 'stock-opname-posted:' . $opnameId,
+                    ]);
+                } catch (Throwable $notificationError) {
+                    log_message('error', '[StockOpnameService] Notification failed: ' . $notificationError->getMessage());
+                }
+            }
 
             return [
                 'opname_id'     => $opnameId,
