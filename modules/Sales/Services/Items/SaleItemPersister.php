@@ -32,6 +32,12 @@ final class SaleItemPersister
         array $preparedItems,
         string $now
     ): void {
+        if ($organizationId < 1) {
+            throw new RuntimeException(
+                'Konteks organisasi tidak valid untuk item penjualan.'
+            );
+        }
+
         if ($preparedItems === []) {
             throw new RuntimeException(
                 'Tidak ada item yang dapat disimpan.'
@@ -41,6 +47,7 @@ final class SaleItemPersister
         $rows = [];
 
         foreach ($preparedItems as $item) {
+            $item['organization_id'] = $organizationId;
             $item['sale_id'] = $saleId;
             $item['created_at'] = $now;
             $item['updated_at'] = $now;
