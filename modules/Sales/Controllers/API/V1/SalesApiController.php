@@ -121,7 +121,8 @@ class SalesApiController extends ApiController
         try {
             $sale = $this->salesService->getSaleDetail(
                 $saleId,
-                $userId
+                $userId,
+                $this->request->getGet('cashier_scope') === 'mine'
             );
 
             if (!$sale) {
