@@ -1225,6 +1225,7 @@ class SalesApiController extends ApiController
             'date_to' => trim((string) ($this->request->getGet('date_to') ?? '')),
             'cashier_id' => $this->request->getGet('cashier_id'),
             'shift_id' => $this->request->getGet('shift_id'),
+            'cashier_scope' => $this->request->getGet('cashier_scope'),
             'page' => 1,
             'per_page' => 100,
         ];
