@@ -26,15 +26,13 @@ final class AddMenuDividerFlag extends Migration
                 'constraint' => 1,
                 'default'    => 0,
                 'null'       => false,
-                'after'      => 'description',
             ],
         ]);
     }
 
     public function down(): void
     {
-        if ($this->db->tableExists('menus') && $this->db->fieldExists('is_divider', 'menus')) {
-            $this->forge->dropColumn('menus', 'is_divider');
-        }
+        // Keep the field: it may already have existed in the base SQL dump
+        // before this compatibility migration was introduced.
     }
 }
