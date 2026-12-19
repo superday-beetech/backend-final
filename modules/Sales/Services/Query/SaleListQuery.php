@@ -120,7 +120,12 @@ final class SaleListQuery
 
         $cashierId = (int) ($filters['cashier_id'] ?? 0);
         if ($cashierId < 0) throw new InvalidArgumentException('Filter kasir tidak valid.');
-        if ($cashierId > 0) $builder->where('s.created_by', $cashierId);
+        if ($cashierId > 0) {
+            $builder->groupStart()
+                ->where('s.created_by', $cashierId)
+                ->orWhere('cs.cashier_user_id', $cashierId)
+                ->groupEnd();
+        }
 
         $shiftId = (int) ($filters['shift_id'] ?? 0);
         if ($shiftId < 0) throw new InvalidArgumentException('Filter shift tidak valid.');
