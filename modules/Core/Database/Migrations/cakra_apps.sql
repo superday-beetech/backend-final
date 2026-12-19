@@ -4385,6 +4385,37 @@ CREATE TRIGGER trg_cash_transfers_guard_delete
             END;$
 DELIMITER ;
 
+
+-- Persistent in-app notification inbox (stored in cakra_apps).
+CREATE TABLE `notifications` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED DEFAULT NULL,
+  `recipient_user_id` bigint UNSIGNED NOT NULL,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `category` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `severity` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'info',
+  `title` varchar(180) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `message` varchar(1000) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_module` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `entity_type` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `entity_id` bigint UNSIGNED DEFAULT NULL,
+  `metadata` json DEFAULT NULL,
+  `dedupe_key` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `read_at` datetime DEFAULT NULL,
+  `archived_at` datetime DEFAULT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_notifications_recipient_dedupe` (`organization_id`,`recipient_user_id`,`dedupe_key`),
+  KEY `idx_notifications_inbox` (`organization_id`,`recipient_user_id`,`archived_at`,`created_at`),
+  KEY `idx_notifications_unread` (`organization_id`,`recipient_user_id`,`read_at`,`archived_at`),
+  KEY `idx_notifications_unit` (`organization_id`,`organization_unit_id`,`recipient_user_id`),
+  KEY `idx_notifications_expiry` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
