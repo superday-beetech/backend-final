@@ -12,9 +12,8 @@ class CreatePharmacyPrescriptionEvents extends Migration
 
     public function up(): void
     {
-        if ($this->db->tableExists('prescription_events')) return;
-
-        $this->forge->addField([
+        if (!$this->db->tableExists('prescription_events')) {
+            $this->forge->addField([
             'id' => ['type' => 'BIGINT', 'unsigned' => true, 'auto_increment' => true],
             'prescription_id' => ['type' => 'BIGINT', 'unsigned' => true],
             'organization_id' => ['type' => 'BIGINT', 'unsigned' => true],
@@ -28,10 +27,11 @@ class CreatePharmacyPrescriptionEvents extends Migration
             'metadata' => ['type' => 'JSON', 'null' => true],
             'created_at' => ['type' => 'DATETIME'],
         ]);
-        $this->forge->addKey('id', true);
-        $this->forge->addKey(['organization_id', 'organization_unit_id', 'prescription_id'], false, false, 'idx_rx_events_tenant');
-        $this->forge->addKey(['event_type', 'created_at'], false, false, 'idx_rx_events_type_date');
-        $this->forge->createTable('prescription_events', true);
+            $this->forge->addKey('id', true);
+            $this->forge->addKey(['organization_id', 'organization_unit_id', 'prescription_id'], false, false, 'idx_rx_events_tenant');
+            $this->forge->addKey(['event_type', 'created_at'], false, false, 'idx_rx_events_type_date');
+            $this->forge->createTable('prescription_events', true);
+        }
 
         // Preserve a baseline timeline for prescriptions created before this
         // event ledger was introduced. Detailed historical actions are only
@@ -43,7 +43,14 @@ class CreatePharmacyPrescriptionEvents extends Migration
             SELECT id, organization_id, organization_unit_id, 'created',
                    NULL, 'pending', created_by,
                    'Riwayat awal resep (backfill).', COALESCE(created_at, NOW())
-            FROM prescriptions
+            FROM prescriptions p
+            WHERE NOT EXISTS (
+                SELECT 1 FROM prescription_events e
+                WHERE e.prescription_id = p.id
+                  AND e.organization_id = p.organization_id
+                  AND e.organization_unit_id = p.organization_unit_id
+                  AND e.event_type = 'created'
+            )
         ");
 
         $this->db->query("
@@ -55,8 +62,15 @@ class CreatePharmacyPrescriptionEvents extends Migration
                    'pending', status, COALESCE(reviewed_by, updated_by, created_by),
                    COALESCE(review_notes, rejection_reason, 'Riwayat pemeriksaan (backfill).'),
                    COALESCE(reviewed_at, updated_at, created_at, NOW())
-            FROM prescriptions
+            FROM prescriptions p
             WHERE reviewed_at IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM prescription_events e
+                  WHERE e.prescription_id = p.id
+                    AND e.organization_id = p.organization_id
+                    AND e.organization_unit_id = p.organization_unit_id
+                    AND e.event_type IN ('approved', 'rejected')
+              )
         ");
 
         $this->db->query("
@@ -66,8 +80,15 @@ class CreatePharmacyPrescriptionEvents extends Migration
             SELECT id, organization_id, organization_unit_id, 'dispensed',
                    'reviewed', 'dispensed', sale_id, COALESCE(dispensed_by, updated_by, created_by),
                    'Riwayat penyerahan (backfill).', COALESCE(dispensed_at, updated_at, created_at, NOW())
-            FROM prescriptions
+            FROM prescriptions p
             WHERE status = 'dispensed' AND sale_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM prescription_events e
+                  WHERE e.prescription_id = p.id
+                    AND e.organization_id = p.organization_id
+                    AND e.organization_unit_id = p.organization_unit_id
+                    AND e.event_type = 'dispensed'
+              )
         ");
     }
 
