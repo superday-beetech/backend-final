@@ -117,8 +117,20 @@ class SettingModel extends Model
 
         $existing = $builder->get()->getRowArray();
 
-        $serializedValue = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
-        $now             = date('Y-m-d H:i:s');
+        if (is_array($value) || is_object($value)) {
+            $serializedValue = json_encode(
+                $value,
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
+            );
+        } elseif (is_bool($value)) {
+            $serializedValue = $value ? '1' : '0';
+        } elseif (is_scalar($value) || $value === null) {
+            $serializedValue = (string) ($value ?? '');
+        } else {
+            throw new \\InvalidArgumentException('Tipe nilai setting tidak didukung.');
+        }
+
+        $now = date('Y-m-d H:i:s');
 
         if ($existing) {
             return (bool) $this->update($existing['id'], [
@@ -138,7 +150,7 @@ class SettingModel extends Model
             'class'           => '',
             'validation'      => '',
             'sort_order'      => 0,
-            'created_at'      => (string) time(),
+            'created_at'      => $now,
             'updated_at'      => $now,
             'updated_by'      => $updatedBy,
             'type'            => 'general',
