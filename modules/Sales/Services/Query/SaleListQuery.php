@@ -94,6 +94,17 @@ final class SaleListQuery
         if ($this->policy->saleAccessPolicy === 'creator') {
             $builder->where('s.created_by', $userId);
         }
+
+        $cashierScope = trim((string) ($filters['cashier_scope'] ?? ''));
+        if ($cashierScope !== '' && $cashierScope !== 'mine') {
+            throw new InvalidArgumentException('Cakupan riwayat kasir tidak valid.');
+        }
+        if ($cashierScope === 'mine') {
+            $builder->groupStart()
+                ->where('s.created_by', $userId)
+                ->orWhere('cs.cashier_user_id', $userId)
+                ->groupEnd();
+        }
         $dateFrom = trim((string) ($filters['date_from'] ?? ''));
         $dateTo = trim((string) ($filters['date_to'] ?? ''));
         foreach ([$dateFrom, $dateTo] as $date) {
