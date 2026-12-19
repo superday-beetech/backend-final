@@ -42,7 +42,7 @@ final class SaleDetailQuery
     /**
      * @param int $userId Kebijakan akses transaksi selalu diterapkan.
      */
-    public function execute(int $saleId, int $userId): ?array
+    public function execute(int $saleId, int $userId, bool $cashierOnly = false): ?array
     {
         $this->validator->assertPositiveId($userId, 'Pengguna');
 
@@ -75,6 +75,17 @@ final class SaleDetailQuery
         }
 
         $this->headerLocker->assertAccess($sale, $userId, false);
+
+        if ($cashierOnly) {
+            $cashierUserId = (int) ($sale['cashier_user_id'] ?? 0);
+            $creatorId = (int) ($sale['created_by'] ?? 0);
+            if ($creatorId !== $userId && $cashierUserId !== $userId) {
+                return null;
+            }
+            if (!in_array((string) ($sale['status'] ?? ''), ['posted', 'held'], true)) {
+                return null;
+            }
+        }
 
         $batchUnitCondition = $this->policy->allowUnassignedStock
             ? '(pb.organization_unit_id = ' . (int) $sale['organization_unit_id']
