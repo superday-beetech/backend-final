@@ -236,7 +236,12 @@ final class DraftUpdater
         }
 
         // Simpan ulang item dan biaya tambahan.
-        $this->itemPersister->insert($saleId, $preparedItems, $now);
+        $this->itemPersister->insert(
+            $saleId,
+            (int) $branch['organization_id'],
+            $preparedItems,
+            $now
+        );
         $this->chargeService->insert($saleId, $charges, $now);
 
         return $saleId;
