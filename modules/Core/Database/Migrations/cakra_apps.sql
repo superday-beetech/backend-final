@@ -882,6 +882,7 @@ CREATE TABLE `document_number_types` (
 
 INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `created_at`, `updated_at`) VALUES
 ('cash_transaction', 'CT', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
+('cash_transfer', 'CFT', 1, '2026-12-15 00:00:00', '2026-12-15 00:00:00'),
 ('checkout', 'CO', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
 ('customer_payment', 'CP', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
 ('distribution', 'DST', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
