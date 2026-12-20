@@ -22,7 +22,7 @@ CodeIgniter\Boot::bootConsole($pathsConfig);
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000011_AddInventoryTransferDestinationUnit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000012_GeneralizeInventoryLedger.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-14-000014_EnforceInventoryBalanceInvariants.php';
-require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000001_CreateInventoryAdjustments.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-20-000002_CreateInventoryAdjustments.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInventoryLocationHierarchy.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_ExpandInventoryLocationTypes.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000004_AddStockAdjustmentCancellationAudit.php';
