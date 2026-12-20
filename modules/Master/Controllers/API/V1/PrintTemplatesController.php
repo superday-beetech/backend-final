@@ -299,9 +299,9 @@ class PrintTemplatesController extends ApiController
         }
         if (
             array_key_exists('paper_type', $p) && $p['paper_type'] !== null
-            && ! in_array($p['paper_type'], ['a4', 'a5', '80mm', 'custom'], true)
+            && ! in_array($p['paper_type'], ['a4', 'a5', '58mm', '80mm', 'custom'], true)
         ) {
-            return "paper_type harus salah satu: a4, a5, 80mm, custom.";
+            return "paper_type harus salah satu: a4, a5, 58mm, 80mm, custom.";
         }
         foreach (['paper_config', 'design_json'] as $jf) {
             if (! array_key_exists($jf, $p)) {
