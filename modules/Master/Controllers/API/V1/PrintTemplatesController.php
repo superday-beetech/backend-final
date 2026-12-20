@@ -218,10 +218,20 @@ class PrintTemplatesController extends ApiController
 
         $dompdf = new \Dompdf\Dompdf();
         $dompdf->loadHtml($html);
-        $dompdf->setPaper(
-            ($paper['type'] ?? '') === '80mm' ? 'A7' : strtoupper((string) ($paper['type'] ?? 'A4')),
-            (string) ($paper['orientation'] ?? 'portrait')
-        );
+        $paperType = strtolower((string) ($paper['type'] ?? $template['paper_type'] ?? 'a4'));
+        if (in_array($paperType, ['58mm', '80mm'], true)) {
+            $widthMm = $paperType === '58mm' ? 58.0 : 80.0;
+            $rowCount = count($design['rows'] ?? []);
+            $itemCount = count($data['sale']['items'] ?? $data['items'] ?? []);
+            $blockCount = 0;
+            foreach (($design['rows'] ?? []) as $row) {
+                foreach (($row['columns'] ?? []) as $column) $blockCount += count($column['blocks'] ?? []);
+            }
+            $heightMm = max(100.0, min(1000.0, 28 + ($rowCount * 8) + ($blockCount * 5) + ($itemCount * 8)));
+            $dompdf->setPaper([0, 0, $widthMm * 72 / 25.4, $heightMm * 72 / 25.4]);
+        } else {
+            $dompdf->setPaper(strtoupper($paperType ?: 'A4'), (string) ($paper['orientation'] ?? 'portrait'));
+        }
         $dompdf->render();
 
         return $this->response
