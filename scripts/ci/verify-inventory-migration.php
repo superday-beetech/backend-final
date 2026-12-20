@@ -26,6 +26,7 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000001_Create
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInventoryLocationHierarchy.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_ExpandInventoryLocationTypes.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000004_AddStockAdjustmentCancellationAudit.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-20-000001_EnsureInventoryBatchScopeProcedure.php';
 
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
@@ -36,6 +37,11 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000004_AddSto
 (new Modules\Core\Database\Migrations\AddStockAdjustmentCancellationAudit())->up();
 
 $apps = Config\Database::connect('apps');
+
+// Exercise recovery on an installation whose legacy triggers survived but
+// whose referenced routine was omitted from the database export.
+$apps->query('DROP PROCEDURE IF EXISTS sp_assert_batch_scope');
+(new Modules\Core\Database\Migrations\EnsureInventoryBatchScopeProcedure())->up();
 
 if (!$apps->tableExists('stock_adjustments') || !$apps->tableExists('stock_adjustment_items')) {
     throw new RuntimeException('Stock adjustment migration did not create its document tables.');
