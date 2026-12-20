@@ -225,10 +225,14 @@ class PrintTemplatesController extends ApiController
         $dompdf = new \Dompdf\Dompdf();
         $dompdf->loadHtml($html);
         $paperType = strtolower((string) ($paper['type'] ?? $template['paper_type'] ?? 'a4'));
-        if ($paperType === 'custom' && ($template['type'] ?? '') === 'label') {
+        if ($paperType === 'custom' && (($template['type'] ?? '') === 'label' || ($paper['unit'] ?? '') === 'px')) {
             $widthPt = max(1.0, (float) ($paper['width'] ?? 378) * 0.75);
             $heightPt = max(1.0, (float) ($paper['height'] ?? 567) * 0.75);
             $dompdf->setPaper([0, 0, $widthPt, $heightPt]);
+        } elseif (in_array($paperType, ['custom', 'label'], true)) {
+            $widthMm = max(20.0, min(300.0, (float) ($paper['width'] ?? 100)));
+            $heightMm = max(20.0, min(1000.0, (float) ($paper['height'] ?? 150)));
+            $dompdf->setPaper([0, 0, $widthMm * 72 / 25.4, $heightMm * 72 / 25.4]);
         } elseif (in_array($paperType, ['58mm', '80mm'], true)) {
             $widthMm = $paperType === '58mm' ? 58.0 : 80.0;
             $rowCount = count($design['rows'] ?? []);
