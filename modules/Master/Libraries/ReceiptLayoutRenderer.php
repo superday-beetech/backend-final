@@ -45,7 +45,15 @@ final class ReceiptLayoutRenderer
         $align = in_array(($props['align'] ?? 'left'), ['left', 'center', 'right'], true) ? $props['align'] : 'left';
         $fontSize = max(7, min(24, (float) ($props['fontSize'] ?? 10)));
         $weight = !empty($props['bold']) ? '700' : '400';
-        $style = 'text-align:' . $align . ';font-size:' . $fontSize . 'px;font-weight:' . $weight . ';white-space:pre-wrap;overflow-wrap:anywhere;';
+        $fontFamily = strtolower(trim((string) ($props['fontFamily'] ?? 'sans-serif')));
+        $fontFamilies = [
+            'monospace' => 'monospace',
+            'sans-serif' => 'Arial, Helvetica, sans-serif',
+            'serif' => 'Georgia, "Times New Roman", serif',
+            'cursive' => 'cursive',
+        ];
+        $fontFamilyCss = $fontFamilies[$fontFamily] ?? $fontFamilies['sans-serif'];
+        $style = 'text-align:' . $align . ';font-family:' . $fontFamilyCss . ';font-size:' . $fontSize . 'px;font-weight:' . $weight . ';white-space:pre-wrap;overflow-wrap:anywhere;';
         $sale = is_array($data['sale'] ?? null) ? $data['sale'] : [];
         $items = is_array($sale['items'] ?? null) ? $sale['items'] : (is_array($data['items'] ?? null) ? $data['items'] : []);
 
