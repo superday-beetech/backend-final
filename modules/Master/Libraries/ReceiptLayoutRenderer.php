@@ -43,16 +43,16 @@ final class ReceiptLayoutRenderer
         $type = (string) ($block['type'] ?? 'text');
         $props = is_array($block['props'] ?? null) ? $block['props'] : [];
         $align = in_array(($props['align'] ?? 'left'), ['left', 'center', 'right'], true) ? $props['align'] : 'left';
-        $fontSize = max(7, min(24, (float) ($props['fontSize'] ?? 10)));
+        $fontSize = max(7, min(36, (float) ($props['fontSize'] ?? 13)));
         $weight = !empty($props['bold']) ? '700' : '400';
-        $fontFamily = strtolower(trim((string) ($props['fontFamily'] ?? 'sans-serif')));
+        $fontFamily = strtolower(trim((string) ($props['fontFamily'] ?? 'monospace')));
         $fontFamilies = [
             'monospace' => 'monospace',
             'sans-serif' => 'Arial, Helvetica, sans-serif',
             'serif' => 'Georgia, "Times New Roman", serif',
             'cursive' => 'cursive',
         ];
-        $fontFamilyCss = $fontFamilies[$fontFamily] ?? $fontFamilies['sans-serif'];
+        $fontFamilyCss = $fontFamilies[$fontFamily] ?? $fontFamilies['monospace'];
         $style = 'text-align:' . $align . ';font-family:' . $fontFamilyCss . ';font-size:' . $fontSize . 'px;font-weight:' . $weight . ';white-space:pre-wrap;overflow-wrap:anywhere;';
         $sale = is_array($data['sale'] ?? null) ? $data['sale'] : [];
         $items = is_array($sale['items'] ?? null) ? $sale['items'] : (is_array($data['items'] ?? null) ? $data['items'] : []);
@@ -60,14 +60,14 @@ final class ReceiptLayoutRenderer
         switch ($type) {
             case 'company':
                 $value = (string) ($props['text'] ?? $data['company']['name'] ?? $data['workspace'] ?? 'ACN');
-                return '<div style="' . $style . '">' . nl2br(esc($value)) . '</div>';
+                return '<div style="' . $style . '">' . esc($value) . '</div>';
             case 'text':
-                return '<div style="' . $style . '">' . nl2br(esc((string) ($props['text'] ?? $block['label'] ?? ''))) . '</div>';
+                return '<div style="' . $style . '">' . esc((string) ($props['text'] ?? $block['label'] ?? '')) . '</div>';
             case 'logo':
                 $url = trim((string) ($props['url'] ?? ''));
                 return $url === '' ? '' : '<div style="text-align:' . $align . ';"><img src="' . esc($url) . '" alt="Logo" style="max-width:100%;max-height:18mm;object-fit:contain;"></div>';
             case 'divider':
-                $border = ($props['style'] ?? 'solid') === 'dashed' ? 'dashed' : 'solid';
+                $border = in_array(($props['style'] ?? 'solid'), ['solid', 'dashed', 'dotted', 'double'], true) ? $props['style'] : 'solid';
                 return '<hr style="border:0;border-top:.3mm ' . $border . ' #111;margin:2mm 0;">';
             case 'spacer':
                 $height = max(0, min(50, (float) ($props['height'] ?? 12)));
@@ -80,9 +80,9 @@ final class ReceiptLayoutRenderer
                     'Shift' => $sale['cashier_shift_number'] ?? '-',
                 ]);
             case 'customer':
-                return $this->pairs(['Pelanggan' => $sale['customer_name'] ?? 'Umum']);
+                return '<div style="' . $style . '">' . $this->pairs(['Pelanggan' => $sale['customer_name'] ?? 'Umum']) . '</div>';
             case 'items_table':
-                $html = '<div style="display:grid;gap:2mm;">';
+                $html = '<div style="' . $style . '"><div style="display:grid;gap:2mm;">';
                 foreach ($items as $item) {
                     $name = (string) ($item['product_name'] ?? ('Produk #' . ($item['product_id'] ?? '')));
                     $qty = (string) ($item['quantity'] ?? 0);
@@ -117,7 +117,7 @@ final class ReceiptLayoutRenderer
                 $balance = max(0, (float) ($sale['total_amount'] ?? 0) - (float) ($sale['paid_amount'] ?? 0));
                 if ($balance > 0) $paymentRows['Sisa piutang'] = $this->money($balance);
                 if (!empty($sale['reference_number'])) $paymentRows['Referensi'] = (string) $sale['reference_number'];
-                return $html . $this->pairs($paymentRows);
+                return '<div style="' . $style . '">' . $html . $this->pairs($paymentRows) . '</div>';
             case 'barcode':
                 $value = trim((string) ($props['value'] ?? ''));
                 if ($value === '') $value = (string) ($sale['sale_number'] ?? '');
