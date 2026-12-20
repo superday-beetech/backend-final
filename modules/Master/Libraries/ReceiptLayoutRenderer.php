@@ -73,12 +73,12 @@ final class ReceiptLayoutRenderer
                 $height = max(0, min(50, (float) ($props['height'] ?? 12)));
                 return '<div style="height:' . $height . 'px;"></div>';
             case 'sale_info':
-                return $this->pairs([
+                return '<div style="' . $style . '">' . $this->pairs([
                     'No. Transaksi' => $sale['sale_number'] ?? '-',
                     'Tanggal' => $sale['sale_date'] ?? $sale['created_at'] ?? '-',
                     'Kasir' => $sale['cashier_name'] ?? $data['cashier']['name'] ?? '-',
                     'Shift' => $sale['cashier_shift_number'] ?? '-',
-                ]);
+                ]) . '</div>';
             case 'customer':
                 return '<div style="' . $style . '">' . $this->pairs(['Pelanggan' => $sale['customer_name'] ?? 'Umum']) . '</div>';
             case 'items_table':
