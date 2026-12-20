@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Sales\Services;
 
+use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
@@ -14,8 +15,13 @@ final class CashierShiftService
 {
     private $db;
 
-    public function __construct()
+    public function __construct(?BaseConnection $connection = null)
     {
+        if ($connection !== null) {
+            $this->db = $connection;
+            return;
+        }
+
         $config = config(DatabaseConnect::class);
         $this->db = Database::connect($config->con);
     }
