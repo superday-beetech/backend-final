@@ -1704,6 +1704,30 @@ CREATE TABLE `prescription_items` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `prescription_events`
+--
+
+CREATE TABLE `prescription_events` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `prescription_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `event_type` varchar(40) NOT NULL,
+  `from_status` varchar(30) DEFAULT NULL,
+  `to_status` varchar(30) DEFAULT NULL,
+  `sale_id` bigint UNSIGNED DEFAULT NULL,
+  `actor_id` bigint UNSIGNED DEFAULT NULL,
+  `notes` text,
+  `metadata` json DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_rx_events_tenant` (`organization_id`,`organization_unit_id`,`prescription_id`),
+  KEY `idx_rx_events_type_date` (`event_type`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `print_templates`
 --
 
