@@ -26,6 +26,7 @@ class PrintTemplatesController extends ApiController
     {
         $organizationId = $this->currentOrganizationId();
         if ($organizationId === null) return $this->apiFail('Konteks organisasi aktif tidak ditemukan.', 422);
+        $this->ensurePosDefault($organizationId);
         $rows = $this->model
             ->select('id, name, type, paper_type, paper_config, design_json, is_default, is_active, created_by, created_at, updated_at')
             ->groupStart()->where('organization_id', $organizationId)->orWhere('organization_id', null)->groupEnd()
@@ -245,6 +246,51 @@ class PrintTemplatesController extends ApiController
         }
         $db->transCommit();
         return $this->respond(['data' => $this->findOwnedTemplate((int) $id)]);
+    }
+
+    private function ensurePosDefault(int $organizationId): void
+    {
+        $existing = $this->model->where('organization_id', $organizationId)
+            ->where('type', 'pos')->where('paper_type', '80mm')
+            ->where('is_default', 1)->where('is_active', 1)->first();
+        if ($existing !== null) return;
+
+        $userId = $this->currentUserId();
+        if ($userId === null) return;
+        $design = [
+            'version' => 2,
+            'rows' => [[
+                'id' => 'default-row',
+                'columns' => [[
+                    'id' => 'default-column',
+                    'blocks' => [
+                        ['id' => 'default-logo', 'type' => 'logo', 'label' => 'Logo', 'props' => ['url' => '', 'align' => 'center']],
+                        ['id' => 'default-company', 'type' => 'company', 'label' => 'Nama Usaha', 'props' => ['text' => 'ACN', 'align' => 'center', 'bold' => true, 'fontSize' => 16]],
+                        ['id' => 'default-divider-1', 'type' => 'divider', 'label' => 'Pemisah', 'props' => ['style' => 'dashed']],
+                        ['id' => 'default-sale', 'type' => 'sale_info', 'label' => 'Informasi Transaksi', 'props' => ['align' => 'left']],
+                        ['id' => 'default-customer', 'type' => 'customer', 'label' => 'Pelanggan', 'props' => ['align' => 'left']],
+                        ['id' => 'default-items', 'type' => 'items_table', 'label' => 'Rincian Barang', 'props' => []],
+                        ['id' => 'default-totals', 'type' => 'totals', 'label' => 'Total', 'props' => ['align' => 'right']],
+                        ['id' => 'default-divider-2', 'type' => 'divider', 'label' => 'Pemisah', 'props' => ['style' => 'dashed']],
+                        ['id' => 'default-footer', 'type' => 'text', 'label' => 'Terima kasih telah berbelanja.', 'props' => ['text' => 'Terima kasih telah berbelanja. Simpan struk ini sebagai bukti transaksi.', 'align' => 'center', 'fontSize' => 10]],
+                    ],
+                ]],
+            ]],
+            'paperSettings' => ['size' => '80mm', 'width' => 80, 'padding' => 3],
+        ];
+
+        $this->model->insert([
+            'organization_id' => $organizationId,
+            'name' => 'Struk POS Standar 80mm',
+            'type' => 'pos',
+            'paper_type' => '80mm',
+            'paper_config' => ['type' => '80mm', 'width' => 80, 'padding' => 3, 'orientation' => 'portrait'],
+            'design_json' => $design,
+            'is_default' => 1,
+            'is_active' => 1,
+            'created_by' => $userId,
+            'updated_by' => $userId,
+        ]);
     }
 
     private function findVisibleTemplate(int $id): ?array
