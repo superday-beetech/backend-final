@@ -165,13 +165,12 @@ class PrintTemplatesController extends ApiController
         $design = $this->decodeJson($template['design_json'] ?? '{}');
         $paper  = $this->decodeJson($template['paper_config'] ?? '{}');
 
-        $renderer = new HtmlRenderer(new TemplateBindingResolver());
-        $html = $renderer->render(
-            $paper,
-            $design['elements'] ?? [],
-            $data,
-            $design['logo'] ?? null       // ← TAMBAH
-        );
+        if (is_array($design['rows'] ?? null)) {
+            $html = (new \\Modules\\Master\\Libraries\\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
+        } else {
+            $renderer = new HtmlRenderer(new TemplateBindingResolver());
+            $html = $renderer->render($paper, $design['elements'] ?? [], $data, $design['logo'] ?? null);
+        }
 
         return $this->response
             ->setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -195,8 +194,12 @@ class PrintTemplatesController extends ApiController
         $design = $this->decodeJson($template['design_json'] ?? '{}');
         $paper  = $this->decodeJson($template['paper_config'] ?? '{}');
 
-        $renderer = new HtmlRenderer(new TemplateBindingResolver());
-        $inner = $renderer->render($paper, $design['elements'] ?? [], $data);
+        if (is_array($design['rows'] ?? null)) {
+            $inner = (new \\Modules\\Master\\Libraries\\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
+        } else {
+            $renderer = new HtmlRenderer(new TemplateBindingResolver());
+            $inner = $renderer->render($paper, $design['elements'] ?? [], $data);
+        }
         $html = '<!DOCTYPE html><html><head><meta charset="utf-8">'
             . '<style>@page { margin: 0; } body { margin: 0; }</style>'
             . '</head><body>' . $inner . '</body></html>';
@@ -390,10 +393,17 @@ class PrintTemplatesController extends ApiController
     }
     private function resolveContextData(array $query): array
     {
-        $data = [];
-        // Sesuaikan: ambil dari model berdasarkan query param
-        // if (! empty($query['patient_id'])) $data['patient'] = model(PatientModel::class)->find($query['patient_id']);
-        // if (! empty($query['invoice_id'])) $data['invoice'] = model(InvoiceModel::class)->find($query['invoice_id']);
-        return $data;
+        if (empty($query['sale_id'])) return [];
+        $userId = $this->currentUserId();
+        if ($userId === null) return [];
+        try {
+            $sale = \\Modules\\Sales\\Services\\SalesServiceFactory::build()
+                ->getSaleDetail((int) $query['sale_id'], $userId);
+            if (!is_array($sale)) return [];
+            return ['sale' => $sale, 'items' => $sale['items'] ?? []];
+        } catch (\\Throwable $e) {
+            log_message('warning', '[PrintTemplatesController] Failed to resolve POS sale context: ' . $e->getMessage());
+            return [];
+        }
     }
 }
