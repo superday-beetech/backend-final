@@ -544,6 +544,21 @@ final class StockAllocator
                 }
                 $this->recordLayerConsumptions($consumedLayers, (int) $this->db->insertID());
 
+                if (($inventoryPolicy['tracking_method'] ?? null) === 'serial') {
+                    $serialUpdated = $this->db->table('inventory_serials')
+                        ->where('organization_id', $saleOrgId)
+                        ->where('organization_unit_id', $saleUnitId)
+                        ->where('product_id', $productId)
+                        ->where('batch_id', (int) $batch['id'])
+                        ->where('location_id', $locationId)
+                        ->where('status', 'in_stock')
+                        ->update(['status' => 'sold', 'location_id' => null]);
+
+                    if (!$serialUpdated || $this->db->affectedRows() !== 1) {
+                        throw new RuntimeException('Identitas serial tidak ditemukan atau sudah berubah saat penjualan diposting.');
+                    }
+                }
+
                 $remainingQuantity = round(
                     $remainingQuantity - $allocated,
                     3
