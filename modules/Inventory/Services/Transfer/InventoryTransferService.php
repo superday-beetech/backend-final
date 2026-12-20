@@ -406,6 +406,24 @@ class InventoryTransferService
                         (string) $layer['received_at'],
                         $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null
                     );
+
+                    // Persist the valuation-layer lineage for this transfer item.
+                    // The row is written in the same transaction as balance changes,
+                    // so a failed transfer cannot leave an orphan lineage record.
+                    $lineageInserted = $this->db->table('inventory_transfer_item_layers')->insert([
+                        'transfer_item_id' => (int) $item['id'],
+                        'organization_id' => $tenant['organization_id'],
+                        'batch_id' => $batchId,
+                        'destination_batch_id' => $batchId,
+                        'quantity' => round($layerQuantity, 3),
+                        'unit_cost' => round($receiveCost, 6),
+                        'received_at' => (string) $layer['received_at'],
+                        'expired_at' => $layer['expired_at'] !== null ? (string) $layer['expired_at'] : null,
+                        'created_at' => date('Y-m-d H:i:s'),
+                    ]);
+                    if (!$lineageInserted) {
+                        throw new RuntimeException('Gagal mencatat lineage layer transfer inventory.');
+                    }
                 }
 
                 $transferUnitCost = $transferredQuantity > 0
