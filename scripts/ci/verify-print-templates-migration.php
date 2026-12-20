@@ -58,7 +58,8 @@ $firstId = (int) $apps->insertID();
 
 $duplicateRejected = false;
 try {
-    $apps->table('print_templates')->insert(array_merge($base, ['name' => 'Duplicate default']));
+    $duplicateResult = $apps->table('print_templates')->insert(array_merge($base, ['name' => 'Duplicate default']));
+    $duplicateRejected = $duplicateResult === false;
 } catch (Throwable) {
     $duplicateRejected = true;
 }
