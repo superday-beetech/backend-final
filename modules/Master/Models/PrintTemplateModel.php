@@ -35,7 +35,7 @@ class PrintTemplateModel extends MasterModel
     protected $validationRules = [
         'name'       => 'required|max_length[100]',
         'type'       => 'required|max_length[50]',
-        'paper_type' => 'required|in_list[a4,a5,80mm,custom]',
+        'paper_type' => 'required|in_list[a4,a5,58mm,80mm,custom]',
     ];
 
     protected $validationMessages = [];
