@@ -24,10 +24,14 @@ class PrintTemplatesController extends ApiController
 
     public function index()
     {
+        $organizationId = $this->currentOrganizationId();
+        if ($organizationId === null) return $this->apiFail('Konteks organisasi aktif tidak ditemukan.', 422);
         $rows = $this->model
-            ->select('id, name, type, paper_type, created_by, created_at, updated_at')
-            ->orderBy('updated_at', 'DESC')->findAll();
-        return $this->respond(['data' => $rows]);
+            ->select('id, name, type, paper_type, paper_config, design_json, is_default, is_active, created_by, created_at, updated_at')
+            ->groupStart()->where('organization_id', $organizationId)->orWhere('organization_id', null)->groupEnd()
+            ->where('is_active', 1)
+            ->orderBy('is_default', 'DESC')->orderBy('updated_at', 'DESC')->findAll();
+        return $this->respond(['data' => array_map(fn (array $row): array => $this->hydrateRow($row), $rows)]);
     }
 
     public function show($id = null)
@@ -65,8 +69,14 @@ class PrintTemplatesController extends ApiController
             return $this->apiFail('User tidak terautentikasi.', 401);
         }
 
+        $organizationId = $this->currentOrganizationId();
+        if ($organizationId === null) return $this->apiFail('Konteks organisasi aktif tidak ditemukan.', 422);
         $payload = $this->encodeJsonFields($payload);
+        $payload['organization_id'] = $organizationId;
+        $payload['is_active'] = 1;
+        $payload['is_default'] = 0;
         $payload['created_by'] = $userId;
+        $payload['updated_by'] = $userId;
 
         $id = $this->model->insert($payload);
         if ($id === false) {
