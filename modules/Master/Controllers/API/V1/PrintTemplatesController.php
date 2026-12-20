@@ -233,7 +233,7 @@ class PrintTemplatesController extends ApiController
             return $this->apiFail('Default POS wajib menggunakan tipe POS dan kertas standar 80mm.', 422);
         }
 
-        $db = $this->model->db;
+        $db = \\Config\\Database::connect('apps');
         $db->transBegin();
         $db->table('print_templates')
             ->where('organization_id', $this->currentOrganizationId())
