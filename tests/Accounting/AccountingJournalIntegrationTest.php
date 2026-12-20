@@ -42,7 +42,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::dropAccountingSchema();
 
         self::runMigration('2026-12-13-000002_CreateAccountingCore.php', 'Modules\Core\Database\Migrations\CreateAccountingCore');
-        self::runMigration('2026-12-20-000003_CreateAccountTypes.php', 'Modules\Core\Database\Migrations\CreateAccountTypes');
+        self::runMigration('2026-12-14-000001_CreateAccountTypes.php', 'Modules\Core\Database\Migrations\CreateAccountTypes');
 
         // Simulate an already-recorded legacy account type seed that predates
         // contra_revenue. The dedicated migration repairs it before COA
