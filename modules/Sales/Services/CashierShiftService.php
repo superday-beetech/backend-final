@@ -14,8 +14,13 @@ final class CashierShiftService
 {
     private $db;
 
-    public function __construct()
+    public function __construct(?BaseConnection $connection = null)
     {
+        if ($connection !== null) {
+            $this->db = $connection;
+            return;
+        }
+
         $config = config(DatabaseConnect::class);
         $this->db = Database::connect($config->con);
     }
