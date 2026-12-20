@@ -35,7 +35,7 @@ class PrintTemplatesController extends ApiController
         if ($id === null || ! ctype_digit((string) $id)) {
             return $this->apiFail('ID tidak valid.', 422);
         }
-        $row = $this->model->find($id);
+        $row = $this->findVisibleTemplate((int) $id);
         if ($row === null) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
@@ -73,7 +73,7 @@ class PrintTemplatesController extends ApiController
             return $this->apiFail('Gagal menyimpan template.', 422, ['errors' => $this->model->errors()]);
         }
 
-        $row = $this->model->find($id);
+        $row = $this->findOwnedTemplate((int) $id);
         if ($row === null) {
             return $this->apiFail('Gagal memuat data setelah disimpan.', 500);
         }
@@ -85,7 +85,7 @@ class PrintTemplatesController extends ApiController
         if ($id === null || ! ctype_digit((string) $id)) {
             return $this->apiFail('ID tidak valid.', 422);
         }
-        if ($this->model->find($id) === null) {
+        if (!$this->findOwnedTemplate((int) $id)) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
 
@@ -110,7 +110,7 @@ class PrintTemplatesController extends ApiController
         if (! $this->model->update($id, $payload)) {
             return $this->apiFail('Gagal memperbarui template.', 422, ['errors' => $this->model->errors()]);
         }
-        $row = $this->model->find($id);
+        $row = $this->findOwnedTemplate((int) $id);
         if ($row === null) {
             return $this->apiFail('Gagal memuat data setelah diperbarui.', 500);
         }
@@ -138,7 +138,7 @@ class PrintTemplatesController extends ApiController
         if ($id === null || ! ctype_digit((string) $id)) {
             return $this->apiFail('ID tidak valid.', 422);
         }
-        $template = $this->model->find($id);
+        $template = $this->findVisibleTemplate((int) $id);
         if ($template === null) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
@@ -168,7 +168,7 @@ class PrintTemplatesController extends ApiController
         if ($id === null || ! ctype_digit((string) $id)) {
             return $this->apiFail('ID tidak valid.', 422);
         }
-        $template = $this->model->find($id);
+        $template = $this->findVisibleTemplate((int) $id);
         if ($template === null) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
@@ -197,6 +197,65 @@ class PrintTemplatesController extends ApiController
             ->setHeader('Content-Type', 'application/pdf')
             ->setHeader('Content-Disposition', 'inline; filename="template-' . $id . '.pdf"')
             ->setBody($dompdf->output());
+    }
+
+
+    /** Set the single POS default for the active organization. */
+    public function setDefault($id = null)
+    {
+        if ($id === null || !ctype_digit((string) $id)) {
+            return $this->apiFail('ID tidak valid.', 422);
+        }
+        $row = $this->findOwnedTemplate((int) $id);
+        if ($row === null) {
+            return $this->apiFail('Template tidak ditemukan.', 404);
+        }
+        if (strtolower((string) ($row['type'] ?? '')) !== 'pos' || strtolower((string) ($row['paper_type'] ?? '')) !== '80mm') {
+            return $this->apiFail('Default POS wajib menggunakan tipe POS dan kertas standar 80mm.', 422);
+        }
+
+        $db = $this->model->db;
+        $db->transBegin();
+        $db->table('print_templates')
+            ->where('organization_id', $this->currentOrganizationId())
+            ->where('type', 'pos')
+            ->update(['is_default' => 0]);
+        $db->table('print_templates')
+            ->where('id', (int) $id)
+            ->where('organization_id', $this->currentOrganizationId())
+            ->update(['is_default' => 1, 'updated_by' => $this->currentUserId(), 'updated_at' => date('Y-m-d H:i:s')]);
+        if ($db->transStatus() === false) {
+            $db->transRollback();
+            return $this->apiFail('Gagal menetapkan template default.', 500);
+        }
+        $db->transCommit();
+        return $this->respond(['data' => $this->findOwnedTemplate((int) $id)]);
+    }
+
+    private function findVisibleTemplate(int $id): ?array
+    {
+        $organizationId = $this->currentOrganizationId();
+        if ($organizationId === null) return null;
+        return $this->model->groupStart()
+            ->where('organization_id', $organizationId)
+            ->orWhere('organization_id', null)
+            ->groupEnd()->where('id', $id)->first();
+    }
+
+    private function findOwnedTemplate(int $id): ?array
+    {
+        $organizationId = $this->currentOrganizationId();
+        if ($organizationId === null) return null;
+        return $this->model->where('id', $id)->where('organization_id', $organizationId)->first();
+    }
+
+    private function currentOrganizationId(): ?int
+    {
+        $userId = $this->currentUserId();
+        if ($userId === null) return null;
+        $context = (new \\Modules\\Core\\Services\\OrganizationContextResolver())->resolve($userId);
+        $id = (int) ($context['organization_id'] ?? $context['organization']['id'] ?? 0);
+        return $id > 0 ? $id : null;
     }
 
     // ---------- helpers ----------
