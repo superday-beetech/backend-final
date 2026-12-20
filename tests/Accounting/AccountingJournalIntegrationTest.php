@@ -50,7 +50,7 @@ final class AccountingJournalIntegrationTest extends TestCase
         self::$db->table('account_types')
             ->where('code', 'contra_revenue')
             ->delete();
-        self::runMigration('2026-12-20-000004_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
+        self::runMigration('2026-12-14-000002_AddContraRevenueAccountType.php', 'Modules\Core\Database\Migrations\AddContraRevenueAccountType');
         self::runMigration('2026-12-14-000003_AddAccountTypeIdToChartOfAccounts.php', 'Modules\Core\Database\Migrations\AddAccountTypeIdToChartOfAccounts');
 
         // Simulate an existing installation where the master table and legacy
