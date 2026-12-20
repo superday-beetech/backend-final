@@ -212,6 +212,24 @@ final class SalePoster
             );
         }
 
+        // Permanent business audit record, committed atomically with sale posting.
+        $auditInserted = $this->db->table('sales_audit_logs')->insert([
+            'sale_id' => $saleId,
+            'action' => 'posted',
+            'old_status' => 'draft',
+            'new_status' => 'posted',
+            'user_id' => $userId,
+            'payload' => json_encode([
+                'paid_amount' => $paidAmount,
+                'payment_method' => $paymentMethod,
+                'cashier_shift_id' => (int) $cashierShift['id'],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'created_at' => $now,
+        ]);
+        if (!$auditInserted) {
+            throw new RuntimeException('Gagal mencatat audit posting penjualan.');
+        }
+
         if ($paidAmount > 0) {
             $this->paymentRecorder->record(
                 $sale,
