@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Modules\Master\Libraries;
 
+use Picqer\Barcode\Renderers\PngRenderer;
+use Picqer\Barcode\Types\TypeCode128;
+use Endroid\QrCode\QrCode;
+use Endroid\QrCode\Writer\PngWriter;
+
 /**
  * Flow renderer for the row/column receipt designer schema.
  * Keeps the designer JSON as the source of truth instead of requiring a second
@@ -91,13 +96,40 @@ final class ReceiptLayoutRenderer
                 ]);
                 return $html;
             case 'barcode':
-                $value = (string) ($props['value'] ?? $sale['sale_number'] ?? '');
-                return $value === '' ? '' : '<div style="text-align:center;letter-spacing:.08em;padding:2mm 0;">' . esc($value) . '</div>';
+                $value = trim((string) ($props['value'] ?? ''));
+                if ($value === '') $value = (string) ($sale['sale_number'] ?? '');
+                return $this->barcode($value);
             case 'qr_code':
-                $value = (string) ($props['value'] ?? $sale['sale_number'] ?? '');
-                return $value === '' ? '' : '<div style="text-align:center;padding:2mm 0;">QR · ' . esc($value) . '</div>';
+                $value = trim((string) ($props['value'] ?? ''));
+                if ($value === '') $value = (string) ($sale['sale_number'] ?? '');
+                return $this->qrCode($value);
             default:
                 return '<div style="' . $style . '">' . esc((string) ($block['label'] ?? '')) . '</div>';
+        }
+    }
+
+    private function barcode(string $value): string
+    {
+        if ($value === '') return '';
+        try {
+            $barcode = (new TypeCode128())->getBarcode($value);
+            $png = (new PngRenderer())->render($barcode, (int) ($barcode->getWidth() * 2), 120);
+            $uri = 'data:image/png;base64,' . base64_encode($png);
+            return '<div style="text-align:center;padding:2mm 0;"><img src="' . $uri . '" alt="Barcode" style="max-width:100%;height:12mm;object-fit:contain;"></div>';
+        } catch (\Throwable $e) {
+            return '<div style="text-align:center;">' . esc($value) . '</div>';
+        }
+    }
+
+    private function qrCode(string $value): string
+    {
+        if ($value === '') return '';
+        try {
+            $code = new QrCode($value, size: 240);
+            $uri = (new PngWriter())->write($code)->getDataUri();
+            return '<div style="text-align:center;padding:2mm 0;"><img src="' . $uri . '" alt="QR Code" style="width:22mm;height:22mm;"></div>';
+        } catch (\Throwable $e) {
+            return '<div style="text-align:center;">' . esc($value) . '</div>';
         }
     }
 
