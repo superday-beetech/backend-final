@@ -282,18 +282,30 @@ class PrintTemplatesController extends ApiController
             'paperSettings' => ['size' => '80mm', 'width' => 80, 'padding' => 3],
         ];
 
-        $this->model->insert([
-            'organization_id' => $organizationId,
-            'name' => 'Struk POS Standar 80mm',
-            'type' => 'pos',
-            'paper_type' => '80mm',
-            'paper_config' => ['type' => '80mm', 'width' => 80, 'padding' => 3, 'orientation' => 'portrait'],
-            'design_json' => $design,
-            'is_default' => 1,
-            'is_active' => 1,
-            'created_by' => $userId,
-            'updated_by' => $userId,
-        ]);
+        try {
+            $inserted = $this->model->insert([
+                'organization_id' => $organizationId,
+                'name' => 'Struk POS Standar 80mm',
+                'type' => 'pos',
+                'paper_type' => '80mm',
+                'paper_config' => ['type' => '80mm', 'width' => 80, 'padding' => 3, 'orientation' => 'portrait'],
+                'design_json' => $design,
+                'is_default' => 1,
+                'is_active' => 1,
+                'created_by' => $userId,
+                'updated_by' => $userId,
+            ]);
+            if ($inserted === false) {
+                log_message('warning', '[PrintTemplatesController] Failed to seed POS default: ' . json_encode($this->model->errors()));
+            }
+        } catch (\\Throwable $e) {
+            // Concurrent first requests may race; the unique key is the final guard.
+            $winner = $this->model->where('organization_id', $organizationId)
+                ->where('type', 'pos')->where('is_default', 1)->first();
+            if ($winner === null) {
+                log_message('error', '[PrintTemplatesController] POS default seed failed: ' . $e->getMessage());
+            }
+        }
     }
 
     private function findVisibleTemplate(int $id): ?array
