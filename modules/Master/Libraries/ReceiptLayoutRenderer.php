@@ -94,7 +94,7 @@ final class ReceiptLayoutRenderer
                     if (!empty($item['notes'])) $html .= '<small>' . esc((string) $item['notes']) . '</small>';
                     $html .= '</div>';
                 }
-                return $html . '</div>';
+                return $html . '</div></div>';
             case 'totals':
                 $totalRows = ['Subtotal' => $this->money($sale['subtotal'] ?? 0)];
                 if ((float) ($sale['discount_amount'] ?? 0) > 0) $totalRows['Diskon'] = '-' . $this->money($sale['discount_amount']);
