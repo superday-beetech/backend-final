@@ -251,6 +251,9 @@ class PrintTemplatesController extends ApiController
         if ($row === null) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
+        if ((int) ($row['is_active'] ?? 0) !== 1) {
+            return $this->apiFail('Template nonaktif tidak dapat dijadikan default.', 422);
+        }
         if (strtolower((string) ($row['type'] ?? '')) !== 'pos' || strtolower((string) ($row['paper_type'] ?? '')) !== '80mm') {
             return $this->apiFail('Default POS wajib menggunakan tipe POS dan kertas standar 80mm.', 422);
         }
