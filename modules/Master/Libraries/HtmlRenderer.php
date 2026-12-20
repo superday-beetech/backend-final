@@ -61,12 +61,14 @@ class HtmlRenderer
         $y    = (float) ($el['y']      ?? 0);
         $w    = (float) ($el['width']  ?? 40);
         $h    = (float) ($el['height'] ?? 8);
+        $rotation = (float) ($el['rotation'] ?? 0);
 
         $props    = $el['props'] ?? [];
         $fontSize = (float) ($props['fontSize'] ?? 11);
         $color    = htmlspecialchars((string) ($props['color'] ?? '#000'));
         $align    = $props['align'] ?? 'left';
         $label    = (string) ($props['label'] ?? '');
+        $fontWeight = in_array((string) ($props['fontWeight'] ?? 'normal'), ['bold', '700'], true) ? '700' : '400';
 
         $textAlign = match ($align) {
             'center' => 'center',
@@ -77,10 +79,11 @@ class HtmlRenderer
         $baseStyle = 'position:absolute;'
             . "left:{$x}mm;top:{$y}mm;"
             . "width:{$w}mm;height:{$h}mm;"
-            . "font-size:{$fontSize}pt;"
+            . "font-size:{$fontSize}pt;font-weight:{$fontWeight};"
             . "color:{$color};text-align:{$textAlign};"
             . 'line-height:1.25;overflow:hidden;box-sizing:border-box;'
-            . 'white-space:pre-wrap;word-wrap:break-word;';
+            . 'white-space:pre-wrap;word-wrap:break-word;'
+            . ($rotation !== 0.0 ? "transform:rotate({$rotation}deg);transform-origin:center center;" : '');
 
         switch ($type) {
             case 'text':

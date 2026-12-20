@@ -179,6 +179,9 @@ class PrintTemplatesController extends ApiController
 
         if (is_array($design['rows'] ?? null)) {
             $html = (new \Modules\Master\Libraries\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
+        } elseif (($template['type'] ?? '') === 'label') {
+            [$labelPaper, $labelElements] = $this->normalizeLabelDesign($paper, $design);
+            $html = (new HtmlRenderer(new TemplateBindingResolver()))->render($labelPaper, $labelElements, $data, $design['logo'] ?? null);
         } else {
             $renderer = new HtmlRenderer(new TemplateBindingResolver());
             $html = $renderer->render($paper, $design['elements'] ?? [], $data, $design['logo'] ?? null);
@@ -208,6 +211,9 @@ class PrintTemplatesController extends ApiController
 
         if (is_array($design['rows'] ?? null)) {
             $inner = (new \Modules\Master\Libraries\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
+        } elseif (($template['type'] ?? '') === 'label') {
+            [$labelPaper, $labelElements] = $this->normalizeLabelDesign($paper, $design);
+            $inner = (new HtmlRenderer(new TemplateBindingResolver()))->render($labelPaper, $labelElements, $data, $design['logo'] ?? null);
         } else {
             $renderer = new HtmlRenderer(new TemplateBindingResolver());
             $inner = $renderer->render($paper, $design['elements'] ?? [], $data);
@@ -219,7 +225,11 @@ class PrintTemplatesController extends ApiController
         $dompdf = new \Dompdf\Dompdf();
         $dompdf->loadHtml($html);
         $paperType = strtolower((string) ($paper['type'] ?? $template['paper_type'] ?? 'a4'));
-        if (in_array($paperType, ['58mm', '80mm'], true)) {
+        if ($paperType === 'custom' && ($template['type'] ?? '') === 'label') {
+            $widthPt = max(1.0, (float) ($paper['width'] ?? 378) * 0.75);
+            $heightPt = max(1.0, (float) ($paper['height'] ?? 567) * 0.75);
+            $dompdf->setPaper([0, 0, $widthPt, $heightPt]);
+        } elseif (in_array($paperType, ['58mm', '80mm'], true)) {
             $widthMm = $paperType === '58mm' ? 58.0 : 80.0;
             $rowCount = count($design['rows'] ?? []);
             $itemCount = count($data['sale']['items'] ?? $data['items'] ?? []);
@@ -337,6 +347,50 @@ class PrintTemplatesController extends ApiController
         }
     }
 
+    /** Convert label-designer pixel coordinates into the millimetre-based print renderer schema. */
+    private function normalizeLabelDesign(array $paper, array $design): array
+    {
+        $pxToMm = 25.4 / 96;
+        $normalizedPaper = [
+            'width' => max(1, (float) ($paper['width'] ?? 378) * $pxToMm),
+            'height' => max(1, (float) ($paper['height'] ?? 567) * $pxToMm),
+            'orientation' => (string) ($paper['orientation'] ?? 'portrait'),
+        ];
+        $elements = [];
+        foreach (($design['elements'] ?? []) as $element) {
+            if (!is_array($element)) continue;
+            $type = (string) ($element['type'] ?? 'text');
+            $props = is_array($element['props'] ?? null) ? $element['props'] : [];
+            $renderType = match ($type) {
+                'qrcode' => 'qr',
+                default => $type,
+            };
+            $label = match ($type) {
+                'text' => (string) ($props['text'] ?? $element['label'] ?? ''),
+                'barcode' => (string) ($props['barcodeValue'] ?? ''),
+                'qrcode' => (string) ($props['qrValue'] ?? ''),
+                default => '',
+            };
+            $elements[] = [
+                'type' => $renderType,
+                'x' => (float) ($element['x'] ?? 0) * $pxToMm,
+                'y' => (float) ($element['y'] ?? 0) * $pxToMm,
+                'width' => max(0.1, (float) ($element['width'] ?? 40) * $pxToMm),
+                'height' => max(0.1, (float) ($element['height'] ?? 20) * $pxToMm),
+                'rotation' => (float) ($element['rotation'] ?? 0),
+                'props' => [
+                    'label' => $label,
+                    'src' => (string) ($props['url'] ?? ''),
+                    'fontSize' => max(5, min(96, (float) ($props['fontSize'] ?? 11) * 0.75)),
+                    'fontWeight' => (string) ($props['fontWeight'] ?? 'normal'),
+                    'align' => (string) ($props['textAlign'] ?? 'left'),
+                    'color' => (string) ($props['color'] ?? '#000000'),
+                ],
+            ];
+        }
+        return [$normalizedPaper, $elements];
+    }
+
     private function findVisibleTemplate(int $id): ?array
     {
         $organizationId = $this->currentOrganizationId();
@@ -407,6 +461,31 @@ class PrintTemplatesController extends ApiController
                 $v = json_decode($v, true);
             } elseif (!is_array($v) && !is_object($v)) {
                 return "Field '{$jf}' harus object/array atau string JSON.";
+            }
+            if ($jf === 'design_json' && is_array($v) && array_key_exists('elements', $v)) {
+                $elements = $v['elements'];
+                if (!is_array($elements) || count($elements) > 500) return 'Desain label maksimal 500 elemen.';
+                $allowedElements = ['text', 'barcode', 'qrcode', 'image'];
+                foreach ($elements as $element) {
+                    if (!is_array($element) || !in_array($element['type'] ?? '', $allowedElements, true)) {
+                        return 'Tipe elemen label tidak valid.';
+                    }
+                    if (!is_array($element['props'] ?? [])) return 'Properti elemen label tidak valid.';
+                    foreach (['x', 'y', 'width', 'height', 'rotation'] as $dimension) {
+                        if (!isset($element[$dimension]) || !is_numeric($element[$dimension]) || !is_finite((float) $element[$dimension])) {
+                            return "Dimensi '{$dimension}' pada elemen label harus berupa angka valid.";
+                        }
+                    }
+                    if ((float) $element['width'] <= 0 || (float) $element['height'] <= 0
+                        || (float) $element['width'] > 3000 || (float) $element['height'] > 3000
+                        || abs((float) $element['x']) > 10000 || abs((float) $element['y']) > 10000) {
+                        return 'Ukuran atau posisi elemen label berada di luar batas.';
+                    }
+                }
+            }
+            if (($p['type'] ?? '') === 'label' && $jf === 'design_json'
+                && (!is_array($v) || !array_key_exists('elements', $v))) {
+                return 'Template label harus memiliki daftar elements.';
             }
             if ($jf === 'design_json' && is_array($v) && array_key_exists('rows', $v)) {
                 $rows = $v['rows'];
