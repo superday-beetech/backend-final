@@ -139,16 +139,27 @@ $unitId = (int) $location['organization_unit_id'];
 $locationId = (int) $location['id'];
 $productId = (int) $product['id'];
 
-$inventory->receiveInventory(
-    $organizationId,
-    $unitId,
-    $locationId,
-    $productId,
-    null,
-    3,
-    10,
-    '2026-01-01 08:00:00'
-);
+try {
+    $inventory->receiveInventory(
+        $organizationId,
+        $unitId,
+        $locationId,
+        $productId,
+        null,
+        3,
+        10,
+        '2026-01-01 08:00:00'
+    );
+} catch (Throwable $exception) {
+    throw new RuntimeException(
+        'Initial inventory receipt failed. Database error: '
+        . json_encode($apps->error(), JSON_UNESCAPED_UNICODE)
+        . '. Last query: ' . (string) $apps->getLastQuery()
+        . '. Original: ' . $exception->getMessage(),
+        0,
+        $exception
+    );
+}
 $inventory->receiveInventory(
     $organizationId,
     $unitId,
