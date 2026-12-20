@@ -27,11 +27,13 @@ class PrintTemplatesController extends ApiController
         $organizationId = $this->currentOrganizationId();
         if ($organizationId === null) return $this->apiFail('Konteks organisasi aktif tidak ditemukan.', 422);
         $this->ensurePosDefault($organizationId);
-        $rows = $this->model
+        $builder = $this->model
             ->select('id, name, type, paper_type, paper_config, design_json, is_default, is_active, created_by, created_at, updated_at')
             ->groupStart()->where('organization_id', $organizationId)->orWhere('organization_id', null)->groupEnd()
-            ->where('is_active', 1)
-            ->orderBy('is_default', 'DESC')->orderBy('updated_at', 'DESC')->findAll();
+            ->where('is_active', 1);
+        $type = trim((string) $this->request->getGet('type'));
+        if ($type !== '') $builder->where('type', $type);
+        $rows = $builder->orderBy('is_default', 'DESC')->orderBy('updated_at', 'DESC')->findAll();
         return $this->respond(['data' => array_map(fn (array $row): array => $this->hydrateRow($row), $rows)]);
     }
 
@@ -378,25 +380,33 @@ class PrintTemplatesController extends ApiController
             return "paper_type harus salah satu: a4, a5, 58mm, 80mm, custom.";
         }
         foreach (['paper_config', 'design_json'] as $jf) {
-            if (! array_key_exists($jf, $p)) {
-                continue;
-            }
+            if (! array_key_exists($jf, $p)) continue;
             $v = $p[$jf];
             if ($v === null || $v === '') {
-                if (! $partial) {
-                    return "Field '{$jf}' wajib diisi.";
-                }
+                if (! $partial) return "Field '{$jf}' wajib diisi.";
                 continue;
             }
             if (is_string($v)) {
-                json_decode($v);
-                if (json_last_error() !== JSON_ERROR_NONE) {
-                    return "Field '{$jf}' bukan JSON valid.";
-                }
-                continue;
-            }
-            if (! is_array($v) && ! is_object($v)) {
+                json_decode($v, true);
+                if (json_last_error() !== JSON_ERROR_NONE) return "Field '{$jf}' bukan JSON valid.";
+                if (strlen($v) > 1048576) return "Field '{$jf}' maksimal 1 MB.";
+                $v = json_decode($v, true);
+            } elseif (!is_array($v) && !is_object($v)) {
                 return "Field '{$jf}' harus object/array atau string JSON.";
+            }
+            if ($jf === 'design_json' && is_array($v) && array_key_exists('rows', $v)) {
+                $rows = $v['rows'];
+                if (!is_array($rows) || count($rows) < 1 || count($rows) > 100) return 'Desain struk harus memiliki 1 sampai 100 baris.';
+                $allowedBlocks = ['company', 'logo', 'divider', 'sale_info', 'customer', 'items_table', 'totals', 'barcode', 'qr_code', 'spacer', 'text'];
+                foreach ($rows as $row) {
+                    if (!is_array($row) || !is_array($row['columns'] ?? null) || count($row['columns']) < 1 || count($row['columns']) > 3) return 'Setiap baris harus memiliki 1 sampai 3 kolom.';
+                    foreach ($row['columns'] as $column) {
+                        if (!is_array($column) || !is_array($column['blocks'] ?? null) || count($column['blocks']) > 100) return 'Struktur blok template tidak valid.';
+                        foreach ($column['blocks'] as $block) {
+                            if (!is_array($block) || !in_array($block['type'] ?? '', $allowedBlocks, true) || !is_array($block['props'] ?? [])) return 'Tipe atau properti blok template tidak valid.';
+                        }
+                    }
+                }
             }
         }
         return null;
