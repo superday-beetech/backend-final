@@ -408,6 +408,31 @@ class PrintTemplatesController extends ApiController
             } elseif (!is_array($v) && !is_object($v)) {
                 return "Field '{$jf}' harus object/array atau string JSON.";
             }
+            if ($jf === 'design_json' && is_array($v) && array_key_exists('elements', $v)) {
+                $elements = $v['elements'];
+                if (!is_array($elements) || count($elements) > 500) return 'Desain label maksimal 500 elemen.';
+                $allowedElements = ['text', 'barcode', 'qrcode', 'image'];
+                foreach ($elements as $element) {
+                    if (!is_array($element) || !in_array($element['type'] ?? '', $allowedElements, true)) {
+                        return 'Tipe elemen label tidak valid.';
+                    }
+                    if (!is_array($element['props'] ?? [])) return 'Properti elemen label tidak valid.';
+                    foreach (['x', 'y', 'width', 'height', 'rotation'] as $dimension) {
+                        if (!isset($element[$dimension]) || !is_numeric($element[$dimension]) || !is_finite((float) $element[$dimension])) {
+                            return "Dimensi '{$dimension}' pada elemen label harus berupa angka valid.";
+                        }
+                    }
+                    if ((float) $element['width'] <= 0 || (float) $element['height'] <= 0
+                        || (float) $element['width'] > 3000 || (float) $element['height'] > 3000
+                        || abs((float) $element['x']) > 10000 || abs((float) $element['y']) > 10000) {
+                        return 'Ukuran atau posisi elemen label berada di luar batas.';
+                    }
+                }
+            }
+            if (($p['type'] ?? '') === 'label' && $jf === 'design_json'
+                && (!is_array($v) || !array_key_exists('elements', $v))) {
+                return 'Template label harus memiliki daftar elements.';
+            }
             if ($jf === 'design_json' && is_array($v) && array_key_exists('rows', $v)) {
                 $rows = $v['rows'];
                 if (!is_array($rows) || count($rows) < 1 || count($rows) > 100) return 'Desain struk harus memiliki 1 sampai 100 baris.';
