@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 19, 2026 at 02:41 PM
+-- Generation Time: Dec 20, 2026 at 05:43 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -882,7 +882,6 @@ CREATE TABLE `document_number_types` (
 
 INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `created_at`, `updated_at`) VALUES
 ('cash_transaction', 'CT', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
-('cash_transfer', 'CFT', 1, '2026-12-15 00:00:00', '2026-12-15 00:00:00'),
 ('checkout', 'CO', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
 ('customer_payment', 'CP', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
 ('distribution', 'DST', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
@@ -1065,34 +1064,6 @@ INSERT INTO `inventory_balances` (`id`, `organization_id`, `organization_unit_id
 (4, 2, 3, 2, 19, 55, 1.000, 0.000, 1.000, 700.000000, '2026-12-13 01:16:23', '2026-12-13 01:16:23'),
 (5, 2, 3, 2, 19, 49, 1.000, 0.000, 1.000, 700.000000, '2026-12-13 01:36:44', '2026-12-13 01:36:44'),
 (6, 2, 3, 1, 23, 56, 2.000, 0.000, 2.000, 800.000000, '2026-12-13 10:59:38', '2026-12-13 10:59:38');
-
---
--- Required routine for tenant-scoped inventory batch guards.
---
-
-DELIMITER $
-CREATE PROCEDURE `sp_assert_batch_scope`(
-    IN p_batch_id BIGINT UNSIGNED,
-    IN p_organization_id BIGINT UNSIGNED,
-    IN p_organization_unit_id BIGINT UNSIGNED
-)
-BEGIN
-    DECLARE v_matches BIGINT DEFAULT 0;
-
-    IF p_batch_id IS NOT NULL THEN
-        SELECT COUNT(*) INTO v_matches
-        FROM product_batches
-        WHERE id = p_batch_id
-          AND organization_id = p_organization_id
-          AND organization_unit_id = p_organization_unit_id;
-
-        IF v_matches <> 1 THEN
-            SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = 'Inventory batch does not belong to the active organization and unit';
-        END IF;
-    END IF;
-END$
-DELIMITER ;
 
 --
 -- Triggers `inventory_balances`
@@ -1709,6 +1680,27 @@ CREATE TABLE `prescriptions` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `prescription_events`
+--
+
+CREATE TABLE `prescription_events` (
+  `id` bigint UNSIGNED NOT NULL,
+  `prescription_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `event_type` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `from_status` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_status` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sale_id` bigint UNSIGNED DEFAULT NULL,
+  `actor_id` bigint UNSIGNED DEFAULT NULL,
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `metadata` json DEFAULT NULL,
+  `created_at` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `prescription_items`
 --
 
@@ -1728,30 +1720,6 @@ CREATE TABLE `prescription_items` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
-
--- --------------------------------------------------------
-
---
--- Table structure for table `prescription_events`
---
-
-CREATE TABLE `prescription_events` (
-  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `prescription_id` bigint UNSIGNED NOT NULL,
-  `organization_id` bigint UNSIGNED NOT NULL,
-  `organization_unit_id` bigint UNSIGNED NOT NULL,
-  `event_type` varchar(40) NOT NULL,
-  `from_status` varchar(30) DEFAULT NULL,
-  `to_status` varchar(30) DEFAULT NULL,
-  `sale_id` bigint UNSIGNED DEFAULT NULL,
-  `actor_id` bigint UNSIGNED DEFAULT NULL,
-  `notes` text,
-  `metadata` json DEFAULT NULL,
-  `created_at` datetime NOT NULL,
-  PRIMARY KEY (`id`),
-  KEY `idx_rx_events_tenant` (`organization_id`,`organization_unit_id`,`prescription_id`),
-  KEY `idx_rx_events_type_date` (`event_type`,`created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -3343,6 +3311,14 @@ ALTER TABLE `prescriptions`
   ADD KEY `idx_prescriptions_tenant_unit` (`organization_id`,`organization_unit_id`);
 
 --
+-- Indexes for table `prescription_events`
+--
+ALTER TABLE `prescription_events`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_rx_events_tenant` (`organization_id`,`organization_unit_id`,`prescription_id`),
+  ADD KEY `idx_rx_events_type_date` (`event_type`,`created_at`);
+
+--
 -- Indexes for table `prescription_items`
 --
 ALTER TABLE `prescription_items`
@@ -3759,7 +3735,7 @@ ALTER TABLE `accounting_periods`
 -- AUTO_INCREMENT for table `account_types`
 --
 ALTER TABLE `account_types`
-  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
+  MODIFY `id` tinyint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=17;
 
 --
 -- AUTO_INCREMENT for table `active_ingredients`
@@ -3975,6 +3951,12 @@ ALTER TABLE `pharmacy_ven_classifications`
 -- AUTO_INCREMENT for table `prescriptions`
 --
 ALTER TABLE `prescriptions`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `prescription_events`
+--
+ALTER TABLE `prescription_events`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
