@@ -69,6 +69,7 @@ final class ReceiptLayoutRenderer
                     'No. Transaksi' => $sale['sale_number'] ?? '-',
                     'Tanggal' => $sale['sale_date'] ?? $sale['created_at'] ?? '-',
                     'Kasir' => $sale['cashier_name'] ?? $data['cashier']['name'] ?? '-',
+                    'Shift' => $sale['cashier_shift_number'] ?? '-',
                 ]);
             case 'customer':
                 return $this->pairs(['Pelanggan' => $sale['customer_name'] ?? 'Umum']);
@@ -80,21 +81,37 @@ final class ReceiptLayoutRenderer
                     $unit = (string) ($item['unit_abbreviation'] ?? $item['unit_name'] ?? '');
                     $price = $this->money($item['unit_price'] ?? 0);
                     $subtotal = $this->money($item['subtotal'] ?? 0);
-                    $html .= '<div><strong>' . esc($name) . '</strong><div style="display:flex;justify-content:space-between;gap:2mm;"><span>' . esc(trim($qty . ' ' . $unit) . ' × ' . $price) . '</span><strong>' . esc($subtotal) . '</strong></div></div>';
+                    $html .= '<div><strong>' . esc($name) . '</strong><table style="width:100%;border-collapse:collapse;"><tr><td>' . esc(trim($qty . ' ' . $unit) . ' × ' . $price) . '</td><td style="text-align:right;font-weight:bold;">' . esc($subtotal) . '</td></tr></table>';
+                    if ((float) ($item['discount_amount'] ?? 0) > 0) $html .= '<small>Diskon item: -' . esc($this->money($item['discount_amount'])) . '</small>';
+                    if (!empty($item['notes'])) $html .= '<small>' . esc((string) $item['notes']) . '</small>';
+                    $html .= '</div>';
                 }
                 return $html . '</div>';
             case 'totals':
-                $html = $this->pairs([
+                $totalRows = [
                     'Subtotal' => $this->money($sale['subtotal'] ?? 0),
-                    'Diskon' => $this->money($sale['discount_amount'] ?? 0),
-                    'Pajak' => $this->money($sale['tax_amount'] ?? 0),
-                ]);
-                $html .= '<div style="display:flex;justify-content:space-between;border-top:.3mm dashed #111;padding-top:1.5mm;font-size:1.15em;font-weight:700;"><span>TOTAL</span><span>' . esc($this->money($sale['total_amount'] ?? 0)) . '</span></div>';
-                $html .= $this->pairs([
+                    'Diskon' => '-' . $this->money($sale['discount_amount'] ?? 0),
+                ];
+                foreach (($sale['additional_charges'] ?? []) as $charge) {
+                    $totalRows[(string) ($charge['label'] ?? 'Biaya tambahan')] = $this->money($charge['amount'] ?? 0);
+                }
+                $totalRows['Pajak'] = $this->money($sale['tax_amount'] ?? 0);
+                $html = $this->pairs($totalRows);
+                $html .= '<table style="width:100%;border-collapse:collapse;border-top:.3mm dashed #111;padding-top:1.5mm;font-size:1.15em;font-weight:700;"><tr><td>TOTAL</td><td style="text-align:right;">' . esc($this->money($sale['total_amount'] ?? 0)) . '</td></tr></table>';
+                $settlement = (string) ($sale['settlement_mode'] ?? 'paid');
+                $method = (string) ($sale['payment_method'] ?? 'other');
+                $methodLabels = ['cash' => 'Tunai', 'transfer' => 'Transfer', 'qris' => 'QRIS', 'debit' => 'Kartu debit', 'credit' => 'Kartu kredit', 'other' => 'Lainnya'];
+                $paymentRows = [
+                    'Status' => $settlement === 'receivable' ? 'Piutang' : ($settlement === 'partial' ? 'Sebagian' : 'Lunas'),
+                    'Metode' => $methodLabels[$method] ?? 'Lainnya',
                     'Dibayar' => $this->money($sale['paid_amount'] ?? 0),
-                    'Kembalian' => $this->money($sale['change_amount'] ?? 0),
-                ]);
-                return $html;
+                ];
+                if ((float) ($sale['amount_received'] ?? 0) > (float) ($sale['paid_amount'] ?? 0)) $paymentRows['Uang diterima'] = $this->money($sale['amount_received']);
+                if ((float) ($sale['change_amount'] ?? 0) > 0) $paymentRows['Kembalian'] = $this->money($sale['change_amount']);
+                $balance = max(0, (float) ($sale['total_amount'] ?? 0) - (float) ($sale['paid_amount'] ?? 0));
+                if ($balance > 0) $paymentRows['Sisa piutang'] = $this->money($balance);
+                if (!empty($sale['reference_number'])) $paymentRows['Referensi'] = (string) $sale['reference_number'];
+                return $html . $this->pairs($paymentRows);
             case 'barcode':
                 $value = trim((string) ($props['value'] ?? ''));
                 if ($value === '') $value = (string) ($sale['sale_number'] ?? '');
@@ -135,11 +152,11 @@ final class ReceiptLayoutRenderer
 
     private function pairs(array $pairs): string
     {
-        $html = '<div style="display:grid;gap:1mm;">';
+        $html = '<table style="width:100%;border-collapse:collapse;">';
         foreach ($pairs as $label => $value) {
-            $html .= '<div style="display:flex;justify-content:space-between;gap:3mm;"><span>' . esc((string) $label) . '</span><span style="text-align:right;">' . esc((string) $value) . '</span></div>';
+            $html .= '<tr><td style="width:48%;vertical-align:top;">' . esc((string) $label) . '</td><td style="text-align:right;vertical-align:top;overflow-wrap:anywhere;">' . esc((string) $value) . '</td></tr>';
         }
-        return $html . '</div>';
+        return $html . '</table>';
     }
 
     private function money(mixed $value): string
