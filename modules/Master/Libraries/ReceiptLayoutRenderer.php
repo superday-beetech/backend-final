@@ -88,10 +88,8 @@ final class ReceiptLayoutRenderer
                 }
                 return $html . '</div>';
             case 'totals':
-                $totalRows = [
-                    'Subtotal' => $this->money($sale['subtotal'] ?? 0),
-                    'Diskon' => '-' . $this->money($sale['discount_amount'] ?? 0),
-                ];
+                $totalRows = ['Subtotal' => $this->money($sale['subtotal'] ?? 0)];
+                if ((float) ($sale['discount_amount'] ?? 0) > 0) $totalRows['Diskon'] = '-' . $this->money($sale['discount_amount']);
                 foreach (($sale['additional_charges'] ?? []) as $charge) {
                     $totalRows[(string) ($charge['label'] ?? 'Biaya tambahan')] = $this->money($charge['amount'] ?? 0);
                 }
