@@ -137,7 +137,7 @@ class PrintTemplatesController extends ApiController
         if ($id === null || ! ctype_digit((string) $id)) {
             return $this->apiFail('ID tidak valid.', 422);
         }
-        $row = $this->model->find($id);
+        $row = $this->findOwnedTemplate((int) $id);
         if ($row === null) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
