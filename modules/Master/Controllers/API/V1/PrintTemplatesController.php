@@ -28,7 +28,7 @@ class PrintTemplatesController extends ApiController
         if ($organizationId === null) return $this->apiFail('Konteks organisasi aktif tidak ditemukan.', 422);
         $this->ensurePosDefault($organizationId);
         $builder = $this->model
-            ->select('id, name, type, paper_type, paper_config, design_json, is_default, is_active, created_by, created_at, updated_at')
+            ->select('id, organization_id, name, type, paper_type, paper_config, design_json, is_default, is_active, created_by, created_at, updated_at')
             ->groupStart()->where('organization_id', $organizationId)->orWhere('organization_id', null)->groupEnd()
             ->where('is_active', 1);
         $type = trim((string) $this->request->getGet('type'));
