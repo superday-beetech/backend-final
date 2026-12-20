@@ -1067,6 +1067,34 @@ INSERT INTO `inventory_balances` (`id`, `organization_id`, `organization_unit_id
 (6, 2, 3, 1, 23, 56, 2.000, 0.000, 2.000, 800.000000, '2026-12-13 10:59:38', '2026-12-13 10:59:38');
 
 --
+-- Required routine for tenant-scoped inventory batch guards.
+--
+
+DELIMITER $
+CREATE PROCEDURE `sp_assert_batch_scope`(
+    IN p_batch_id BIGINT UNSIGNED,
+    IN p_organization_id BIGINT UNSIGNED,
+    IN p_organization_unit_id BIGINT UNSIGNED
+)
+BEGIN
+    DECLARE v_matches BIGINT DEFAULT 0;
+
+    IF p_batch_id IS NOT NULL THEN
+        SELECT COUNT(*) INTO v_matches
+        FROM product_batches
+        WHERE id = p_batch_id
+          AND organization_id = p_organization_id
+          AND organization_unit_id = p_organization_unit_id;
+
+        IF v_matches <> 1 THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Inventory batch does not belong to the active organization and unit';
+        END IF;
+    END IF;
+END$
+DELIMITER ;
+
+--
 -- Triggers `inventory_balances`
 --
 DELIMITER $$
