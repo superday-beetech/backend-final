@@ -479,6 +479,19 @@ class GoodsReceiptPostingService
                             $expiredAt ?: null
                         );
 
+                        // Persist the supplier-provided serial/expiry detail against the GR item.
+                        if (!$this->db->table('goods_receipt_item_lines')->insert([
+                            'goods_receipt_item_id' => $itemId,
+                            'batch_number' => null,
+                            'serial_number' => $serialNumber,
+                            'expired_at' => $expiredAt ?: null,
+                            'quantity' => 1,
+                            'created_at' => date('Y-m-d H:i:s'),
+                            'updated_at' => date('Y-m-d H:i:s'),
+                        ])) {
+                            throw new RuntimeException("Gagal menyimpan detail serial {$serialNumber} pada Goods Receipt.");
+                        }
+
                         $createdBatches[] = (int) $serialBatchId;
                     }
 
@@ -618,6 +631,19 @@ class GoodsReceiptPostingService
                         $receipt['received_date'],
                         $expiredAt
                     );
+
+                    // Keep the receipt-line detail as the auditable source of supplier lot data.
+                    if (!$this->db->table('goods_receipt_item_lines')->insert([
+                        'goods_receipt_item_id' => $itemId,
+                        'batch_number' => $batchNumber,
+                        'serial_number' => null,
+                        'expired_at' => $expiredAt ?: null,
+                        'quantity' => $quantity,
+                        'created_at' => date('Y-m-d H:i:s'),
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ])) {
+                        throw new RuntimeException('Gagal menyimpan detail batch pada Goods Receipt.');
+                    }
 
                     $createdBatches[] = (int) $batchId;
                 }
