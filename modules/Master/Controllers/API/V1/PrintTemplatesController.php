@@ -101,7 +101,8 @@ class PrintTemplatesController extends ApiController
         if ($id === null || ! ctype_digit((string) $id)) {
             return $this->apiFail('ID tidak valid.', 422);
         }
-        if (!$this->findOwnedTemplate((int) $id)) {
+        $existing = $this->findOwnedTemplate((int) $id);
+        if ($existing === null) {
             return $this->apiFail('Template tidak ditemukan.', 404);
         }
 
@@ -121,7 +122,16 @@ class PrintTemplatesController extends ApiController
             return $this->apiFail($error, 422);
         }
 
+        if (!empty($existing['is_default'])) {
+            $nextType = strtolower((string) ($payload['type'] ?? $existing['type']));
+            $nextPaper = strtolower((string) ($payload['paper_type'] ?? $existing['paper_type']));
+            if ($nextType !== 'pos' || $nextPaper !== '80mm') {
+                return $this->apiFail('Template default POS harus tetap menggunakan kertas 80mm.', 422);
+            }
+        }
+
         $payload = $this->encodeJsonFields($payload);
+        $payload['updated_by'] = $this->currentUserId();
 
         if (! $this->model->update($id, $payload)) {
             return $this->apiFail('Gagal memperbarui template.', 422, ['errors' => $this->model->errors()]);
@@ -255,8 +265,11 @@ class PrintTemplatesController extends ApiController
     {
         $existing = $this->model->where('organization_id', $organizationId)
             ->where('type', 'pos')->where('paper_type', '80mm')
-            ->where('is_default', 1)->where('is_active', 1)->first();
-        if ($existing !== null) return;
+            ->where('is_default', 1)->first();
+        if ($existing !== null && (int) ($existing['is_active'] ?? 0) === 1) return;
+        if ($existing !== null) {
+            $this->model->update((int) $existing['id'], ['is_default' => 0]);
+        }
 
         $userId = $this->currentUserId();
         if ($userId === null) return;
@@ -315,7 +328,7 @@ class PrintTemplatesController extends ApiController
         return $this->model->groupStart()
             ->where('organization_id', $organizationId)
             ->orWhere('organization_id', null)
-            ->groupEnd()->where('id', $id)->first();
+            ->groupEnd()->where('id', $id)->where('is_active', 1)->first();
     }
 
     private function findOwnedTemplate(int $id): ?array
