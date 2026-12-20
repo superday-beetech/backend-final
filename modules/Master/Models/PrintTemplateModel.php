@@ -19,7 +19,11 @@ class PrintTemplateModel extends MasterModel
         'paper_type',
         'paper_config',
         'design_json',
+        'organization_id',
+        'is_default',
+        'is_active',
         'created_by',
+        'updated_by',
     ];
 
     protected $useTimestamps = true;
