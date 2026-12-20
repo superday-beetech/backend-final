@@ -64,6 +64,7 @@ class CreatePharmacyPrescriptionEvents extends Migration
                    COALESCE(reviewed_at, updated_at, created_at, NOW())
             FROM prescriptions p
             WHERE reviewed_at IS NOT NULL
+              AND status IN ('reviewed', 'rejected')
               AND NOT EXISTS (
                   SELECT 1 FROM prescription_events e
                   WHERE e.prescription_id = p.id
@@ -94,8 +95,8 @@ class CreatePharmacyPrescriptionEvents extends Migration
 
     public function down(): void
     {
-        if ($this->db->tableExists('prescription_events')) {
-            $this->forge->dropTable('prescription_events', true);
-        }
+        // Intentionally preserve the event ledger. The table may have been
+        // created manually before this migration was registered, and dropping
+        // it would destroy operational prescription history.
     }
 }
