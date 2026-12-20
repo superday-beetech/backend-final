@@ -20,9 +20,9 @@ final class ReceiptLayoutRenderer
             if (!is_array($row)) continue;
             $columns = is_array($row['columns'] ?? null) ? $row['columns'] : [];
             if ($columns === []) continue;
-            $html .= '<div style="display:grid;grid-template-columns:repeat(' . count($columns) . ',minmax(0,1fr));gap:2mm;margin-bottom:2mm;">';
+            $html .= '<div style="display:table;width:100%;table-layout:fixed;margin-bottom:2mm;">';
             foreach ($columns as $column) {
-                $html .= '<div style="min-width:0;">';
+                $html .= '<div style="display:table-cell;vertical-align:top;padding-right:2mm;overflow-wrap:anywhere;">';
                 foreach (($column['blocks'] ?? []) as $block) {
                     if (is_array($block)) $html .= $this->renderBlock($block, $data);
                 }
