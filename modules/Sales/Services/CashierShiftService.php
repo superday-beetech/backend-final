@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Sales\Services;
 
+use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
