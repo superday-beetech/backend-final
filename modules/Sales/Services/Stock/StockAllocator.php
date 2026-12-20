@@ -257,6 +257,7 @@ final class StockAllocator
             if (!$movementInserted) {
                 throw new RuntimeException('Gagal mencatat mutasi penjualan produk tanpa tracking.');
             }
+            $this->recordLayerConsumptions($consumedLayers, (int) $this->db->insertID());
 
             return;
         }
@@ -541,6 +542,7 @@ final class StockAllocator
                         'Gagal mencatat pergerakan stok.'
                     );
                 }
+                $this->recordLayerConsumptions($consumedLayers, (int) $this->db->insertID());
 
                 $remainingQuantity = round(
                     $remainingQuantity - $allocated,
@@ -576,6 +578,39 @@ final class StockAllocator
             throw new RuntimeException(
                 'Alokasi nilai penjualan tidak konsisten.'
             );
+        }
+    }
+
+    /**
+     * Persist exact valuation layers consumed by a stock movement.
+     * Called inside the sale-posting transaction after stock_movements insert.
+     */
+    private function recordLayerConsumptions(array $layers, int $stockMovementId): void
+    {
+        if ($stockMovementId < 1) {
+            throw new RuntimeException('ID mutasi stok tidak valid untuk pencatatan layer.');
+        }
+
+        foreach ($layers as $layer) {
+            $quantity = round((float) ($layer['quantity'] ?? 0), 3);
+            $unitCost = round((float) ($layer['unit_cost'] ?? 0), 6);
+            $layerId = (int) ($layer['layer_id'] ?? 0);
+
+            if ($layerId < 1 || $quantity <= 0 || !is_finite($unitCost) || $unitCost < 0) {
+                throw new RuntimeException('Detail konsumsi layer inventory tidak valid.');
+            }
+
+            $inserted = $this->db->table('inventory_layer_consumptions')->insert([
+                'layer_id' => $layerId,
+                'stock_movement_id' => $stockMovementId,
+                'quantity' => $quantity,
+                'unit_cost' => $unitCost,
+                'created_at' => $this->clock->nowString(),
+            ]);
+
+            if (!$inserted) {
+                throw new RuntimeException('Gagal mencatat detail konsumsi layer inventory.');
+            }
         }
     }
 }
