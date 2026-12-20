@@ -299,6 +299,7 @@ class PrintTemplatesController extends ApiController
                         ['id' => 'default-customer', 'type' => 'customer', 'label' => 'Pelanggan', 'props' => ['align' => 'left']],
                         ['id' => 'default-items', 'type' => 'items_table', 'label' => 'Rincian Barang', 'props' => []],
                         ['id' => 'default-totals', 'type' => 'totals', 'label' => 'Total', 'props' => ['align' => 'right']],
+                        ['id' => 'default-barcode', 'type' => 'barcode', 'label' => 'Kode Transaksi', 'props' => ['value' => '', 'binding' => 'sale.sale_number']],
                         ['id' => 'default-divider-2', 'type' => 'divider', 'label' => 'Pemisah', 'props' => ['style' => 'dashed']],
                         ['id' => 'default-footer', 'type' => 'text', 'label' => 'Terima kasih telah berbelanja.', 'props' => ['text' => 'Terima kasih telah berbelanja. Simpan struk ini sebagai bukti transaksi.', 'align' => 'center', 'fontSize' => 10]],
                     ],
