@@ -87,7 +87,7 @@ class HtmlRenderer
 
         switch ($type) {
             case 'text':
-                return "<div style=\"{$baseStyle}\">" . nl2br(htmlspecialchars($label)) . '</div>';
+                return "<div style=\"{$baseStyle}\">" . htmlspecialchars($label) . '</div>';
             case 'line':
                 return "<div style=\"position:absolute;left:{$x}mm;top:{$y}mm;width:{$w}mm;height:0;"
                     . "border-top:0.3mm solid {$color};\"></div>";
