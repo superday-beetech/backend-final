@@ -75,6 +75,11 @@ class PrintTemplatesController extends ApiController
         $payload['organization_id'] = $organizationId;
         $payload['is_active'] = 1;
         $payload['is_default'] = 0;
+        if ($payload['type'] === 'pos' && $payload['paper_type'] === '80mm') {
+            $hasDefault = $this->model->where('organization_id', $organizationId)
+                ->where('type', 'pos')->where('is_default', 1)->first();
+            $payload['is_default'] = $hasDefault === null ? 1 : 0;
+        }
         $payload['created_by'] = $userId;
         $payload['updated_by'] = $userId;
 
