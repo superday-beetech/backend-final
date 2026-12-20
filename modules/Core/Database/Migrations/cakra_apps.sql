@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 20, 2026 at 05:43 AM
+-- Generation Time: Dec 20, 2026 at 05:05 PM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -20,6 +20,29 @@ SET time_zone = "+00:00";
 --
 -- Database: `cakra_apps`
 --
+
+DELIMITER $$
+--
+-- Procedures
+--
+CREATE DEFINER=`root`@`localhost` PROCEDURE `sp_assert_batch_scope` (IN `p_batch_id` BIGINT UNSIGNED, IN `p_organization_id` BIGINT UNSIGNED, IN `p_organization_unit_id` BIGINT UNSIGNED)   BEGIN
+    DECLARE v_matches BIGINT DEFAULT 0;
+
+    IF p_batch_id IS NOT NULL THEN
+        SELECT COUNT(*) INTO v_matches
+        FROM product_batches
+        WHERE id = p_batch_id
+          AND organization_id = p_organization_id
+          AND organization_unit_id = p_organization_unit_id;
+
+        IF v_matches <> 1 THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Inventory batch does not belong to the active organization and unit';
+        END IF;
+    END IF;
+END$$
+
+DELIMITER ;
 
 -- --------------------------------------------------------
 
@@ -268,7 +291,15 @@ CREATE TABLE `cash_transactions` (
 --
 
 INSERT INTO `cash_transactions` (`id`, `transaction_number`, `transaction_date`, `transaction_type`, `reference_type`, `reference_id`, `description`, `amount`, `payment_method`, `created_by`, `created_at`, `organization_id`, `organization_unit_id`, `cashier_shift_id`) VALUES
-(10, 'CASH-CP-CABMAJ-20261219-000001', '2026-12-19 00:00:00', 'in', 'customer_payment', 6, 'Pembayaran pelanggan: abce', 123.00, 'cash', 1, '2026-12-19 15:32:45', 2, 3, NULL);
+(10, 'CASH-CP-CABMAJ-20261219-000001', '2026-12-19 00:00:00', 'in', 'customer_payment', 6, 'Pembayaran pelanggan: abce', 123.00, 'cash', 1, '2026-12-19 15:32:45', 2, 3, NULL),
+(11, 'CT-CABMAJ-20261220-000001', '2026-12-20 20:39:53', 'in', 'sale', 35, 'Pembayaran POS POS-CABMAJ-20261220-000002', 2400.00, 'cash', 1, '2026-12-20 20:39:53', 2, 3, 2),
+(12, 'CT-CABMAJ-20261220-000002', '2026-12-20 21:05:34', 'in', 'sale', 36, 'Pembayaran POS POS-CABMAJ-20261220-000003', 1200.00, 'cash', 1, '2026-12-20 21:05:34', 2, 3, 2),
+(13, 'CT-CABMAJ-20261220-000003', '2026-12-20 22:32:55', 'in', 'sale', 37, 'Pembayaran POS POS-CABMAJ-20261220-000004', 1200.00, 'cash', 1, '2026-12-20 22:32:55', 2, 3, 2),
+(14, 'CT-CABMAJ-20261220-000004', '2026-12-20 23:14:39', 'in', 'sale', 38, 'Pembayaran POS POS-CABMAJ-20261220-000005', 1200.00, 'cash', 1, '2026-12-20 23:14:39', 2, 3, 2),
+(15, 'CT-CABMAJ-20261220-000005', '2026-12-20 23:25:27', 'in', 'sale', 39, 'Pembayaran POS POS-CABMAJ-20261220-000006', 1210.99, 'cash', 1, '2026-12-20 23:25:27', 2, 3, 2),
+(16, 'CT-CABMAJ-20261220-000006', '2026-12-20 23:36:09', 'in', 'sale', 40, 'Pembayaran POS POS-CABMAJ-20261220-000007', 22700.00, 'cash', 1, '2026-12-20 23:36:09', 2, 3, 2),
+(17, 'CT-CABMAJ-20261221-000001', '2026-12-21 00:02:30', 'in', 'sale', 41, 'Pembayaran POS POS-CABMAJ-20261221-000001', 1200.00, 'cash', 1, '2026-12-21 00:02:30', 2, 3, 2),
+(18, 'CT-CABMAJ-20261221-000002', '2026-12-21 00:03:20', 'in', 'sale', 42, 'Pembayaran POS POS-CABMAJ-20261221-000002', 1233.99, 'cash', 1, '2026-12-21 00:03:20', 2, 3, 2);
 
 -- --------------------------------------------------------
 
@@ -841,11 +872,14 @@ CREATE TABLE `document_number_counters` (
 --
 
 INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organization_id`, `organization_unit_id`, `location_code`, `next_number`, `created_at`, `updated_at`) VALUES
+('cash_transaction', '20261220', 2, 3, '', 7, '2026-12-20 20:39:53', '2026-12-20 23:36:09'),
+('cash_transaction', '20261221', 2, 3, '', 3, '2026-12-21 00:02:30', '2026-12-21 00:03:20'),
 ('customer_payment', '20261219', 2, 3, '', 2, '2026-12-19 15:32:44', '2026-12-19 15:32:44'),
 ('good_receipt', '20261207', 2, 3, '', 5, '2026-12-07 12:44:12', '2026-12-07 20:11:42'),
 ('good_receipt', '20261211', 2, 3, '', 4, '2026-12-11 03:39:41', '2026-12-11 04:05:07'),
 ('good_receipt', '20261213', 2, 3, '', 3, '2026-12-13 00:48:52', '2026-12-13 05:52:38'),
 ('good_receipt', '20261219', 2, 3, '', 2, '2026-12-19 16:57:11', '2026-12-19 16:57:11'),
+('good_receipt', '20261220', 2, 3, '', 2, '2026-12-20 14:21:59', '2026-12-20 14:21:59'),
 ('inventory', '20261130', 0, 0, 'CAB-MAJ', 2, '2026-11-30 00:51:59', '2026-11-30 00:51:59'),
 ('purchase_invoice', '20261207', 2, 3, '', 2, '2026-12-07 19:40:45', '2026-12-07 19:40:45'),
 ('purchase_invoice', '20261211', 2, 3, '', 2, '2026-12-11 03:59:06', '2026-12-11 03:59:06'),
@@ -860,7 +894,9 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 ('sales', '20261208', 2, 3, '', 2, '2026-12-08 21:53:12', '2026-12-08 21:53:12'),
 ('sales', '20261211', 2, 3, '', 3, '2026-12-11 17:56:26', '2026-12-11 19:47:52'),
 ('sales', '20261218', 2, 3, '', 3, '2026-12-18 08:48:59', '2026-12-18 22:26:34'),
-('sales', '20261219', 2, 3, '', 8, '2026-12-19 14:22:25', '2026-12-19 19:54:05');
+('sales', '20261219', 2, 3, '', 8, '2026-12-19 14:22:25', '2026-12-19 19:54:05'),
+('sales', '20261220', 2, 3, '', 8, '2026-12-20 14:16:12', '2026-12-20 23:35:04'),
+('sales', '20261221', 2, 3, '', 3, '2026-12-21 00:02:14', '2026-12-21 00:02:46');
 
 -- --------------------------------------------------------
 
@@ -882,7 +918,6 @@ CREATE TABLE `document_number_types` (
 
 INSERT INTO `document_number_types` (`document_type`, `prefix`, `is_active`, `created_at`, `updated_at`) VALUES
 ('cash_transaction', 'CT', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
-('cash_transfer', 'CFT', 1, '2026-12-20 00:00:00', '2026-12-20 00:00:00'),
 ('checkout', 'CO', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
 ('customer_payment', 'CP', 1, '2026-12-02 13:32:56', '2026-12-02 13:32:56'),
 ('distribution', 'DST', 1, '2026-11-30 00:40:10', '2026-11-30 00:40:10'),
@@ -978,7 +1013,8 @@ INSERT INTO `goods_receipts` (`id`, `receipt_number`, `purchase_order_id`, `supp
 (14, 'GR-CABMAJ-20261211-000003', 8, 3, '2026-12-11', 'SJ-0023', 'draft', NULL, 1, 1, '2026-12-11 04:05:07', '2026-12-11 04:05:07', 2, 3, 1, NULL, NULL),
 (15, 'GR-CABMAJ-20261213-000001', 8, 3, '2026-12-13', 'AAasas', 'posted', NULL, 1, 1, '2026-12-13 00:48:52', '2026-12-13 00:57:05', 2, 3, 1, NULL, NULL),
 (16, 'GR-CABMAJ-20261213-000002', 11, 2, '2026-12-13', NULL, 'posted', NULL, 1, 1, '2026-12-13 05:52:38', '2026-12-13 10:59:38', 2, 3, 1, NULL, NULL),
-(17, 'GR-CABMAJ-20261219-000001', 12, 2, '2026-12-19', 'SJ-AAA-001', 'draft', NULL, 1, 1, '2026-12-19 16:57:11', '2026-12-19 16:57:11', 2, 3, 1, NULL, NULL);
+(17, 'GR-CABMAJ-20261219-000001', 12, 2, '2026-12-19', 'SJ-AAA-001', 'draft', NULL, 1, 1, '2026-12-19 16:57:11', '2026-12-19 16:57:11', 2, 3, 1, NULL, NULL),
+(18, 'GR-CABMAJ-20261220-000001', 12, 2, '2026-12-20', NULL, 'draft', NULL, 1, 1, '2026-12-20 14:21:59', '2026-12-20 14:21:59', 2, 3, 1, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -1013,7 +1049,8 @@ INSERT INTO `goods_receipt_items` (`id`, `goods_receipt_id`, `purchase_order_ite
 (32, 14, 30, 19, 2.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-11 04:05:07', '2026-12-11 04:05:07'),
 (33, 15, 30, 19, 1.000, 3, 1.000000, NULL, NULL, 700.00, NULL, '2026-12-13 00:48:52', '2026-12-13 00:48:52'),
 (34, 16, 33, 23, 2.000, 3, 1.000000, NULL, NULL, 800.00, NULL, '2026-12-13 05:52:38', '2026-12-13 05:52:38'),
-(35, 17, 34, 22, 2.000, 3, 1.000000, NULL, NULL, 600.00, NULL, '2026-12-19 16:57:11', '2026-12-19 16:57:11');
+(35, 17, 34, 22, 2.000, 3, 1.000000, NULL, NULL, 600.00, NULL, '2026-12-19 16:57:11', '2026-12-19 16:57:11'),
+(36, 18, 34, 22, 1.000, 3, 1.000000, NULL, NULL, 600.00, NULL, '2026-12-20 14:21:59', '2026-12-20 14:21:59');
 
 -- --------------------------------------------------------
 
@@ -1059,12 +1096,12 @@ CREATE TABLE `inventory_balances` (
 --
 
 INSERT INTO `inventory_balances` (`id`, `organization_id`, `organization_unit_id`, `location_id`, `product_id`, `batch_id`, `quantity_on_hand`, `quantity_reserved`, `quantity_available`, `unit_cost`, `created_at`, `updated_at`) VALUES
-(1, 2, 3, 1, 19, 48, 10.000, 0.000, 10.000, 700.000000, '2026-12-11 03:40:05', '2026-12-11 03:40:05'),
+(1, 2, 3, 1, 19, 48, 1.000, 0.000, 1.000, 700.000000, '2026-12-11 03:40:05', '2026-12-21 00:03:20'),
 (2, 2, 3, 1, 19, 49, 6.000, 0.000, 6.000, 700.000000, '2026-12-11 04:04:44', '2026-12-13 01:36:44'),
 (3, 2, 3, 1, 19, 55, 0.000, 0.000, 0.000, 700.000000, '2026-12-13 00:57:05', '2026-12-13 01:16:23'),
 (4, 2, 3, 2, 19, 55, 1.000, 0.000, 1.000, 700.000000, '2026-12-13 01:16:23', '2026-12-13 01:16:23'),
 (5, 2, 3, 2, 19, 49, 1.000, 0.000, 1.000, 700.000000, '2026-12-13 01:36:44', '2026-12-13 01:36:44'),
-(6, 2, 3, 1, 23, 56, 2.000, 0.000, 2.000, 800.000000, '2026-12-13 10:59:38', '2026-12-13 10:59:38');
+(6, 2, 3, 1, 23, 56, 0.000, 0.000, 0.000, 800.000000, '2026-12-13 10:59:38', '2026-12-20 23:36:09');
 
 --
 -- Triggers `inventory_balances`
@@ -1108,12 +1145,12 @@ CREATE TABLE `inventory_layers` (
 --
 
 INSERT INTO `inventory_layers` (`id`, `organization_id`, `organization_unit_id`, `location_id`, `product_id`, `batch_id`, `quantity_on_hand`, `unit_cost`, `received_at`, `expired_at`, `created_at`, `updated_at`) VALUES
-(1, 2, 3, 1, 19, 48, 10.000, 700.000000, '2026-12-11 03:40:05', '2027-06-11 00:00:00', '2026-12-12 17:19:57', '2026-12-12 17:19:57'),
+(1, 2, 3, 1, 19, 48, 1.000, 700.000000, '2026-12-11 03:40:05', '2027-06-11 00:00:00', '2026-12-12 17:19:57', '2026-12-21 00:03:20'),
 (2, 2, 3, 1, 19, 49, 6.000, 700.000000, '2026-12-11 04:04:44', '2027-05-14 00:00:00', '2026-12-12 17:19:57', '2026-12-13 01:36:44'),
 (9, 2, 3, 1, 19, 55, 0.000, 700.000000, '2026-12-13 00:00:00', '2026-12-13 00:00:00', '2026-12-13 00:57:05', '2026-12-13 01:16:23'),
 (10, 2, 3, 2, 19, 55, 1.000, 700.000000, '2026-12-13 00:00:00', '2026-12-13 00:00:00', '2026-12-13 01:16:23', '2026-12-13 01:16:23'),
 (11, 2, 3, 2, 19, 49, 1.000, 700.000000, '2026-12-11 04:04:44', '2027-05-14 00:00:00', '2026-12-13 01:36:44', '2026-12-13 01:36:44'),
-(12, 2, 3, 1, 23, 56, 2.000, 800.000000, '2026-12-13 00:00:00', NULL, '2026-12-13 10:59:38', '2026-12-13 10:59:38');
+(12, 2, 3, 1, 23, 56, 0.000, 800.000000, '2026-12-13 00:00:00', NULL, '2026-12-13 10:59:38', '2026-12-20 23:36:09');
 
 --
 -- Triggers `inventory_layers`
@@ -1310,7 +1347,15 @@ CREATE TABLE `journal_entries` (
 --
 
 INSERT INTO `journal_entries` (`id`, `organization_id`, `organization_unit_id`, `journal_number`, `journal_date`, `period_id`, `description`, `source_type`, `source_id`, `source_number`, `journal_code`, `status`, `total_debit`, `total_credit`, `reversed_from_id`, `posted_at`, `posted_by`, `created_at`, `created_by`) VALUES
-(1, 2, 3, 'JRN-202612-00000001', '2026-12-19', 1, 'Uang muka pelanggan CP-CABMAJ-20261219-000001', 'customer_payment', 6, 'CP-CABMAJ-20261219-000001', 'customer_payment_post', 'posted', 123.00, 123.00, NULL, '2026-12-19 15:32:45', 1, '2026-12-19 15:32:45', 1);
+(1, 2, 3, 'JRN-202612-00000001', '2026-12-19', 1, 'Uang muka pelanggan CP-CABMAJ-20261219-000001', 'customer_payment', 6, 'CP-CABMAJ-20261219-000001', 'customer_payment_post', 'posted', 123.00, 123.00, NULL, '2026-12-19 15:32:45', 1, '2026-12-19 15:32:45', 1),
+(2, 2, 3, 'JRN-202612-00000002', '2026-12-20', 1, 'Penjualan POS POS-CABMAJ-20261220-000002', 'sale', 35, 'POS-CABMAJ-20261220-000002', 'sale_post', 'posted', 3800.00, 3800.00, NULL, '2026-12-20 20:39:54', 1, '2026-12-20 20:39:54', 1),
+(3, 2, 3, 'JRN-202612-00000003', '2026-12-20', 1, 'Penjualan POS POS-CABMAJ-20261220-000003', 'sale', 36, 'POS-CABMAJ-20261220-000003', 'sale_post', 'posted', 1900.00, 1900.00, NULL, '2026-12-20 21:05:34', 1, '2026-12-20 21:05:34', 1),
+(4, 2, 3, 'JRN-202612-00000004', '2026-12-20', 1, 'Penjualan POS POS-CABMAJ-20261220-000004', 'sale', 37, 'POS-CABMAJ-20261220-000004', 'sale_post', 'posted', 1900.00, 1900.00, NULL, '2026-12-20 22:32:55', 1, '2026-12-20 22:32:55', 1),
+(5, 2, 3, 'JRN-202612-00000005', '2026-12-20', 1, 'Penjualan POS POS-CABMAJ-20261220-000005', 'sale', 38, 'POS-CABMAJ-20261220-000005', 'sale_post', 'posted', 1900.00, 1900.00, NULL, '2026-12-20 23:14:39', 1, '2026-12-20 23:14:39', 1),
+(6, 2, 3, 'JRN-202612-00000006', '2026-12-20', 1, 'Penjualan POS POS-CABMAJ-20261220-000006', 'sale', 39, 'POS-CABMAJ-20261220-000006', 'sale_post', 'posted', 1910.99, 1910.99, NULL, '2026-12-20 23:25:27', 1, '2026-12-20 23:25:27', 1),
+(7, 2, 3, 'JRN-202612-00000007', '2026-12-20', 1, 'Penjualan POS POS-CABMAJ-20261220-000007', 'sale', 40, 'POS-CABMAJ-20261220-000007', 'sale_post', 'posted', 25000.00, 25000.00, NULL, '2026-12-20 23:36:09', 1, '2026-12-20 23:36:09', 1),
+(8, 2, 3, 'JRN-202612-00000008', '2026-12-21', 1, 'Penjualan POS POS-CABMAJ-20261221-000001', 'sale', 41, 'POS-CABMAJ-20261221-000001', 'sale_post', 'posted', 1900.00, 1900.00, NULL, '2026-12-21 00:02:30', 1, '2026-12-21 00:02:30', 1),
+(9, 2, 3, 'JRN-202612-00000009', '2026-12-21', 1, 'Penjualan POS POS-CABMAJ-20261221-000002', 'sale', 42, 'POS-CABMAJ-20261221-000002', 'sale_post', 'posted', 1933.99, 1933.99, NULL, '2026-12-21 00:03:20', 1, '2026-12-21 00:03:20', 1);
 
 --
 -- Triggers `journal_entries`
@@ -1438,7 +1483,41 @@ CREATE TABLE `journal_lines` (
 
 INSERT INTO `journal_lines` (`id`, `journal_entry_id`, `organization_id`, `organization_unit_id`, `line_number`, `account_id`, `description`, `debit`, `credit`, `partner_type`, `partner_id`, `created_at`) VALUES
 (1, 1, 2, 3, 1, 1, 'Penerimaan uang muka pelanggan', 123.00, 0.00, 'customer', 1, '2026-12-19 15:32:45'),
-(2, 1, 2, 3, 2, 133, 'Kewajiban uang muka pelanggan', 0.00, 123.00, 'customer', 1, '2026-12-19 15:32:45');
+(2, 1, 2, 3, 2, 133, 'Kewajiban uang muka pelanggan', 0.00, 123.00, 'customer', 1, '2026-12-19 15:32:45'),
+(3, 2, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261220-000002', 2400.00, 0.00, NULL, NULL, '2026-12-20 20:39:54'),
+(4, 2, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261220-000002', 0.00, 2400.00, NULL, NULL, '2026-12-20 20:39:54'),
+(5, 2, 2, 3, 3, 12, 'HPP penjualan POS POS-CABMAJ-20261220-000002', 1400.00, 0.00, NULL, NULL, '2026-12-20 20:39:54'),
+(6, 2, 2, 3, 4, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261220-000002', 0.00, 1400.00, NULL, NULL, '2026-12-20 20:39:54'),
+(7, 3, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261220-000003', 1200.00, 0.00, NULL, NULL, '2026-12-20 21:05:34'),
+(8, 3, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261220-000003', 0.00, 1200.00, NULL, NULL, '2026-12-20 21:05:34'),
+(9, 3, 2, 3, 3, 12, 'HPP penjualan POS POS-CABMAJ-20261220-000003', 700.00, 0.00, NULL, NULL, '2026-12-20 21:05:34'),
+(10, 3, 2, 3, 4, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261220-000003', 0.00, 700.00, NULL, NULL, '2026-12-20 21:05:34'),
+(11, 4, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261220-000004', 1200.00, 0.00, NULL, NULL, '2026-12-20 22:32:55'),
+(12, 4, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261220-000004', 0.00, 1200.00, NULL, NULL, '2026-12-20 22:32:55'),
+(13, 4, 2, 3, 3, 12, 'HPP penjualan POS POS-CABMAJ-20261220-000004', 700.00, 0.00, NULL, NULL, '2026-12-20 22:32:55'),
+(14, 4, 2, 3, 4, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261220-000004', 0.00, 700.00, NULL, NULL, '2026-12-20 22:32:55'),
+(15, 5, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261220-000005', 1200.00, 0.00, NULL, NULL, '2026-12-20 23:14:39'),
+(16, 5, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261220-000005', 0.00, 1200.00, NULL, NULL, '2026-12-20 23:14:39'),
+(17, 5, 2, 3, 3, 12, 'HPP penjualan POS POS-CABMAJ-20261220-000005', 700.00, 0.00, NULL, NULL, '2026-12-20 23:14:39'),
+(18, 5, 2, 3, 4, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261220-000005', 0.00, 700.00, NULL, NULL, '2026-12-20 23:14:39'),
+(19, 6, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261220-000006', 1210.99, 0.00, NULL, NULL, '2026-12-20 23:25:27'),
+(20, 6, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261220-000006', 0.00, 1199.00, NULL, NULL, '2026-12-20 23:25:27'),
+(21, 6, 2, 3, 3, 129, 'Pajak keluaran penjualan POS POS-CABMAJ-20261220-000006', 0.00, 11.99, NULL, NULL, '2026-12-20 23:25:27'),
+(22, 6, 2, 3, 4, 12, 'HPP penjualan POS POS-CABMAJ-20261220-000006', 700.00, 0.00, NULL, NULL, '2026-12-20 23:25:27'),
+(23, 6, 2, 3, 5, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261220-000006', 0.00, 700.00, NULL, NULL, '2026-12-20 23:25:27'),
+(24, 7, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261220-000007', 22700.00, 0.00, NULL, NULL, '2026-12-20 23:36:09'),
+(25, 7, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261220-000007', 0.00, 22700.00, NULL, NULL, '2026-12-20 23:36:09'),
+(26, 7, 2, 3, 3, 12, 'HPP penjualan POS POS-CABMAJ-20261220-000007', 2300.00, 0.00, NULL, NULL, '2026-12-20 23:36:09'),
+(27, 7, 2, 3, 4, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261220-000007', 0.00, 2300.00, NULL, NULL, '2026-12-20 23:36:09'),
+(28, 8, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261221-000001', 1200.00, 0.00, NULL, NULL, '2026-12-21 00:02:30'),
+(29, 8, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261221-000001', 0.00, 1200.00, NULL, NULL, '2026-12-21 00:02:30'),
+(30, 8, 2, 3, 3, 12, 'HPP penjualan POS POS-CABMAJ-20261221-000001', 700.00, 0.00, NULL, NULL, '2026-12-21 00:02:30'),
+(31, 8, 2, 3, 4, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261221-000001', 0.00, 700.00, NULL, NULL, '2026-12-21 00:02:30'),
+(32, 9, 2, 3, 1, 1, 'Penerimaan pembayaran POS POS-CABMAJ-20261221-000002', 1233.99, 0.00, NULL, NULL, '2026-12-21 00:03:20'),
+(33, 9, 2, 3, 2, 10, 'Pendapatan penjualan POS POS-CABMAJ-20261221-000002', 0.00, 1222.00, NULL, NULL, '2026-12-21 00:03:20'),
+(34, 9, 2, 3, 3, 129, 'Pajak keluaran penjualan POS POS-CABMAJ-20261221-000002', 0.00, 11.99, NULL, NULL, '2026-12-21 00:03:20'),
+(35, 9, 2, 3, 4, 12, 'HPP penjualan POS POS-CABMAJ-20261221-000002', 700.00, 0.00, NULL, NULL, '2026-12-21 00:03:20'),
+(36, 9, 2, 3, 5, 4, 'Pengurangan persediaan POS POS-CABMAJ-20261221-000002', 0.00, 700.00, NULL, NULL, '2026-12-21 00:03:20');
 
 --
 -- Triggers `journal_lines`
@@ -1730,15 +1809,29 @@ CREATE TABLE `prescription_items` (
 
 CREATE TABLE `print_templates` (
   `id` int UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED DEFAULT NULL,
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
   `type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
   `paper_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
   `paper_config` json NOT NULL,
   `design_json` json NOT NULL,
+  `is_default` tinyint(1) NOT NULL DEFAULT '0',
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime DEFAULT NULL,
-  `updated_at` datetime DEFAULT NULL
+  `updated_at` datetime DEFAULT NULL,
+  `default_organization_id` bigint UNSIGNED GENERATED ALWAYS AS ((case when (`is_default` = 1) then `organization_id` else NULL end)) STORED
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `print_templates`
+--
+
+INSERT INTO `print_templates` (`id`, `organization_id`, `name`, `type`, `paper_type`, `paper_config`, `design_json`, `is_default`, `is_active`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
+(1, NULL, 'test', 'kwitansi', '80mm', '{\"type\": \"80mm\", \"unit\": \"mm\", \"width\": 80, \"height\": 0, \"orientation\": \"portrait\"}', '{\"elements\": []}', 0, 1, 1, NULL, '2026-11-11 21:40:13', '2026-11-11 21:40:13'),
+(5, 2, 'Struk POS Standar s', 'pos', '80mm', '{\"type\": \"80mm\", \"width\": 80, \"padding\": 10, \"orientation\": \"portrait\"}', '{\"rows\": [{\"id\": \"r1\", \"columns\": [{\"id\": \"c1\", \"blocks\": [{\"id\": \"b2\", \"type\": \"company\", \"label\": \"Company Name\", \"props\": {\"bold\": true, \"text\": \"PT ADI CAKRA NATA\\nIntegrated Commodity Ecosystems\", \"align\": \"center\"}}, {\"id\": \"b3\", \"type\": \"divider\", \"label\": \"Divider\", \"props\": {\"style\": \"dashed\"}}, {\"id\": \"b4\", \"type\": \"sale_info\", \"label\": \"Sale Info\", \"props\": {\"align\": \"left\", \"fontSize\": 10, \"fontFamily\": \"monospace\"}}, {\"id\": \"b5\", \"type\": \"divider\", \"label\": \"Divider\", \"props\": {\"style\": \"solid\"}}, {\"id\": \"b6\", \"type\": \"items_table\", \"label\": \"Items Table\", \"props\": []}, {\"id\": \"b8\", \"type\": \"divider\", \"label\": \"Divider\", \"props\": {\"style\": \"dashed\"}}]}]}, {\"id\": \"row-1797784018060\", \"columns\": [{\"id\": \"col-1797784018060\", \"blocks\": [{\"id\": \"b7\", \"type\": \"totals\", \"label\": \"Totals\", \"props\": {\"align\": \"right\"}}]}]}, {\"id\": \"row-1797785101622\", \"columns\": [{\"id\": \"col-1797785101622\", \"blocks\": [{\"id\": \"b9\", \"type\": \"barcode\", \"label\": \"Barcode\", \"props\": {\"value\": \"\", \"format\": \"CODE128\"}}]}]}, {\"id\": \"row-1797785107811\", \"columns\": [{\"id\": \"col-1797785107811\", \"blocks\": [{\"id\": \"b-1797784020242-ajgiheudbjf\", \"type\": \"text\", \"label\": \"Custom Text\", \"props\": {\"bold\": false, \"text\": \"terimakasi\", \"align\": \"left\", \"fontSize\": 13, \"fontFamily\": \"monospace\"}}]}]}], \"version\": 2, \"paperSettings\": {\"size\": \"80mm\", \"width\": 80, \"padding\": 10}}', 1, 1, 1, 1, '2026-12-20 22:15:22', '2026-12-20 23:45:24'),
+(6, 2, 'Struk POS Standar s', 'pos', '58mm', '{\"type\": \"58mm\", \"width\": 58, \"padding\": 10, \"orientation\": \"portrait\"}', '{\"rows\": [{\"id\": \"r1\", \"columns\": [{\"id\": \"c1\", \"blocks\": [{\"id\": \"b1\", \"type\": \"logo\", \"label\": \"Logo\", \"props\": {\"url\": \"\", \"align\": \"center\"}}, {\"id\": \"b2\", \"type\": \"company\", \"label\": \"Company Name\", \"props\": {\"bold\": true, \"text\": \"PT ADI CAKRA NATA\\nIntegrated Commodity Ecosystems\", \"align\": \"center\"}}, {\"id\": \"b3\", \"type\": \"divider\", \"label\": \"Divider\", \"props\": {\"style\": \"dashed\"}}, {\"id\": \"b4\", \"type\": \"sale_info\", \"label\": \"Sale Info\", \"props\": {\"align\": \"left\", \"fontSize\": 10, \"fontFamily\": \"monospace\"}}, {\"id\": \"b5\", \"type\": \"divider\", \"label\": \"Divider\", \"props\": {\"style\": \"solid\"}}, {\"id\": \"b6\", \"type\": \"items_table\", \"label\": \"Items Table\", \"props\": []}, {\"id\": \"b7\", \"type\": \"totals\", \"label\": \"Totals\", \"props\": {\"align\": \"right\"}}, {\"id\": \"b8\", \"type\": \"divider\", \"label\": \"Divider\", \"props\": {\"style\": \"dashed\"}}, {\"id\": \"b9\", \"type\": \"barcode\", \"label\": \"Barcode\", \"props\": {\"value\": \"\", \"format\": \"CODE128\"}}]}]}], \"version\": 2, \"paperSettings\": {\"size\": \"58mm\", \"width\": 58, \"padding\": 10}}', 0, 1, 1, 1, '2026-12-20 23:22:12', '2026-12-20 23:22:12');
 
 -- --------------------------------------------------------
 
@@ -1892,10 +1985,10 @@ CREATE TABLE `product_batches` (
 --
 
 INSERT INTO `product_batches` (`id`, `lot_code`, `product_id`, `goods_receipt_item_id`, `source_type`, `source_id`, `source_line_id`, `source_batch_id`, `batch_number`, `serial_number`, `expired_at`, `received_quantity`, `quantity_remaining`, `unit_cost`, `status`, `status_before_recall`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`) VALUES
-(48, 'LOT-20261211-6374D82828', 19, 30, 'goods_receipt', 12, 30, NULL, 'BATCH-001', NULL, '2027-06-11', 10.000, 10.000, 700.000000, 'available', NULL, '2026-12-11 03:40:05', '2026-12-11 03:40:05', 2, 3),
+(48, 'LOT-20261211-6374D82828', 19, 30, 'goods_receipt', 12, 30, NULL, 'BATCH-001', NULL, '2027-06-11', 10.000, 1.000, 700.000000, 'available', NULL, '2026-12-11 03:40:05', '2026-12-21 00:03:20', 2, 3),
 (49, 'LOT-20261211-CF973863E9', 19, 31, 'goods_receipt', 13, 31, NULL, 'BATCH-001', NULL, '2027-05-14', 7.000, 7.000, 700.000000, 'available', NULL, '2026-12-11 04:04:44', '2026-12-11 04:04:44', 2, 3),
 (55, 'LOT-20261213-8D70DB1B16', 19, 33, 'goods_receipt', 15, 33, NULL, '1211A', NULL, '2026-12-13', 1.000, 1.000, 700.000000, 'available', NULL, '2026-12-13 00:57:05', '2026-12-13 00:57:05', 2, 3),
-(56, 'LOT-20261213-8271A84555', 23, 34, 'goods_receipt', 16, 34, NULL, NULL, NULL, NULL, 2.000, 2.000, 800.000000, 'available', NULL, '2026-12-13 10:59:38', '2026-12-13 10:59:38', 2, 3);
+(56, 'LOT-20261213-8271A84555', 23, 34, 'goods_receipt', 16, 34, NULL, NULL, NULL, NULL, 2.000, 0.000, 800.000000, 'available', NULL, '2026-12-13 10:59:38', '2026-12-20 23:36:09', 2, 3);
 
 -- --------------------------------------------------------
 
@@ -2455,7 +2548,15 @@ CREATE TABLE `sales` (
 INSERT INTO `sales` (`id`, `sale_number`, `organization_id`, `organization_unit_id`, `cashier_shift_id`, `location_id`, `customer_id`, `sale_date`, `status`, `subtotal`, `discount_amount`, `tax_amount`, `rounding_amount`, `total_amount`, `paid_amount`, `amount_received`, `change_amount`, `payment_status`, `settlement_mode`, `payment_method`, `reference_number`, `due_date`, `collateral_note`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`) VALUES
 (32, 'POS-CABMAJ-20261219-000003', 2, 3, NULL, 1, NULL, '2026-12-19 19:14:36', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:14:36', '2026-12-19 19:15:57'),
 (33, 'POS-CABMAJ-20261219-000004', 2, 3, NULL, 1, NULL, '2026-12-19 19:19:48', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:19:48', '2026-12-19 19:20:35'),
-(34, 'POS-CABMAJ-20261219-000005', 2, 3, NULL, 1, NULL, '2026-12-19 19:20:39', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:20:39', '2026-12-19 19:53:57');
+(34, 'POS-CABMAJ-20261219-000005', 2, 3, NULL, 1, NULL, '2026-12-19 19:20:39', 'draft', 2400.00, 0.00, 0.00, 0.00, 2400.00, 0.00, 0.00, 0.00, 'unpaid', 'paid', NULL, NULL, NULL, NULL, NULL, 1, 1, '2026-12-19 19:20:39', '2026-12-19 19:53:57'),
+(35, 'POS-CABMAJ-20261220-000002', 2, 3, 2, 1, NULL, '2026-12-20 20:39:53', 'posted', 2400.00, 0.00, 0.00, 0.00, 2400.00, 2400.00, 2400.00, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-20 20:39:53', '2026-12-20 20:39:53'),
+(36, 'POS-CABMAJ-20261220-000003', 2, 3, 2, 1, NULL, '2026-12-20 21:05:34', 'posted', 1200.00, 0.00, 0.00, 0.00, 1200.00, 1200.00, 1200.00, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-20 21:05:34', '2026-12-20 21:05:34'),
+(37, 'POS-CABMAJ-20261220-000004', 2, 3, 2, 1, NULL, '2026-12-20 22:32:54', 'posted', 1200.00, 0.00, 0.00, 0.00, 1200.00, 1200.00, 1200.00, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-20 22:32:54', '2026-12-20 22:32:55'),
+(38, 'POS-CABMAJ-20261220-000005', 2, 3, 2, 1, NULL, '2026-12-20 23:14:39', 'posted', 1200.00, 0.00, 0.00, 0.00, 1200.00, 1200.00, 1200.00, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-20 23:14:39', '2026-12-20 23:14:39'),
+(39, 'POS-CABMAJ-20261220-000006', 2, 3, 2, 1, NULL, '2026-12-20 23:25:27', 'posted', 1200.00, 1.00, 11.99, 0.00, 1210.99, 1210.99, 1210.99, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-20 23:25:27', '2026-12-20 23:25:27'),
+(40, 'POS-CABMAJ-20261220-000007', 2, 3, 2, 1, NULL, '2026-12-20 23:36:09', 'posted', 22700.00, 0.00, 0.00, 0.00, 22700.00, 22700.00, 22700.00, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-20 23:36:09', '2026-12-20 23:36:09'),
+(41, 'POS-CABMAJ-20261221-000001', 2, 3, 2, 1, NULL, '2026-12-21 00:02:30', 'posted', 1200.00, 0.00, 0.00, 0.00, 1200.00, 1200.00, 1200.00, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, NULL, 1, 1, '2026-12-21 00:02:30', '2026-12-21 00:02:30'),
+(42, 'POS-CABMAJ-20261221-000002', 2, 3, 2, 1, NULL, '2026-12-21 00:03:20', 'posted', 1200.00, 1.00, 11.99, 0.00, 1233.99, 1233.99, 1233.99, 0.00, 'paid', 'paid', 'cash', NULL, NULL, NULL, 'test', 1, 1, '2026-12-21 00:03:20', '2026-12-21 00:03:20');
 
 -- --------------------------------------------------------
 
@@ -2473,6 +2574,20 @@ CREATE TABLE `sales_audit_logs` (
   `payload` json DEFAULT NULL,
   `created_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `sales_audit_logs`
+--
+
+INSERT INTO `sales_audit_logs` (`id`, `sale_id`, `action`, `old_status`, `new_status`, `user_id`, `payload`, `created_at`) VALUES
+(1, 35, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 2400, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-20 20:39:53'),
+(2, 36, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 1200, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-20 21:05:34'),
+(3, 37, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 1200, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-20 22:32:55'),
+(4, 38, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 1200, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-20 23:14:39'),
+(5, 39, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 1210.99, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-20 23:25:27'),
+(6, 40, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 22700, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-20 23:36:09'),
+(7, 41, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 1200, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-21 00:02:30'),
+(8, 42, 'posted', 'draft', 'posted', 1, '{\"paid_amount\": 1233.99, \"payment_method\": \"cash\", \"cashier_shift_id\": 2}', '2026-12-21 00:03:20');
 
 -- --------------------------------------------------------
 
@@ -2510,7 +2625,16 @@ INSERT INTO `sales_number_reservations` (`id`, `reservation_key`, `sale_number`,
 (65, 't2.u3.3d6086d506ac520e290c340c911034289d3556afff961f126bdeee6370b442eb', 'POS-CABMAJ-20261219-000004', 'CABMAJ', 2, 3, 1, 33, 'consumed', '2026-12-19 19:19:43', '2026-12-19 19:19:48'),
 (66, 't2.u3.14ad89c9b8b3f883f63605d05bd27afbab64cff94bb77959397db384d710106c', 'POS-CABMAJ-20261219-000005', 'CABMAJ', 2, 3, 1, 34, 'consumed', '2026-12-19 19:20:39', '2026-12-19 19:20:39'),
 (67, 't2.u3.cb43b15be3c9de16c845f6d597e56f36170a2fc7b8abf811f402aca75ed74f8c', 'POS-CABMAJ-20261219-000006', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 19:46:51', '2026-12-19 19:46:51'),
-(68, 't2.u3.e3bb15f18afc8b5735423f0db46046c88dd949329ba24ad9413794a782bb1df8', 'POS-CABMAJ-20261219-000007', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 19:54:05', '2026-12-19 19:54:05');
+(68, 't2.u3.e3bb15f18afc8b5735423f0db46046c88dd949329ba24ad9413794a782bb1df8', 'POS-CABMAJ-20261219-000007', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-19 19:54:05', '2026-12-19 19:54:05'),
+(69, 't2.u3.81b47f2bd0b1c5a31d38791b8baba3709cbda90b285e2c5e7b2143738c09caf4', 'POS-CABMAJ-20261220-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-20 14:16:12', '2026-12-20 14:16:12'),
+(70, 't2.u3.e28bef6a141456fac7a8ceb05b8cf9e4145deaf0def66a0dfb5741bb0bba3d8b', 'POS-CABMAJ-20261220-000002', 'CABMAJ', 2, 3, 1, 35, 'consumed', '2026-12-20 19:35:07', '2026-12-20 20:39:53'),
+(71, 't2.u3.8707dd86c3b69a6fec85b02b6e8b2111c6e510003388c2fff8e4a1f2144d7d24', 'POS-CABMAJ-20261220-000003', 'CABMAJ', 2, 3, 1, 36, 'consumed', '2026-12-20 21:04:36', '2026-12-20 21:05:34'),
+(72, 't2.u3.9347dda8454f5bdc9fe979fbdd8102e505db2631be773aff69d85ae2b35faa6d', 'POS-CABMAJ-20261220-000004', 'CABMAJ', 2, 3, 1, 37, 'consumed', '2026-12-20 22:32:37', '2026-12-20 22:32:54'),
+(73, 't2.u3.ff90c91e8f9f737751a39cb9d8e264bc6844f7292b4cb3954c982617662d834e', 'POS-CABMAJ-20261220-000005', 'CABMAJ', 2, 3, 1, 38, 'consumed', '2026-12-20 22:59:43', '2026-12-20 23:14:39'),
+(74, 't2.u3.d61228fa0751b98d7a8e4fe43717c4bd60cf797f7d58a7c71745fe0e4fbba43a', 'POS-CABMAJ-20261220-000006', 'CABMAJ', 2, 3, 1, 39, 'consumed', '2026-12-20 23:25:07', '2026-12-20 23:25:27'),
+(75, 't2.u3.c098035056c5df215c0a31b12ae48c8ebf173253414745a40a458dfac3f3b777', 'POS-CABMAJ-20261220-000007', 'CABMAJ', 2, 3, 1, 40, 'consumed', '2026-12-20 23:35:04', '2026-12-20 23:36:09'),
+(76, 't2.u3.ed07f0c8086c23c75e5988e8241510bc3f96386590a8b420bc0775b1cc87832d', 'POS-CABMAJ-20261221-000001', 'CABMAJ', 2, 3, 1, 41, 'consumed', '2026-12-21 00:02:14', '2026-12-21 00:02:30'),
+(77, 't2.u3.e2859c591900b75875367be3ed021bebaefdcec7581af70ebc2975bbcfcc115f', 'POS-CABMAJ-20261221-000002', 'CABMAJ', 2, 3, 1, 42, 'consumed', '2026-12-21 00:02:46', '2026-12-21 00:03:20');
 
 -- --------------------------------------------------------
 
@@ -2578,6 +2702,13 @@ CREATE TABLE `sale_additional_charges` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Dumping data for table `sale_additional_charges`
+--
+
+INSERT INTO `sale_additional_charges` (`id`, `sale_id`, `type`, `label`, `description`, `amount`, `created_at`, `updated_at`) VALUES
+(3, 42, 'other', 'Biaya lainnya', 'a', 23.00, '2026-12-21 00:03:20', '2026-12-21 00:03:20');
+
 -- --------------------------------------------------------
 
 --
@@ -2611,7 +2742,17 @@ CREATE TABLE `sale_items` (
 INSERT INTO `sale_items` (`id`, `sale_id`, `organization_id`, `organization_unit_id`, `product_id`, `batch_id`, `quantity`, `unit_id`, `conversion_factor`, `unit_price`, `discount_amount`, `subtotal`, `unit_cost`, `notes`, `created_at`, `updated_at`) VALUES
 (22, 32, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:14:36', '2026-12-19 19:14:36'),
 (23, 33, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:19:48', '2026-12-19 19:19:48'),
-(24, 34, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:20:39', '2026-12-19 19:20:39');
+(24, 34, 2, 3, 19, NULL, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 0.000000, NULL, '2026-12-19 19:20:39', '2026-12-19 19:20:39'),
+(25, 35, 2, 3, 19, 48, 2.000, 3, 1.000000, 1200.00, 0.00, 2400.00, 700.000000, NULL, '2026-12-20 20:39:53', '2026-12-20 20:39:53'),
+(26, 36, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-20 21:05:34', '2026-12-20 21:05:34'),
+(27, 37, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-20 22:32:54', '2026-12-20 22:32:54'),
+(28, 38, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-20 23:14:39', '2026-12-20 23:14:39'),
+(29, 39, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-20 23:25:27', '2026-12-20 23:25:27'),
+(30, 40, 2, 3, 23, 56, 1.000, 3, 1.000000, 1500.00, 0.00, 1500.00, 800.000000, NULL, '2026-12-20 23:36:09', '2026-12-20 23:36:09'),
+(31, 40, 2, 3, 23, 56, 1.000, 5, 1.000000, 20000.00, 0.00, 20000.00, 800.000000, NULL, '2026-12-20 23:36:09', '2026-12-20 23:36:09'),
+(32, 40, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-20 23:36:09', '2026-12-20 23:36:09'),
+(33, 41, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-21 00:02:30', '2026-12-21 00:02:30'),
+(34, 42, 2, 3, 19, 48, 1.000, 3, 1.000000, 1200.00, 0.00, 1200.00, 700.000000, NULL, '2026-12-21 00:03:20', '2026-12-21 00:03:20');
 
 -- --------------------------------------------------------
 
@@ -2649,6 +2790,20 @@ CREATE TABLE `sale_sync_requests` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `sale_sync_requests`
+--
+
+INSERT INTO `sale_sync_requests` (`id`, `user_id`, `idempotency_key`, `payload_hash`, `organization_id`, `organization_unit_id`, `sale_id`, `created_at`, `updated_at`) VALUES
+(11, 1, 't2.u3.574873420662a13c0a0cb0528f1317df3ef16fcbdcf7d0406f577de7a408beae', '0abe6a99f68407e061a456165dcee3fa09bd630650381972b2f2abfda3bd0cb3', 2, 3, 35, '2026-12-20 20:39:53', '2026-12-20 20:39:54'),
+(12, 1, 't2.u3.d5ff7e4fcb57e987ebff5b13602a311023cb5fcf549b16e69bc16bc0867c914e', '651fcc646921d392b19e36d06118520b985310e8abca59dc93e3f9f500580020', 2, 3, 36, '2026-12-20 21:05:34', '2026-12-20 21:05:34'),
+(13, 1, 't2.u3.f7ea092592a1b125e29102327457e341a577ce59cb3ba44d0012b2850554cfc5', 'a883f48c08750cb4aa71705ecd9e709d27c185063787f3673a9d965a7c92141e', 2, 3, 37, '2026-12-20 22:32:54', '2026-12-20 22:32:55'),
+(14, 1, 't2.u3.9a7c10cbc49d9b5d47fa84dedfe4f5dfaa240d4c5b3ea1e91c60449e3e39f7d0', '4791a0a86c59cdb8745031961719a155723782bcf374f7e66ce3089d08753c13', 2, 3, 38, '2026-12-20 23:14:39', '2026-12-20 23:14:39'),
+(15, 1, 't2.u3.598561a315c991d00907c12d3e1ced1c290f4cea87097ea5f2d2448af1633bc4', 'd6844ada34ad7a75bf2f9043a8a92fad44996206a984764a8c7c1f1836ef8d5c', 2, 3, 39, '2026-12-20 23:25:27', '2026-12-20 23:25:27'),
+(16, 1, 't2.u3.7854ae9c2f6f2a226ed0270312629e693a6e3577bab366dc3d80b9c4eef24a7e', 'b8ccfd0968df1ac0a1ce95a8232b38c9a29763499f20b913992d59a80dbe677b', 2, 3, 40, '2026-12-20 23:36:09', '2026-12-20 23:36:09'),
+(17, 1, 't2.u3.a0dca5fa31d27bd7080abfd257c57d23c9c43945b626feea6d6e7242e40b8fe6', '31948bca652d3315117435ec28cb9fe98139b7169b2fcfac4e903a7257e79c82', 2, 3, 41, '2026-12-21 00:02:30', '2026-12-21 00:02:30'),
+(18, 1, 't2.u3.e697ab146cb46b96eab49449897163e912bb6a5b75a9994468eaa51048773646', 'c7c262271b93b1d80da52e8f85dc47ad97ba4275cac66b656d212ca2b3986e67', 2, 3, 42, '2026-12-21 00:03:20', '2026-12-21 00:03:20');
 
 -- --------------------------------------------------------
 
@@ -2736,7 +2891,17 @@ INSERT INTO `stock_movements` (`id`, `product_id`, `batch_id`, `movement_date`, 
 (10, 19, 55, '2026-12-13 01:16:23', 'in', 'inventory_transfer', 1, 1.000, 0.000, 700.000000, 'Transfer TRF-20261213-011614-561319', 1, NULL, 2, 3, 2),
 (11, 19, 49, '2026-12-13 01:36:44', 'out', 'inventory_transfer', 2, 0.000, 1.000, 700.000000, 'Transfer TRF-20261213-013643-6AD9C2', 1, NULL, 2, 3, 1),
 (12, 19, 49, '2026-12-13 01:36:44', 'in', 'inventory_transfer', 2, 1.000, 0.000, 700.000000, 'Transfer TRF-20261213-013643-6AD9C2', 1, NULL, 2, 3, 2),
-(13, 23, 56, '2026-12-13 00:00:00', 'in', 'goods_receipt', 16, 2.000, 0.000, 800.000000, 'Goods Receipt GR-CABMAJ-20261213-000002', 1, NULL, 2, 3, 1);
+(13, 23, 56, '2026-12-13 00:00:00', 'in', 'goods_receipt', 16, 2.000, 0.000, 800.000000, 'Goods Receipt GR-CABMAJ-20261213-000002', 1, NULL, 2, 3, 1),
+(14, 19, 48, '2026-12-20 20:39:53', 'out', 'sale', 35, 0.000, 2.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261220-000002', 1, '2026-12-20 20:39:53', 2, 3, 1),
+(15, 19, 48, '2026-12-20 21:05:34', 'out', 'sale', 36, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261220-000003', 1, '2026-12-20 21:05:34', 2, 3, 1),
+(16, 19, 48, '2026-12-20 22:32:54', 'out', 'sale', 37, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261220-000004', 1, '2026-12-20 22:32:54', 2, 3, 1),
+(17, 19, 48, '2026-12-20 23:14:39', 'out', 'sale', 38, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261220-000005', 1, '2026-12-20 23:14:39', 2, 3, 1),
+(18, 19, 48, '2026-12-20 23:25:27', 'out', 'sale', 39, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261220-000006', 1, '2026-12-20 23:25:27', 2, 3, 1),
+(19, 19, 48, '2026-12-20 23:36:09', 'out', 'sale', 40, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261220-000007', 1, '2026-12-20 23:36:09', 2, 3, 1),
+(20, 23, 56, '2026-12-20 23:36:09', 'out', 'sale', 40, 0.000, 1.000, 800.000000, 'Penjualan POS POS-CABMAJ-20261220-000007', 1, '2026-12-20 23:36:09', 2, 3, 1),
+(21, 23, 56, '2026-12-20 23:36:09', 'out', 'sale', 40, 0.000, 1.000, 800.000000, 'Penjualan POS POS-CABMAJ-20261220-000007', 1, '2026-12-20 23:36:09', 2, 3, 1),
+(22, 19, 48, '2026-12-21 00:02:30', 'out', 'sale', 41, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261221-000001', 1, '2026-12-21 00:02:30', 2, 3, 1),
+(23, 19, 48, '2026-12-21 00:03:20', 'out', 'sale', 42, 0.000, 1.000, 700.000000, 'Penjualan POS POS-CABMAJ-20261221-000002', 1, '2026-12-21 00:03:20', 2, 3, 1);
 
 --
 -- Triggers `stock_movements`
@@ -3332,7 +3497,9 @@ ALTER TABLE `prescription_items`
 -- Indexes for table `print_templates`
 --
 ALTER TABLE `print_templates`
-  ADD PRIMARY KEY (`id`);
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_print_templates_org_default` (`default_organization_id`,`type`),
+  ADD KEY `idx_print_templates_org_type_active` (`organization_id`,`type`,`is_active`);
 
 --
 -- Indexes for table `products`
@@ -3724,13 +3891,13 @@ ALTER TABLE `units`
 -- AUTO_INCREMENT for table `accounting_account_mappings`
 --
 ALTER TABLE `accounting_account_mappings`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=452;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=636;
 
 --
 -- AUTO_INCREMENT for table `accounting_periods`
 --
 ALTER TABLE `accounting_periods`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
 
 --
 -- AUTO_INCREMENT for table `account_types`
@@ -3778,7 +3945,7 @@ ALTER TABLE `category_types`
 -- AUTO_INCREMENT for table `chart_of_accounts`
 --
 ALTER TABLE `chart_of_accounts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=443;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=603;
 
 --
 -- AUTO_INCREMENT for table `customers`
@@ -3850,7 +4017,7 @@ ALTER TABLE `expenses`
 -- AUTO_INCREMENT for table `goods_receipts`
 --
 ALTER TABLE `goods_receipts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=18;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=19;
 
 --
 -- AUTO_INCREMENT for table `goods_receipt_items`
@@ -3916,13 +4083,13 @@ ALTER TABLE `inventory_transfer_item_layers`
 -- AUTO_INCREMENT for table `journal_entries`
 --
 ALTER TABLE `journal_entries`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
 
 --
 -- AUTO_INCREMENT for table `journal_lines`
 --
 ALTER TABLE `journal_lines`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=37;
 
 --
 -- AUTO_INCREMENT for table `notifications`
@@ -3970,7 +4137,7 @@ ALTER TABLE `prescription_items`
 -- AUTO_INCREMENT for table `print_templates`
 --
 ALTER TABLE `print_templates`
-  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
 
 --
 -- AUTO_INCREMENT for table `products`
@@ -4084,7 +4251,7 @@ ALTER TABLE `sales`
 -- AUTO_INCREMENT for table `sales_audit_logs`
 --
 ALTER TABLE `sales_audit_logs`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=9;
 
 --
 -- AUTO_INCREMENT for table `sales_number_reservations`
@@ -4126,7 +4293,7 @@ ALTER TABLE `sale_payments`
 -- AUTO_INCREMENT for table `sale_sync_requests`
 --
 ALTER TABLE `sale_sync_requests`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=19;
 
 --
 -- AUTO_INCREMENT for table `stock_adjustments`
