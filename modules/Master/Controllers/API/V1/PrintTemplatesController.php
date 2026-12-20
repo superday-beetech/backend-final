@@ -166,7 +166,7 @@ class PrintTemplatesController extends ApiController
         $paper  = $this->decodeJson($template['paper_config'] ?? '{}');
 
         if (is_array($design['rows'] ?? null)) {
-            $html = (new \\Modules\\Master\\Libraries\\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
+            $html = (new \Modules\Master\Libraries\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
         } else {
             $renderer = new HtmlRenderer(new TemplateBindingResolver());
             $html = $renderer->render($paper, $design['elements'] ?? [], $data, $design['logo'] ?? null);
@@ -195,7 +195,7 @@ class PrintTemplatesController extends ApiController
         $paper  = $this->decodeJson($template['paper_config'] ?? '{}');
 
         if (is_array($design['rows'] ?? null)) {
-            $inner = (new \\Modules\\Master\\Libraries\\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
+            $inner = (new \Modules\Master\Libraries\ReceiptLayoutRenderer())->render($paper, $design['rows'], $data);
         } else {
             $renderer = new HtmlRenderer(new TemplateBindingResolver());
             $inner = $renderer->render($paper, $design['elements'] ?? [], $data);
@@ -233,7 +233,7 @@ class PrintTemplatesController extends ApiController
             return $this->apiFail('Default POS wajib menggunakan tipe POS dan kertas standar 80mm.', 422);
         }
 
-        $db = \\Config\\Database::connect('apps');
+        $db = \Config\Database::connect('apps');
         $db->transBegin();
         $db->table('print_templates')
             ->where('organization_id', $this->currentOrganizationId())
@@ -298,7 +298,7 @@ class PrintTemplatesController extends ApiController
             if ($inserted === false) {
                 log_message('warning', '[PrintTemplatesController] Failed to seed POS default: ' . json_encode($this->model->errors()));
             }
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             // Concurrent first requests may race; the unique key is the final guard.
             $winner = $this->model->where('organization_id', $organizationId)
                 ->where('type', 'pos')->where('is_default', 1)->first();
@@ -329,7 +329,7 @@ class PrintTemplatesController extends ApiController
     {
         $userId = $this->currentUserId();
         if ($userId === null) return null;
-        $context = (new \\Modules\\Core\\Services\\OrganizationContextResolver())->resolve($userId);
+        $context = (new \Modules\Core\Services\OrganizationContextResolver())->resolve($userId);
         $id = (int) ($context['organization_id'] ?? $context['organization']['id'] ?? 0);
         return $id > 0 ? $id : null;
     }
@@ -409,11 +409,11 @@ class PrintTemplatesController extends ApiController
         $userId = $this->currentUserId();
         if ($userId === null) return [];
         try {
-            $sale = \\Modules\\Sales\\Services\\SalesServiceFactory::build()
+            $sale = \Modules\Sales\Services\SalesServiceFactory::build()
                 ->getSaleDetail((int) $query['sale_id'], $userId);
             if (!is_array($sale)) return [];
             return ['sale' => $sale, 'items' => $sale['items'] ?? []];
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             log_message('warning', '[PrintTemplatesController] Failed to resolve POS sale context: ' . $e->getMessage());
             return [];
         }
