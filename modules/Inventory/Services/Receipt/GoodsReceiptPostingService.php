@@ -492,6 +492,20 @@ class GoodsReceiptPostingService
                             throw new RuntimeException("Gagal menyimpan detail serial {$serialNumber} pada Goods Receipt.");
                         }
 
+                        if (!$this->db->table('inventory_serials')->insert([
+                            'organization_id' => $tenant['organization_id'],
+                            'organization_unit_id' => $tenant['organization_unit_id'],
+                            'product_id' => $productId,
+                            'batch_id' => (int) $serialBatchId,
+                            'location_id' => $locationId,
+                            'serial_number' => $serialNumber,
+                            'status' => 'in_stock',
+                            'warranty_until' => null,
+                            'unit_cost' => $baseUnitCost,
+                        ])) {
+                            throw new RuntimeException("Gagal mendaftarkan serial {$serialNumber} pada inventory.");
+                        }
+
                         $createdBatches[] = (int) $serialBatchId;
                     }
 
