@@ -4735,6 +4735,26 @@ ALTER TABLE `supplier_payments`
 ALTER TABLE `supplier_payment_allocations`
   ADD CONSTRAINT `fk_spa_purchase_invoice` FOREIGN KEY (`purchase_invoice_id`) REFERENCES `purchase_invoices` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_spa_supplier_payment` FOREIGN KEY (`supplier_payment_id`) REFERENCES `supplier_payments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+-- Per-terminal printer configuration (organization + unit + browser/app identity).
+CREATE TABLE IF NOT EXISTS `printer_device_configurations` (
+  `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `unit_id` bigint UNSIGNED NOT NULL,
+  `device_key` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `device_name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `device_type` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'cashier',
+  `configuration` json NOT NULL,
+  `config_version` bigint UNSIGNED NOT NULL DEFAULT 0,
+  `created_by` bigint UNSIGNED DEFAULT NULL,
+  `updated_by` bigint UNSIGNED DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_printer_device_scope` (`organization_id`,`unit_id`,`device_key`),
+  KEY `idx_printer_device_unit` (`organization_id`,`unit_id`),
+  KEY `idx_printer_device_type` (`organization_id`,`unit_id`,`device_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
