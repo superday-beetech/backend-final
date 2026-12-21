@@ -21,6 +21,7 @@ final class CreatePrinterDeviceConfigurations extends Migration
                 device_name VARCHAR(120) NOT NULL,
                 device_type VARCHAR(24) NOT NULL DEFAULT 'cashier',
                 configuration JSON NOT NULL,
+                config_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
                 created_by BIGINT UNSIGNED DEFAULT NULL,
                 updated_by BIGINT UNSIGNED DEFAULT NULL,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
