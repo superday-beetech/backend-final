@@ -98,6 +98,11 @@ class Rbac extends BaseConfig
         // POST settings: ErpApiController adalah route statis (filter rbac),
         // bukan DynamicRouter, sehingga registry tidak dipakai.
         'POST api/v1/erp/settings' => 'backend.settings.update',
+
+        // Terminal printer settings inherit the central backend settings permission.
+        'GET api/v1/core/printer-devices/current'  => 'backend.settings.view',
+        'HEAD api/v1/core/printer-devices/current' => 'backend.settings.view',
+        'PUT api/v1/core/printer-devices/current'  => 'backend.settings.update',
     ];
 
     public int $maxPathLength = 2048;
