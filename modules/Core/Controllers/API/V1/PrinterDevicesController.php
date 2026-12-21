@@ -70,6 +70,7 @@ final class PrinterDevicesController extends ApiController
                         ],
                     ],
                     'registered' => false,
+                    'config_version' => 0,
                 ], 'Perangkat belum terdaftar.');
             }
 
@@ -85,6 +86,7 @@ final class PrinterDevicesController extends ApiController
                 'device_type' => (string) $row['device_type'],
                 'configuration' => $configuration,
                 'registered' => true,
+                'config_version' => (int) ($row['config_version'] ?? 0),
                 'updated_at' => $row['updated_at'] ?? null,
             ], 'Konfigurasi perangkat berhasil dimuat.');
         } catch (InvalidArgumentException $e) {
@@ -108,7 +110,7 @@ final class PrinterDevicesController extends ApiController
                 throw new InvalidArgumentException('Payload perangkat tidak valid.');
             }
 
-            $allowed = ['device_key', 'device_name', 'device_type', 'configuration'];
+            $allowed = ['device_key', 'device_name', 'device_type', 'configuration', 'expected_version'];
             $unknown = array_diff(array_keys($data), $allowed);
             if ($unknown !== []) {
                 throw new InvalidArgumentException('Field tidak diizinkan: ' . implode(', ', $unknown));
@@ -120,6 +122,11 @@ final class PrinterDevicesController extends ApiController
             $deviceName = trim((string) ($data['device_name'] ?? ''));
             if ($deviceName === '' || mb_strlen($deviceName) > 120) {
                 throw new InvalidArgumentException('Nama perangkat wajib diisi (maksimal 120 karakter).');
+            }
+
+            $expectedVersion = $data['expected_version'] ?? null;
+            if (!is_int($expectedVersion) || $expectedVersion < 0) {
+                throw new InvalidArgumentException('Versi konfigurasi wajib dikirim dan harus berupa bilangan bulat non-negatif.');
             }
 
             $deviceType = (string) ($data['device_type'] ?? 'cashier');
@@ -173,29 +180,79 @@ final class PrinterDevicesController extends ApiController
 
             $db = Database::connect('apps');
             $now = date('Y-m-d H:i:s');
+            $json = json_encode($configuration, JSON_THROW_ON_ERROR);
+
+            $db->transBegin();
             $db->query(
                 'INSERT INTO printer_device_configurations
-                    (organization_id, unit_id, device_key, device_name, device_type, configuration, created_by, updated_by, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE
-                    device_name = VALUES(device_name),
-                    device_type = VALUES(device_type),
-                    configuration = VALUES(configuration),
-                    updated_by = VALUES(updated_by),
-                    updated_at = VALUES(updated_at)',
+                    (organization_id, unit_id, device_key, device_name, device_type, configuration, config_version, created_by, updated_by, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)',
                 [
                     $scope['organization_id'],
                     $scope['unit_id'],
                     $deviceKey,
                     $deviceName,
                     $deviceType,
-                    json_encode($configuration, JSON_THROW_ON_ERROR),
+                    json_encode(['profiles' => [], 'routes' => [
+                        'receipt' => '', 'label' => '', 'invoice' => '', 'report' => '', 'document' => '',
+                    ]], JSON_THROW_ON_ERROR),
                     $scope['user_id'],
                     $scope['user_id'],
                     $now,
                     $now,
                 ]
             );
+
+            $row = $db->query(
+                'SELECT id, config_version
+                   FROM printer_device_configurations
+                  WHERE organization_id = ? AND unit_id = ? AND device_key = ?
+                  FOR UPDATE',
+                [$scope['organization_id'], $scope['unit_id'], $deviceKey]
+            )->getRowArray();
+
+            if ($row === null) {
+                $db->transRollback();
+                return $this->apiFail('Konfigurasi perangkat gagal dikunci. Silakan ulangi.', 503);
+            }
+
+            $currentVersion = (int) $row['config_version'];
+            if ($currentVersion !== $expectedVersion) {
+                $db->transRollback();
+                return $this->apiFail(
+                    'Konfigurasi perangkat telah berubah di tab/perangkat lain. Muat ulang konfigurasi sebelum menyimpan kembali.',
+                    409
+                );
+            }
+
+            $nextVersion = $currentVersion + 1;
+            $db->query(
+                'UPDATE printer_device_configurations
+                    SET device_name = ?, device_type = ?, configuration = ?,
+                        config_version = ?, updated_by = ?, updated_at = ?
+                  WHERE id = ? AND config_version = ?',
+                [
+                    $deviceName,
+                    $deviceType,
+                    $json,
+                    $nextVersion,
+                    $scope['user_id'],
+                    $now,
+                    (int) $row['id'],
+                    $currentVersion,
+                ]
+            );
+
+            if ($db->affectedRows() !== 1 || $db->transStatus() === false) {
+                $db->transRollback();
+                return $this->apiFail('Konfigurasi tidak dapat disimpan secara konsisten. Silakan muat ulang.', 409);
+            }
+
+            $db->transCommit();
+            if ($db->transStatus() === false) {
+                return $this->apiFail('Transaksi penyimpanan konfigurasi gagal dikonfirmasi.', 500);
+            }
 
             return $this->apiOk([
                 'device_key' => $deviceKey,
@@ -204,6 +261,7 @@ final class PrinterDevicesController extends ApiController
                 'device_type' => $deviceType,
                 'configuration' => $configuration,
                 'registered' => true,
+                'config_version' => $nextVersion,
             ], 'Konfigurasi printer perangkat berhasil disimpan ke database.');
         } catch (InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
