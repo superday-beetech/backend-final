@@ -120,38 +120,24 @@ final class NavigationApiController extends ApiController
     private function validateTree(array $nodes): bool
     {
         foreach ($nodes as $node) {
-            if (! is_array($node)) {
+            if (! is_array($node) || ! isset($node['id'])) {
                 return false;
             }
 
-            if (
-                ! isset($node['id'])
-                || ! is_numeric($node['id'])
-                || (int) $node['id'] <= 0
-            ) {
+            // The nested array is the source of truth for both parent and order.
+            // NavigationModel derives parent_id and sequence from each list index;
+            // requiring duplicate parent_id/sequence fields here made the API
+            // reject otherwise valid hierarchy payloads from older clients.
+            $id = filter_var($node['id'], FILTER_VALIDATE_INT);
+            if ($id === false || $id < 1) {
                 return false;
             }
 
-            // parent_id is informational: null is valid for root nodes.
-            // NavigationModel derives the authoritative parent from the nested tree.
+            $children = $node['children'] ?? [];
             if (
-                (array_key_exists('parent_id', $node)
-                    && $node['parent_id'] !== null
-                    && (! is_numeric($node['parent_id']) || (int) $node['parent_id'] < 0))
-                || ! isset($node['sequence'])
-                || ! is_numeric($node['sequence'])
-                || (int) $node['sequence'] <= 0
-            ) {
-                return false;
-            }
-
-            if (
-                isset($node['children'])
-                && (
-                    ! is_array($node['children'])
-                    || ! array_is_list($node['children'])
-                    || ! $this->validateTree($node['children'])
-                )
+                ! is_array($children)
+                || ! array_is_list($children)
+                || ! $this->validateTree($children)
             ) {
                 return false;
             }
