@@ -155,6 +155,7 @@ final class PrinterDevicesController extends ApiController
             }
 
             $profileIds = [];
+            $profilesById = [];
             foreach ($configuration['profiles'] as $profile) {
                 if (!is_array($profile)
                     || !is_string($profile['id'] ?? null) || trim($profile['id']) === '' || strlen($profile['id']) > 64
@@ -170,12 +171,17 @@ final class PrinterDevicesController extends ApiController
                     throw new InvalidArgumentException('Salah satu profil printer tidak valid.');
                 }
                 $profileIds[] = $profile['id'];
+                $profilesById[$profile['id']] = $profile;
             }
 
             foreach (['receipt', 'label', 'invoice', 'report', 'document'] as $purpose) {
                 $route = $configuration['routes'][$purpose] ?? '';
                 if (!is_string($route) || ($route !== '' && !in_array($route, $profileIds, true))) {
                     throw new InvalidArgumentException('Pemetaan printer ' . $purpose . ' tidak valid.');
+                }
+                if ($route !== '' && in_array($purpose, ['receipt', 'label'], true)
+                    && ($profilesById[$route]['protocol'] ?? null) !== 'html') {
+                    throw new InvalidArgumentException('Printer ' . $purpose . ' wajib menggunakan protokol HTML.');
                 }
             }
 
