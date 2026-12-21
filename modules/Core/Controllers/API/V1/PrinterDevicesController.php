@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\\Core\\Controllers\\API\\V1;
+
+use App\\Core\\ApiController;
+use CodeIgniter\\HTTP\\ResponseInterface;
+use Config\\Database;
+use InvalidArgumentException;
+use Modules\\Core\\Services\\OrganizationContextService;
+use Throwable;
+
+final class PrinterDevicesController extends ApiController
+{
+    private function scope(): array|ResponseInterface
+    {
+        $user = service('authResolver')->getAuthenticatedUser();
+        $userId = (int) ($user?->id ?? 0);
+        if ($userId < 1) {
+            return $this->apiFail('User tidak terautentikasi.', 401);
+        }
+
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+        $unitId = (int) ($context['unit']['id'] ?? 0);
+        if ($organizationId < 1 || $unitId < 1) {
+            return $this->apiFail('Pilih organisasi dan unit aktif terlebih dahulu.', 422);
+        }
+
+        return [
+            'user_id' => $userId,
+            'organization_id' => $organizationId,
+            'unit_id' => $unitId,
+        ];
+    }
+
+    public function current(): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) {
+                return $scope;
+            }
+
+            $deviceKey = trim((string) $this->request->getGet('device_key'));
+            $this->validateDeviceKey($deviceKey);
+
+            $db = Database::connect('apps');
+            $row = $db->table('printer_device_configurations')
+                ->where('organization_id', $scope['organization_id'])
+                ->where('unit_id', $scope['unit_id'])
+                ->where('device_key', $deviceKey)
+                ->get()->getRowArray();
+
+            if ($row === null) {
+                return $this->apiOk([
+                    'device_key' => $deviceKey,
+                    'device_name' => '',
+                    'device_type' => 'cashier',
+                    'configuration' => [
+                        'profiles' => [],
+                        'routes' => [
+                            'receipt' => '',
+                            'label' => '',
+                            'invoice' => '',
+                            'report' => '',
+                            'document' => '',
+                        ],
+                    ],
+                    'registered' => false,
+                ], 'Perangkat belum terdaftar.');
+            }
+
+            $configuration = json_decode((string) $row['configuration'], true);
+            if (!is_array($configuration)) {
+                $configuration = ['profiles' => [], 'routes' => []];
+            }
+
+            return $this->apiOk([
+                'device_key' => $deviceKey,
+                'device_name' => (string) $row['device_name'],
+                'device_type' => (string) $row['device_type'],
+                'configuration' => $configuration,
+                'registered' => true,
+                'updated_at' => $row['updated_at'] ?? null,
+            ], 'Konfigurasi perangkat berhasil dimuat.');
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[PrinterDevicesController::current] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat konfigurasi printer perangkat.', 500);
+        }
+    }
+
+    public function save(): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) {
+                return $scope;
+            }
+
+            $data = $this->getRequestData();
+            if (!is_array($data)) {
+                throw new InvalidArgumentException('Payload perangkat tidak valid.');
+            }
+
+            $allowed = ['device_key', 'device_name', 'device_type', 'configuration'];
+            $unknown = array_diff(array_keys($data), $allowed);
+            if ($unknown !== []) {
+                throw new InvalidArgumentException('Field tidak diizinkan: ' . implode(', ', $unknown));
+            }
+
+            $deviceKey = trim((string) ($data['device_key'] ?? ''));
+            $this->validateDeviceKey($deviceKey);
+
+            $deviceName = trim((string) ($data['device_name'] ?? ''));
+            if ($deviceName === '' || mb_strlen($deviceName) > 120) {
+                throw new InvalidArgumentException('Nama perangkat wajib diisi (maksimal 120 karakter).');
+            }
+
+            $deviceType = (string) ($data['device_type'] ?? 'cashier');
+            if (!in_array($deviceType, ['server', 'cashier', 'workstation'], true)) {
+                throw new InvalidArgumentException('Jenis perangkat tidak valid.');
+            }
+
+            $configuration = $data['configuration'] ?? null;
+            if (!is_array($configuration) || !is_array($configuration['profiles'] ?? null) || !is_array($configuration['routes'] ?? null)) {
+                throw new InvalidArgumentException('Struktur konfigurasi printer tidak valid.');
+            }
+            if (count($configuration['profiles']) > 50 || strlen((string) json_encode($configuration)) > 65535) {
+                throw new InvalidArgumentException('Konfigurasi printer terlalu besar.');
+            }
+
+            $profileIds = [];
+            foreach ($configuration['profiles'] as $profile) {
+                if (!is_array($profile) || !is_string($profile['id'] ?? null) || !is_string($profile['name'] ?? null)
+                    || !in_array($profile['adapter'] ?? null, ['browser', 'electron', 'qz'], true)) {
+                    throw new InvalidArgumentException('Salah satu profil printer tidak valid.');
+                }
+                $profileIds[] = $profile['id'];
+            }
+
+            foreach (['receipt', 'label', 'invoice', 'report', 'document'] as $purpose) {
+                $route = $configuration['routes'][$purpose] ?? '';
+                if (!is_string($route) || ($route !== '' && !in_array($route, $profileIds, true))) {
+                    throw new InvalidArgumentException('Pemetaan printer ' . $purpose . ' tidak valid.');
+                }
+            }
+
+            $db = Database::connect('apps');
+            $table = $db->table('printer_device_configurations');
+            $existing = $table->select('id')
+                ->where('organization_id', $scope['organization_id'])
+                ->where('unit_id', $scope['unit_id'])
+                ->where('device_key', $deviceKey)
+                ->get()->getRowArray();
+
+            $payload = [
+                'organization_id' => $scope['organization_id'],
+                'unit_id' => $scope['unit_id'],
+                'device_key' => $deviceKey,
+                'device_name' => $deviceName,
+                'device_type' => $deviceType,
+                'configuration' => json_encode($configuration, JSON_THROW_ON_ERROR),
+                'updated_by' => $scope['user_id'],
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+
+            if ($existing) {
+                $table->where('id', (int) $existing['id'])->update($payload);
+                $id = (int) $existing['id'];
+            } else {
+                $payload['created_by'] = $scope['user_id'];
+                $payload['created_at'] = date('Y-m-d H:i:s');
+                $table->insert($payload);
+                $id = (int) $db->insertID();
+            }
+
+            return $this->apiOk([
+                'id' => $id,
+                'device_key' => $deviceKey,
+                'device_name' => $deviceName,
+                'device_type' => $deviceType,
+                'configuration' => $configuration,
+                'registered' => true,
+            ], 'Konfigurasi printer perangkat berhasil disimpan ke database.');
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[PrinterDevicesController::save] ' . $e->getMessage());
+            return $this->apiFail('Gagal menyimpan konfigurasi printer perangkat.', 500);
+        }
+    }
+
+    private function validateDeviceKey(string $deviceKey): void
+    {
+        if (preg_match('/^[a-f0-9-]{32,64}$/i', $deviceKey) !== 1) {
+            throw new InvalidArgumentException('Identitas perangkat tidak valid. Muat ulang halaman untuk membuat identitas baru.');
+        }
+    }
+}
