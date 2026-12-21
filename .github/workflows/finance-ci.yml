@@ -89,6 +89,9 @@ jobs:
       - name: Verify POS print template migration and unique default on MySQL 8.4
         run: php scripts/ci/verify-print-templates-migration.php
 
+      - name: Verify terminal printer configuration migration and stale-write protection
+        run: php scripts/ci/verify-printer-device-migration.php
+
       - name: PHP syntax check
         shell: bash
         run: |
