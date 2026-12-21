@@ -100,8 +100,8 @@ class Rbac extends BaseConfig
         'POST api/v1/erp/settings' => 'backend.settings.update',
 
         // Terminal printer settings inherit the central backend settings permission.
-        'GET api/v1/core/printer-devices/current'  => 'backend.settings.view',
-        'HEAD api/v1/core/printer-devices/current' => 'backend.settings.view',
+        'GET api/v1/core/printer-devices/current'  => '@authenticated',
+        'HEAD api/v1/core/printer-devices/current' => '@authenticated',
         'PUT api/v1/core/printer-devices/current'  => 'backend.settings.update',
     ];
 
