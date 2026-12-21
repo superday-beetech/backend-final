@@ -78,7 +78,8 @@ if ($apps->affectedRows() !== 0) {
     throw new RuntimeException('A stale configuration version was allowed to overwrite a newer version.');
 }
 
-$version = (int) $apps->table($table)->select('config_version')->where('id', $id)->get()->getRow('config_version');
+$versionRow = $apps->table($table)->select('config_version')->where('id', $id)->get()->getRowArray();
+$version = (int) ($versionRow['config_version'] ?? -1);
 if ($version !== 1) {
     throw new RuntimeException('Printer configuration version changed after a stale update attempt.');
 }
