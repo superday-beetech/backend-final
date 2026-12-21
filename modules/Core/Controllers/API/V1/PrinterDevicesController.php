@@ -149,8 +149,16 @@ final class PrinterDevicesController extends ApiController
 
             $profileIds = [];
             foreach ($configuration['profiles'] as $profile) {
-                if (!is_array($profile) || !is_string($profile['id'] ?? null) || !is_string($profile['name'] ?? null)
-                    || !in_array($profile['adapter'] ?? null, ['browser', 'electron', 'qz'], true)) {
+                if (!is_array($profile)
+                    || !is_string($profile['id'] ?? null) || strlen($profile['id']) > 64
+                    || !is_string($profile['name'] ?? null) || trim($profile['name']) === '' || mb_strlen($profile['name']) > 120
+                    || !is_string($profile['deviceName'] ?? null) || trim($profile['deviceName']) === '' || mb_strlen($profile['deviceName']) > 255
+                    || !in_array($profile['adapter'] ?? null, ['browser', 'electron', 'qz'], true)
+                    || !in_array($profile['connection'] ?? null, ['system', 'usb', 'bluetooth', 'network'], true)
+                    || !in_array($profile['protocol'] ?? null, ['html', 'escpos', 'tspl', 'zpl', 'pdf'], true)
+                    || !is_numeric($profile['paperWidthMm'] ?? null) || (float) $profile['paperWidthMm'] < 1 || (float) $profile['paperWidthMm'] > 1000
+                    || !is_numeric($profile['paperHeightMm'] ?? null) || (float) $profile['paperHeightMm'] < 0 || (float) $profile['paperHeightMm'] > 2000
+                    || !is_numeric($profile['marginMm'] ?? null) || (float) $profile['marginMm'] < 0 || (float) $profile['marginMm'] > 30) {
                     throw new InvalidArgumentException('Salah satu profil printer tidak valid.');
                 }
                 $profileIds[] = $profile['id'];
