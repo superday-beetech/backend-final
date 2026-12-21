@@ -99,6 +99,8 @@ final class PrinterDevicesController extends ApiController
 
     public function save(): ResponseInterface
     {
+        $db = null;
+        $transactionActive = false;
         try {
             $scope = $this->scope();
             if ($scope instanceof ResponseInterface) {
@@ -194,7 +196,10 @@ final class PrinterDevicesController extends ApiController
             $now = date('Y-m-d H:i:s');
             $json = json_encode($configuration, JSON_THROW_ON_ERROR);
 
-            $db->transBegin();
+            if (!$db->transBegin()) {
+                throw new RuntimeException('Transaksi konfigurasi printer tidak dapat dimulai.');
+            }
+            $transactionActive = true;
             $db->query(
                 'INSERT INTO printer_device_configurations
                     (organization_id, unit_id, device_key, device_name, device_type, configuration, config_version, created_by, updated_by, created_at, updated_at)
@@ -226,12 +231,14 @@ final class PrinterDevicesController extends ApiController
 
             if ($row === null) {
                 $db->transRollback();
+                $transactionActive = false;
                 return $this->apiFail('Konfigurasi perangkat gagal dikunci. Silakan ulangi.', 503);
             }
 
             $currentVersion = (int) $row['config_version'];
             if ($currentVersion !== $expectedVersion) {
                 $db->transRollback();
+                $transactionActive = false;
                 return $this->apiFail(
                     'Konfigurasi perangkat telah berubah di tab/perangkat lain. Muat ulang konfigurasi sebelum menyimpan kembali.',
                     409
@@ -258,11 +265,13 @@ final class PrinterDevicesController extends ApiController
 
             if ($db->affectedRows() !== 1 || $db->transStatus() === false) {
                 $db->transRollback();
+                $transactionActive = false;
                 return $this->apiFail('Konfigurasi tidak dapat disimpan secara konsisten. Silakan muat ulang.', 409);
             }
 
-            $db->transCommit();
-            if ($db->transStatus() === false) {
+            $committed = $db->transCommit();
+            $transactionActive = false;
+            if ($committed === false || $db->transStatus() === false) {
                 return $this->apiFail('Transaksi penyimpanan konfigurasi gagal dikonfirmasi.', 500);
             }
 
@@ -278,8 +287,12 @@ final class PrinterDevicesController extends ApiController
         } catch (InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
-            if (isset($db) && $db->transDepth > 0) {
-                $db->transRollback();
+            if ($db !== null && $transactionActive) {
+                try {
+                    $db->transRollback();
+                } catch (Throwable $rollbackError) {
+                    log_message('error', '[PrinterDevicesController::save] Rollback gagal: ' . $rollbackError->getMessage());
+                }
             }
             log_message('error', '[PrinterDevicesController::save] ' . $e->getMessage());
             return $this->apiFail('Gagal menyimpan konfigurasi printer perangkat.', 500);
