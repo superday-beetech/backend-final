@@ -150,36 +150,32 @@ final class PrinterDevicesController extends ApiController
             }
 
             $db = Database::connect('apps');
-            $table = $db->table('printer_device_configurations');
-            $existing = $table->select('id')
-                ->where('organization_id', $scope['organization_id'])
-                ->where('unit_id', $scope['unit_id'])
-                ->where('device_key', $deviceKey)
-                ->get()->getRowArray();
-
-            $payload = [
-                'organization_id' => $scope['organization_id'],
-                'unit_id' => $scope['unit_id'],
-                'device_key' => $deviceKey,
-                'device_name' => $deviceName,
-                'device_type' => $deviceType,
-                'configuration' => json_encode($configuration, JSON_THROW_ON_ERROR),
-                'updated_by' => $scope['user_id'],
-                'updated_at' => date('Y-m-d H:i:s'),
-            ];
-
-            if ($existing) {
-                $table->where('id', (int) $existing['id'])->update($payload);
-                $id = (int) $existing['id'];
-            } else {
-                $payload['created_by'] = $scope['user_id'];
-                $payload['created_at'] = date('Y-m-d H:i:s');
-                $table->insert($payload);
-                $id = (int) $db->insertID();
-            }
+            $now = date('Y-m-d H:i:s');
+            $db->query(
+                'INSERT INTO printer_device_configurations
+                    (organization_id, unit_id, device_key, device_name, device_type, configuration, created_by, updated_by, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                    device_name = VALUES(device_name),
+                    device_type = VALUES(device_type),
+                    configuration = VALUES(configuration),
+                    updated_by = VALUES(updated_by),
+                    updated_at = VALUES(updated_at)',
+                [
+                    $scope['organization_id'],
+                    $scope['unit_id'],
+                    $deviceKey,
+                    $deviceName,
+                    $deviceType,
+                    json_encode($configuration, JSON_THROW_ON_ERROR),
+                    $scope['user_id'],
+                    $scope['user_id'],
+                    $now,
+                    $now,
+                ]
+            );
 
             return $this->apiOk([
-                'id' => $id,
                 'device_key' => $deviceKey,
                 'device_name' => $deviceName,
                 'device_type' => $deviceType,
