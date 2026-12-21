@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Controllers\\API\\V1;
+namespace Modules\Core\Controllers\API\V1;
 
-use App\\Core\\ApiController;
-use CodeIgniter\\HTTP\\ResponseInterface;
-use Config\\Database;
+use App\Core\ApiController;
+use CodeIgniter\HTTP\ResponseInterface;
+use Config\Database;
 use InvalidArgumentException;
-use Modules\\Core\\Services\\OrganizationContextService;
+use Modules\Core\Services\OrganizationContextService;
 use Throwable;
 
 final class PrinterDevicesController extends ApiController
