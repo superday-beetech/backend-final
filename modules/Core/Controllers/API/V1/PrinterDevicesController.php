@@ -164,7 +164,7 @@ final class PrinterDevicesController extends ApiController
                     || !is_string($profile['deviceName'] ?? null) || trim($profile['deviceName']) === '' || mb_strlen($profile['deviceName']) > 255
                     || !in_array($profile['adapter'] ?? null, ['browser', 'electron', 'qz'], true)
                     || !in_array($profile['connection'] ?? null, ['system', 'usb', 'bluetooth', 'network'], true)
-                    || !in_array($profile['protocol'] ?? null, ['html', 'escpos', 'tspl', 'zpl', 'pdf'], true)
+                    || !in_array($profile['protocol'] ?? null, ['html', 'pdf'], true)
                     || !is_numeric($profile['paperWidthMm'] ?? null) || (float) $profile['paperWidthMm'] < 1 || (float) $profile['paperWidthMm'] > 1000
                     || !is_numeric($profile['paperHeightMm'] ?? null) || (float) $profile['paperHeightMm'] < 0 || (float) $profile['paperHeightMm'] > 2000
                     || !is_numeric($profile['marginMm'] ?? null) || (float) $profile['marginMm'] < 0 || (float) $profile['marginMm'] > 30) {
