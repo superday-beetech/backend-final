@@ -28,3 +28,9 @@ $routes->get('notifications', $notificationController . 'index');
 $routes->get('notifications/unread-count', $notificationController . 'unreadCount');
 $routes->patch('notifications/(:num)/read', $notificationController . 'markRead/$1');
 $routes->post('notifications/read-all', $notificationController . 'markAllRead');
+
+
+ // Per-terminal printer configuration (organization + active unit are resolved server-side).
+$printerDeviceController = '\\\\Modules\\\\Core\\\\Controllers\\\\API\\\\V1\\\\PrinterDevicesController::';
+$routes->get('printer-devices/current', $printerDeviceController . 'current');
+$routes->put('printer-devices/current', $printerDeviceController . 'save');
