@@ -9,24 +9,24 @@ defined('SUPPORTPATH') || define('SUPPORTPATH', FCPATH . 'tests' . DIRECTORY_SEP
 
 require FCPATH . 'app/Config/Paths.php';
 
-$pathsConfig = new Config\\Paths();
+$pathsConfig = new Config\Paths();
 require $pathsConfig->systemDirectory . '/Boot.php';
 
 if (!defined('ENVIRONMENT')) {
     define('ENVIRONMENT', 'testing');
 }
 
-CodeIgniter\\Boot::bootConsole($pathsConfig);
+CodeIgniter\Boot::bootConsole($pathsConfig);
 
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-21-000001_CreatePrinterDeviceConfigurations.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-21-000002_AddPrinterConfigurationVersion.php';
 
-(new Modules\\Core\\Database\\Migrations\\CreatePrinterDeviceConfigurations())->up();
-(new Modules\\Core\\Database\\Migrations\\CreatePrinterDeviceConfigurations())->up();
-(new Modules\\Core\\Database\\Migrations\\AddPrinterConfigurationVersion())->up();
-(new Modules\\Core\\Database\\Migrations\\AddPrinterConfigurationVersion())->up();
+(new Modules\Core\Database\Migrations\CreatePrinterDeviceConfigurations())->up();
+(new Modules\Core\Database\Migrations\CreatePrinterDeviceConfigurations())->up();
+(new Modules\Core\Database\Migrations\AddPrinterConfigurationVersion())->up();
+(new Modules\Core\Database\Migrations\AddPrinterConfigurationVersion())->up();
 
-$apps = Config\\Database::connect('apps');
+$apps = Config\Database::connect('apps');
 $table = 'printer_device_configurations';
 foreach (['organization_id', 'unit_id', 'device_key', 'configuration', 'config_version', 'created_by', 'updated_by'] as $field) {
     if (!$apps->fieldExists($field, $table)) {
@@ -85,4 +85,4 @@ if ($version !== 1) {
 
 $apps->table($table)->where('id', $id)->delete();
 
-echo "Printer device migration, scoped unique key, idempotent upgrades, and stale-write rejection verified on MySQL.\\n";
+echo "Printer device migration, scoped unique key, idempotent upgrades, and stale-write rejection verified on MySQL.\n";
