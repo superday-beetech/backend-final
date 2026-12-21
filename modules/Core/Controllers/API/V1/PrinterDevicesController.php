@@ -185,10 +185,10 @@ final class PrinterDevicesController extends ApiController
                     && ($profilesById[$route]['protocol'] ?? null) !== 'html') {
                     throw new InvalidArgumentException('Printer ' . $purpose . ' wajib menggunakan protokol HTML.');
                 }
-                if ($route !== '' && $purpose === 'report'
+                if ($route !== '' && in_array($purpose, ['report', 'invoice'], true)
                     && ($profilesById[$route]['adapter'] ?? null) !== 'browser'
                     && ($profilesById[$route]['protocol'] ?? null) !== 'pdf') {
-                    throw new InvalidArgumentException('Printer laporan non-Browser wajib menggunakan protokol PDF.');
+                    throw new InvalidArgumentException('Printer ' . $purpose . ' non-Browser wajib menggunakan protokol PDF.');
                 }
             }
 
