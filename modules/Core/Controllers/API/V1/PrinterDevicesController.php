@@ -133,6 +133,18 @@ final class PrinterDevicesController extends ApiController
                 throw new InvalidArgumentException('Konfigurasi printer terlalu besar.');
             }
 
+            if (isset($configuration['pos'])) {
+                $pos = $configuration['pos'];
+                if (!is_array($pos)
+                    || !in_array($pos['paperWidth'] ?? null, ['58', '80'], true)
+                    || !(($pos['templateId'] ?? null) === null || (is_int($pos['templateId']) && $pos['templateId'] > 0))
+                    || !is_bool($pos['autoPrint'] ?? null)
+                    || !is_int($pos['copies'] ?? null)
+                    || $pos['copies'] < 1 || $pos['copies'] > 5) {
+                    throw new InvalidArgumentException('Pengaturan cetak POS tidak valid.');
+                }
+            }
+
             $profileIds = [];
             foreach ($configuration['profiles'] as $profile) {
                 if (!is_array($profile) || !is_string($profile['id'] ?? null) || !is_string($profile['name'] ?? null)
