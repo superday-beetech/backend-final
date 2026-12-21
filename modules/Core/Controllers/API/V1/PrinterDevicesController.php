@@ -56,6 +56,7 @@ final class PrinterDevicesController extends ApiController
             if ($row === null) {
                 return $this->apiOk([
                     'device_key' => $deviceKey,
+                    'scope' => ['organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id']],
                     'device_name' => '',
                     'device_type' => 'cashier',
                     'configuration' => [
@@ -79,6 +80,7 @@ final class PrinterDevicesController extends ApiController
 
             return $this->apiOk([
                 'device_key' => $deviceKey,
+                'scope' => ['organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id']],
                 'device_name' => (string) $row['device_name'],
                 'device_type' => (string) $row['device_type'],
                 'configuration' => $configuration,
@@ -189,6 +191,7 @@ final class PrinterDevicesController extends ApiController
 
             return $this->apiOk([
                 'device_key' => $deviceKey,
+                'scope' => ['organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id']],
                 'device_name' => $deviceName,
                 'device_type' => $deviceType,
                 'configuration' => $configuration,
