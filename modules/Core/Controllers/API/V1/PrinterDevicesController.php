@@ -197,7 +197,7 @@ final class PrinterDevicesController extends ApiController
             $json = json_encode($configuration, JSON_THROW_ON_ERROR);
 
             if (!$db->transBegin()) {
-                throw new RuntimeException('Transaksi konfigurasi printer tidak dapat dimulai.');
+                throw new \RuntimeException('Transaksi konfigurasi printer tidak dapat dimulai.');
             }
             $transactionActive = true;
             $db->query(
