@@ -31,6 +31,6 @@ $routes->post('notifications/read-all', $notificationController . 'markAllRead')
 
 
  // Per-terminal printer configuration (organization + active unit are resolved server-side).
-$printerDeviceController = '\\\\Modules\\\\Core\\\\Controllers\\\\API\\\\V1\\\\PrinterDevicesController::';
+$printerDeviceController = '\\Modules\\Core\\Controllers\\API\\V1\\PrinterDevicesController::';
 $routes->get('printer-devices/current', $printerDeviceController . 'current');
 $routes->put('printer-devices/current', $printerDeviceController . 'save');
