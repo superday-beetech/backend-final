@@ -157,7 +157,8 @@ final class PrinterDevicesController extends ApiController
             $profileIds = [];
             foreach ($configuration['profiles'] as $profile) {
                 if (!is_array($profile)
-                    || !is_string($profile['id'] ?? null) || strlen($profile['id']) > 64
+                    || !is_string($profile['id'] ?? null) || trim($profile['id']) === '' || strlen($profile['id']) > 64
+                    || in_array($profile['id'], $profileIds, true)
                     || !is_string($profile['name'] ?? null) || trim($profile['name']) === '' || mb_strlen($profile['name']) > 120
                     || !is_string($profile['deviceName'] ?? null) || trim($profile['deviceName']) === '' || mb_strlen($profile['deviceName']) > 255
                     || !in_array($profile['adapter'] ?? null, ['browser', 'electron', 'qz'], true)
@@ -266,6 +267,9 @@ final class PrinterDevicesController extends ApiController
         } catch (InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
+            if (isset($db) && $db->transDepth > 0) {
+                $db->transRollback();
+            }
             log_message('error', '[PrinterDevicesController::save] ' . $e->getMessage());
             return $this->apiFail('Gagal menyimpan konfigurasi printer perangkat.', 500);
         }
