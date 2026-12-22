@@ -103,8 +103,7 @@ final class PurchaseInvoiceService
             ->join('suppliers s', 's.id = gr.supplier_id', 'inner')
             ->where('gr.organization_id', $tenant['organization_id'])
             ->where('gr.organization_unit_id', $tenant['organization_unit_id'])
-            ->where('gr.status', 'posted')
-            ->where('gr.purchase_order_id IS NOT NULL', null, false);
+            ->where('gr.status', 'posted');
 
         if ($supplierId !== null && $supplierId > 0) {
             $headers->where('gr.supplier_id', $supplierId);
@@ -358,9 +357,6 @@ final class PurchaseInvoiceService
                     }
                     if ($poId !== null && (int) $gr['purchase_order_id'] !== $poId) {
                         throw DomainException::conflict('Goods Receipt tidak berasal dari Purchase Order invoice ini.');
-                    }
-                    if ($poId === null && $gr['purchase_order_id'] !== null) {
-                        throw DomainException::conflict('Invoice langsung hanya boleh memakai Goods Receipt tanpa Purchase Order.');
                     }
                     if ((int) $grItem['product_id'] !== $line['product_id'] || (int) $grItem['unit_id'] !== $line['unit_id']) {
                         throw DomainException::validation('Produk/satuan invoice tidak cocok dengan baris Goods Receipt.');
