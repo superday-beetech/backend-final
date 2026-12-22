@@ -960,7 +960,12 @@ class ProcurementService
                         bcdiv(bcmul($poHeaderDiscount, $lineNet, 8), $poSubtotal, 8),
                         2
                     );
-                    $share = min($share, $remainingHeaderDiscount, $lineNet);
+                    if (bccomp($share, $remainingHeaderDiscount, 2) > 0) {
+                        $share = $remainingHeaderDiscount;
+                    }
+                    if (bccomp($share, $lineNet, 2) > 0) {
+                        $share = $lineNet;
+                    }
                 }
                 $headerDiscountByItem[(int) $orderLine['id']] = $share;
                 $remainingHeaderDiscount = bcsub($remainingHeaderDiscount, $share, 2);
