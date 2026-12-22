@@ -46,6 +46,195 @@ class GoodsReceiptPostingService
         $this->tenant = new InventoryTenantContext();
     }
 
+    /**
+     * Void a posted receipt only when every source-linked valuation layer is
+     * untouched and no invoice/return has consumed its commercial quantity.
+     */
+    public function voidGoodsReceipt(int $receiptId, string $reason, int $userId): array
+    {
+        $reason = trim($reason);
+        if ($receiptId < 1 || $reason === '') {
+            throw DomainException::validation('ID dan alasan pembatalan Goods Receipt wajib diisi.');
+        }
+        $tenant = $this->tenant->current();
+        $this->db->transBegin();
+        try {
+            $receiptRef = $this->db->table('goods_receipts')
+                ->select('id, purchase_order_id')
+                ->where('id', $receiptId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('deleted_at', null)
+                ->get()->getRowArray();
+            if (!$receiptRef) {
+                throw DomainException::notFound('Goods Receipt tidak ditemukan pada unit aktif.');
+            }
+            $purchaseOrderId = (int) $receiptRef['purchase_order_id'];
+            $purchaseOrder = $this->db->query(
+                'SELECT * FROM purchase_orders
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [$purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$purchaseOrder) {
+                throw DomainException::notFound('Purchase Order asal tidak ditemukan.');
+            }
+            $this->db->query(
+                'SELECT id FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id ASC FOR UPDATE',
+                [$purchaseOrderId]
+            )->getResultArray();
+            $receipt = $this->db->query(
+                'SELECT * FROM goods_receipts
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND deleted_at IS NULL
+                 FOR UPDATE',
+                [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$receipt || $receipt['status'] !== 'posted') {
+                throw DomainException::conflict('Hanya Goods Receipt posted yang dapat dibatalkan.');
+            }
+
+            $items = $this->db->query(
+                'SELECT * FROM goods_receipt_items
+                 WHERE goods_receipt_id = ? ORDER BY id ASC FOR UPDATE',
+                [$receiptId]
+            )->getResultArray();
+            if ($items === []) {
+                throw DomainException::conflict('Goods Receipt tidak memiliki item untuk dibalik.');
+            }
+
+            $receiptItemIds = array_map(static fn (array $row): int => (int) $row['id'], $items);
+            $placeholders = implode(',', array_fill(0, count($receiptItemIds), '?'));
+            $invoiceUse = $this->db->query(
+                "SELECT COUNT(*) AS total
+                 FROM purchase_invoice_receipt_allocations pira
+                 INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                 INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                 WHERE pira.goods_receipt_item_id IN ({$placeholders})
+                   AND pi.status <> 'void' AND pi.deleted_at IS NULL
+                   AND pi.organization_id = ? AND pi.organization_unit_id = ?",
+                [...$receiptItemIds, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if ((int) ($invoiceUse['total'] ?? 0) > 0) {
+                throw DomainException::conflict('Goods Receipt tidak dapat dibatalkan karena sudah ditautkan ke invoice. Batalkan atau lepaskan invoice terlebih dahulu.');
+            }
+            $returnUse = $this->db->query(
+                "SELECT COUNT(*) AS total
+                 FROM purchase_return_items pri
+                 INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                 WHERE pri.goods_receipt_item_id IN ({$placeholders})
+                   AND pr.status = 'posted'
+                   AND pr.organization_id = ? AND pr.organization_unit_id = ?",
+                [...$receiptItemIds, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if ((int) ($returnUse['total'] ?? 0) > 0) {
+                throw DomainException::conflict('Goods Receipt tidak dapat dibatalkan karena sudah memiliki retur supplier posted.');
+            }
+
+            $layers = $this->db->query(
+                "SELECT id, goods_receipt_item_id
+                 FROM inventory_layers
+                 WHERE organization_id = ? AND organization_unit_id = ?
+                   AND source_type = 'goods_receipt' AND source_id = ?
+                 ORDER BY id ASC FOR UPDATE",
+                [$tenant['organization_id'], $tenant['organization_unit_id'], $receiptId]
+            )->getResultArray();
+            $expectedStockItems = 0;
+            foreach ($items as $item) {
+                $policy = $this->inventoryPolicies->resolve(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    (int) $item['product_id']
+                );
+                if ($policy['stock_managed']) {
+                    $expectedStockItems++;
+                }
+            }
+            if ($expectedStockItems > 0 && $layers === []) {
+                throw DomainException::conflict('Goods Receipt ini dibuat sebelum pelacakan sumber lapisan stok tersedia. Gunakan retur/penyesuaian stok untuk koreksi.');
+            }
+
+            foreach ($layers as $layer) {
+                $reversed = $this->inventoryBalances->reverseReceiptLayer(
+                    $tenant['organization_id'],
+                    $tenant['organization_unit_id'],
+                    (int) $layer['id'],
+                    $receiptId
+                );
+                $movementId = $this->stockMovementModel->insert([
+                    'product_id' => $reversed['product_id'],
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'location_id' => $reversed['location_id'],
+                    'batch_id' => $reversed['batch_id'],
+                    'movement_type' => 'out',
+                    'reference_type' => 'goods_receipt_void',
+                    'reference_id' => $receiptId,
+                    'quantity_in' => 0,
+                    'quantity_out' => $reversed['quantity'],
+                    'unit_cost' => $reversed['unit_cost'],
+                    'notes' => 'Pembatalan Goods Receipt ' . $receipt['receipt_number'],
+                    'created_by' => $userId,
+                    'created_at' => date('Y-m-d H:i:s'),
+                ]);
+                if (!$movementId) {
+                    throw new RuntimeException('Gagal mencatat mutasi pembalik Goods Receipt.');
+                }
+            }
+
+            $this->db->query(
+                "UPDATE product_batches pb
+                 INNER JOIN goods_receipt_items gri ON gri.id = pb.goods_receipt_item_id
+                 SET pb.quantity_remaining = 0, pb.status = 'depleted', pb.updated_at = ?
+                 WHERE gri.goods_receipt_id = ?
+                   AND pb.organization_id = ? AND pb.organization_unit_id = ?
+                   AND pb.quantity_remaining = pb.received_quantity",
+                [date('Y-m-d H:i:s'), $receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            );
+
+            (new AccountingService($this->db))->reverseGoodsReceipt(
+                $receiptId,
+                (string) $receipt['receipt_number'],
+                $userId,
+                $tenant
+            );
+            $this->db->table('goods_receipts')
+                ->where('id', $receiptId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->update([
+                    'status' => 'cancelled',
+                    'void_reason' => $reason,
+                    'voided_by' => $userId,
+                    'voided_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+
+            $otherPostedReceipts = (int) $this->db->table('goods_receipts')
+                ->where('purchase_order_id', $purchaseOrderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', 'posted')
+                ->where('deleted_at', null)
+                ->countAllResults();
+            if (in_array((string) $purchaseOrder['status'], ['received', 'partial'], true)) {
+                $this->purchaseOrderModel->update($purchaseOrderId, [
+                    'status' => $otherPostedReceipts > 0 ? 'partial' : 'approved',
+                    'updated_by' => $userId,
+                ]);
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi pembatalan Goods Receipt gagal.');
+            }
+            $this->db->transCommit();
+            return ['receipt_id' => $receiptId, 'status' => 'cancelled'];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
     public function postGoodsReceipt(
         int $receiptId,
         array $batchBreakdown,
