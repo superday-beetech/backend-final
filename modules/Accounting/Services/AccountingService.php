@@ -1641,6 +1641,75 @@ final class AccountingService
         if ($existing) {
             return (int) $existing['id'];
         }
+        $allocationIds = $this->db->table('supplier_payment_allocations')
+            ->select('id')
+            ->where('supplier_payment_id', $paymentId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()->getResultArray();
+        $allocationIdList = array_map(static fn (array $row): int => (int) $row['id'], $allocationIds);
+        $allocationJournals = [];
+        if ($allocationIdList !== []) {
+            $allocationJournals = $this->db->table('journal_entries')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('source_type', 'supplier_payment_allocation')
+                ->whereIn('source_id', $allocationIdList)
+                ->where('status', 'posted')
+                ->orderBy('id', 'ASC')
+                ->get()->getResultArray();
+        }
+        $backfillJournals = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'supplier_payment_allocation_backfill')
+            ->where('source_id', $paymentId)
+            ->where('status', 'posted')
+            ->orderBy('id', 'ASC')
+            ->get()->getResultArray();
+        foreach (array_merge($allocationJournals, $backfillJournals) as $allocationJournal) {
+            $alreadyReversed = $this->db->table('journal_entries')
+                ->where('reversal_of_id', (int) $allocationJournal['id'])
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->countAllResults();
+            if ($alreadyReversed > 0) {
+                continue;
+            }
+            $allocationLines = $this->db->table('journal_lines')
+                ->where('journal_entry_id', (int) $allocationJournal['id'])
+                ->orderBy('line_number', 'ASC')->get()->getResultArray();
+            if ($allocationLines === []) {
+                throw DomainException::conflict('Jurnal alokasi uang muka supplier tidak memiliki baris untuk dibalik.');
+            }
+            $reversalLines = [];
+            foreach ($allocationLines as $allocationLine) {
+                $reversalLines[] = [
+                    'account_id' => (int) $allocationLine['account_id'],
+                    'debit' => (string) $allocationLine['credit'],
+                    'credit' => (string) $allocationLine['debit'],
+                    'description' => 'Pembalikan alokasi supplier: ' . (string) ($allocationLine['description'] ?? ''),
+                    'partner_type' => $allocationLine['partner_type'] ?? null,
+                    'partner_id' => $allocationLine['partner_id'] ?? null,
+                ];
+            }
+            $sourceType = (string) $allocationJournal['source_type'];
+            $sourceId = (int) $allocationJournal['source_id'];
+            $reversalCode = $sourceType . '_void_' . (int) $allocationJournal['id'];
+            $this->postJournal(
+                $sourceType,
+                $sourceId,
+                $reversalCode,
+                'VOID-' . $paymentNumber . '-' . (int) $allocationJournal['id'],
+                date('Y-m-d'),
+                'Pembalikan alokasi pembayaran supplier ' . $paymentNumber,
+                $reversalLines,
+                $userId,
+                $tenant,
+                (int) $allocationJournal['id']
+            );
+        }
+
         $originalLines = $this->db->table('journal_lines')
             ->where('journal_entry_id', (int) $original['id'])
             ->orderBy('line_number', 'ASC')->get()->getResultArray();
