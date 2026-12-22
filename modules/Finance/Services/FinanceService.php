@@ -292,7 +292,7 @@ class FinanceService
                         'amount' => $paymentAmount,
                         'allocated_amount' => $allocatedTotal,
                         'advance_amount' => $advanceAmount,
-                        'allocations' => $allocationRows,
+                        'allocations' => $existingAllocations,
                     ];
                 }
             }
