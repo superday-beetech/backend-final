@@ -984,6 +984,9 @@ final class PurchaseInvoiceService
             if (!$payment || !$invoice) {
                 throw DomainException::notFound('Pembayaran supplier atau invoice tidak ditemukan pada unit aktif.');
             }
+            if (($payment['status'] ?? 'posted') !== 'posted') {
+                throw DomainException::conflict('Pembayaran supplier sudah dibatalkan dan tidak dapat dialokasikan.');
+            }
             if ($invoice['status'] !== 'posted') {
                 throw DomainException::conflict('Pembayaran hanya dapat dialokasikan ke invoice posted.');
             }
@@ -1107,6 +1110,7 @@ final class PurchaseInvoiceService
                 AND spa.organization_id = ? AND spa.organization_unit_id = ?
              WHERE sp.supplier_id = ?
                AND sp.organization_id = ? AND sp.organization_unit_id = ?
+               AND sp.status = 'posted'
              GROUP BY sp.id, sp.payment_number, sp.supplier_id, sp.payment_date,
                       sp.amount, sp.payment_method, sp.reference_number
              HAVING remaining_amount > 0
