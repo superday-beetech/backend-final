@@ -1268,20 +1268,67 @@ class FinanceService
         int $purchaseOrderId,
         array $tenant
     ): float {
+        // Posted invoices become AP; return credits reduce those invoices.
+        // Unbilled received quantity remains GRNI and must exclude only the
+        // uninvoiced portion of posted returns (not invoiced return quantity).
         $row = $this->db->query(
-            'SELECT COALESCE(SUM(gri.quantity_received * gri.unit_cost), 0) AS payable_amount
-             FROM goods_receipts gr
-             INNER JOIN goods_receipt_items gri
-                ON gri.goods_receipt_id = gr.id
-             WHERE gr.purchase_order_id = ?
-               AND gr.status = ?
-               AND gr.organization_id = ?
-               AND gr.organization_unit_id = ?',
+            "SELECT
+                (
+                    SELECT COALESCE(SUM(pi.total_amount), 0)
+                    FROM purchase_invoices pi
+                    WHERE pi.purchase_order_id = ?
+                      AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                      AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                )
+                - (
+                    SELECT COALESCE(SUM(pra.credit_amount), 0)
+                    FROM purchase_return_invoice_allocations pra
+                    INNER JOIN purchase_invoices pi ON pi.id = pra.purchase_invoice_id
+                    WHERE pi.purchase_order_id = ?
+                      AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                      AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                      AND pra.organization_id = ? AND pra.organization_unit_id = ?
+                )
+                + (
+                    SELECT COALESCE(SUM(
+                        GREATEST(
+                            gri.quantity_base
+                            - (
+                                SELECT COALESCE(SUM(pira.quantity_base_allocated), 0)
+                                FROM purchase_invoice_receipt_allocations pira
+                                INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                                INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                WHERE pira.goods_receipt_item_id = gri.id
+                                  AND pira.organization_id = ? AND pira.organization_unit_id = ?
+                                  AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                                  AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                            )
+                            - (
+                                SELECT COALESCE(SUM(pri.uninvoiced_quantity_base), 0)
+                                FROM purchase_return_items pri
+                                INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                WHERE pri.goods_receipt_item_id = gri.id
+                                  AND pr.status = 'posted'
+                                  AND pr.organization_id = ? AND pr.organization_unit_id = ?
+                            ),
+                            0
+                        ) * (gri.unit_cost / NULLIF(gri.conversion_factor, 0))
+                    ), 0)
+                    FROM goods_receipts gr
+                    INNER JOIN goods_receipt_items gri ON gri.goods_receipt_id = gr.id
+                    WHERE gr.purchase_order_id = ?
+                      AND gr.status = 'posted'
+                      AND gr.organization_id = ? AND gr.organization_unit_id = ?
+                      AND gr.deleted_at IS NULL
+                ) AS payable_amount",
             [
-                $purchaseOrderId,
-                'posted',
-                $tenant['organization_id'],
-                $tenant['organization_unit_id'],
+                $purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id'],
+                $purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id'],
             ]
         )->getRowArray();
 
