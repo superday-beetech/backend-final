@@ -56,6 +56,7 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInv
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_ExpandInventoryLocationTypes.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000004_AddStockAdjustmentCancellationAudit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-20-000001_EnsureInventoryBatchScopeProcedure.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000007_AddGoodsReceiptReversalSources.php';
 
 echo "Target databases: cakra + cakra_apps\n";
 echo "Applying generic inventory transfer and ledger migrations...\n";
@@ -82,6 +83,7 @@ if ($existingCheck !== null) {
 (new Modules\Core\Database\Migrations\ExpandInventoryLocationTypes())->up();
 (new Modules\Core\Database\Migrations\AddStockAdjustmentCancellationAudit())->up();
 (new Modules\Core\Database\Migrations\EnsureInventoryBatchScopeProcedure())->up();
+(new Modules\Core\Database\Migrations\AddGoodsReceiptReversalSources())->up();
 
 if (!$apps->tableExists('inventory_layers')) {
     throw new RuntimeException('Migration did not create inventory_layers.');
