@@ -34,7 +34,7 @@ final class AddNonStockPurchaseInvoiceLines extends Migration
                 CHECK (line_type IN ('inventory','expense')),
             ADD CONSTRAINT chk_purchase_invoice_item_account_type
                 CHECK (
-                    (line_type = 'inventory' AND account_id IS NULL)
+                    (line_type = 'inventory' AND account_id IS NULL AND product_id IS NOT NULL AND unit_id IS NOT NULL)
                     OR (line_type = 'expense' AND account_id IS NOT NULL AND product_id IS NULL AND unit_id IS NULL)
                 )");
     }
