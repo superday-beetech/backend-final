@@ -89,9 +89,31 @@ class FinanceService
         }
 
         $amount = $this->normalizePaymentAmount($data['amount'] ?? null);
+        $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $idempotencyKey)) {
+            throw new RuntimeException('Kunci idempotensi wajib valid untuk pembayaran uang muka supplier.');
+        }
 
         $this->db->transBegin();
         try {
+            $existingPayment = $this->db->table('supplier_payments')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('idempotency_key', $idempotencyKey)
+                ->get()->getRowArray();
+            if ($existingPayment) {
+                $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
+                    && bccomp((string) $existingPayment['amount'], $amount, 2) === 0
+                    && (string) $existingPayment['payment_date'] === (string) $data['payment_date']
+                    && (string) $existingPayment['payment_method'] === trim((string) $data['payment_method'])
+                    && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''));
+                if (!$samePayload) {
+                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload pembayaran yang berbeda.');
+                }
+                $this->completeTransaction();
+                return (int) $existingPayment['id'];
+            }
+
             $supplier = $this->db->table('suppliers')
                 ->where('id', $supplierId)
                 ->where('organization_id', $tenant['organization_id'])
@@ -117,6 +139,7 @@ class FinanceService
 
             $this->db->table('supplier_payments')->insert([
                 'payment_number' => $paymentNumber,
+                'idempotency_key' => $idempotencyKey,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'supplier_id' => $supplierId,
