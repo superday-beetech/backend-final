@@ -82,32 +82,48 @@ class ReturnsService
         try {
             $receiptId = (int) $data['goods_receipt_id'];
 
-            // 1. Kunci dan validasi penerimaan.
-            $receipt = $this->db->query(
-                'SELECT * FROM goods_receipts
-             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-             FOR UPDATE',
-                [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
-            )->getRowArray();
+            // Resolve immutable source PO reference first, then follow the
+            // shared lock order used by Goods Receipt and Invoice posting:
+            // purchase_orders -> purchase_order_items -> goods_receipts.
+            $receiptReference = $this->db->table('goods_receipts')
+                ->select('id, purchase_order_id')
+                ->where('id', $receiptId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('deleted_at', null)
+                ->get()->getRowArray();
 
-            if (!$receipt || $receipt['status'] !== 'posted') {
-                throw new RuntimeException(
-                    'Penerimaan barang tidak ditemukan atau belum diposting.'
-                );
+            if (!$receiptReference) {
+                throw new RuntimeException('Penerimaan barang tidak ditemukan.');
             }
 
-            // 2. Kunci PO asal.
             $purchaseOrder = $this->db->query(
                 'SELECT * FROM purchase_orders
-             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-             FOR UPDATE',
-                [(int) $receipt['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [(int) $receiptReference['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
 
             if (!$purchaseOrder) {
-                throw new RuntimeException(
-                    'Purchase Order asal tidak ditemukan.'
-                );
+                throw new RuntimeException('Purchase Order asal tidak ditemukan.');
+            }
+
+            $this->db->query(
+                'SELECT id FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id ASC FOR UPDATE',
+                [(int) $purchaseOrder['id']]
+            )->getResultArray();
+
+            $receipt = $this->db->query(
+                'SELECT * FROM goods_receipts
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND deleted_at IS NULL
+                 FOR UPDATE',
+                [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+
+            if (!$receipt || $receipt['status'] !== 'posted'
+                || (int) $receipt['purchase_order_id'] !== (int) $purchaseOrder['id']) {
+                throw new RuntimeException('Penerimaan barang tidak ditemukan atau belum diposting.');
             }
 
             $supplierId = (int) $purchaseOrder['supplier_id'];
@@ -272,19 +288,48 @@ class ReturnsService
                 );
             }
 
-            // 2. Kunci dokumen penerimaan asal.
+            // Resolve the source PO and lock it before the receipt, matching
+            // invoice posting's aggregate lock order to avoid PO/GR deadlocks.
+            $receiptReference = $this->db->table('goods_receipts')
+                ->select('id, purchase_order_id')
+                ->where('id', (int) $return['goods_receipt_id'])
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('deleted_at', null)
+                ->get()->getRowArray();
+
+            if (!$receiptReference) {
+                throw new RuntimeException('Penerimaan barang asal tidak ditemukan.');
+            }
+
+            $purchaseOrder = $this->db->query(
+                'SELECT id FROM purchase_orders
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [(int) $receiptReference['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$purchaseOrder) {
+                throw new RuntimeException('Purchase Order asal tidak ditemukan.');
+            }
+
+            $this->db->query(
+                'SELECT id FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id ASC FOR UPDATE',
+                [(int) $purchaseOrder['id']]
+            )->getResultArray();
+
             $receipt = $this->db->query(
                 'SELECT * FROM goods_receipts
-             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-               AND deleted_at IS NULL
-             FOR UPDATE',
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND deleted_at IS NULL
+                 FOR UPDATE',
                 [(int) $return['goods_receipt_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
 
-            if (!$receipt || $receipt['status'] !== 'posted') {
-                throw new RuntimeException(
-                    'Penerimaan barang asal tidak ditemukan atau belum diposting.'
-                );
+            if (
+                !$receipt || $receipt['status'] !== 'posted'
+                || (int) $receipt['purchase_order_id'] !== (int) $purchaseOrder['id']
+            ) {
+                throw new RuntimeException('Penerimaan barang asal tidak ditemukan atau belum diposting.');
             }
 
             // Retur harus mengembalikan stok ke lokasi penerimaan asal,
