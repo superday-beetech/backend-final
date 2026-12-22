@@ -567,6 +567,10 @@ class PurchaseApiController extends ApiController
                     "SELECT poi.id AS purchase_order_item_id, poi.product_id, poi.quantity AS ordered_quantity,
                             poi.unit_cost, poi.subtotal AS ordered_amount, p.sku, p.name AS product_name,
                             u.name AS unit_name,
+                            (SELECT GROUP_CONCAT(DISTINCT pi.invoice_number ORDER BY pi.invoice_date SEPARATOR ', ')
+                             FROM purchase_invoice_items pii INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                             WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
+                               AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL) AS invoice_numbers,
                             COALESCE((SELECT SUM(gri.quantity_received)
                                 FROM goods_receipt_items gri
                                 INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
@@ -602,6 +606,7 @@ class PurchaseApiController extends ApiController
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
                         $orderId,
                     ]
                 )->getResultArray();
@@ -619,7 +624,29 @@ class PurchaseApiController extends ApiController
                 }
                 unset($item);
                 $order['items'] = $items;
-                $order['outstanding_amount'] = number_format(max(0, (float) $order['invoiced_amount'] - (float) $order['paid_amount']), 2, '.', '');
+                $orderPaid = bccomp((string) $order['paid_amount'], (string) $order['invoiced_amount'], 2) > 0
+                    ? (string) $order['invoiced_amount'] : (string) $order['paid_amount'];
+                $order['paid_amount'] = $orderPaid;
+                $order['outstanding_amount'] = bccomp((string) $order['invoiced_amount'], $orderPaid, 2) > 0
+                    ? bcsub((string) $order['invoiced_amount'], $orderPaid, 2) : '0.00';
+                $order['payments'] = $this->db->query(
+                    "SELECT sp.id, sp.payment_number, sp.payment_date, sp.payment_method,
+                            sp.reference_number, pi.invoice_number, spa.allocated_amount, spa.allocation_date
+                     FROM supplier_payment_allocations spa
+                     INNER JOIN supplier_payments sp ON sp.id = spa.supplier_payment_id
+                     INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
+                     WHERE pi.purchase_order_id = ? AND pi.organization_id = ?
+                       AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                       AND spa.organization_id = ? AND spa.organization_unit_id = ?
+                       AND sp.organization_id = ? AND sp.organization_unit_id = ?
+                     ORDER BY spa.allocation_date DESC, spa.id DESC",
+                    [
+                        $orderId,
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                    ]
+                )->getResultArray();
                 return $this->apiOk($order, 'Detail monitoring pembayaran PO berhasil dimuat.');
             }
 
