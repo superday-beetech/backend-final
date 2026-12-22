@@ -678,6 +678,35 @@ class PurchaseApiController extends ApiController
                                   AND pr.organization_id = ? AND pr.organization_unit_id = ?
                                   AND gr.organization_id = ? AND gr.organization_unit_id = ?), 0) AS uninvoiced_return_amount,
                             COALESCE((SELECT SUM(
+                                GREATEST(
+                                    gri.quantity_base
+                                    - (SELECT COALESCE(SUM(pira.quantity_base_allocated), 0)
+                                         FROM purchase_invoice_receipt_allocations pira
+                                         INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                                         INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                        WHERE pira.goods_receipt_item_id = gri.id
+                                          AND pira.organization_id = po.organization_id
+                                          AND pira.organization_unit_id = po.organization_unit_id
+                                          AND pi.organization_id = po.organization_id
+                                          AND pi.organization_unit_id = po.organization_unit_id
+                                          AND pi.status = 'posted' AND pi.deleted_at IS NULL)
+                                    - (SELECT COALESCE(SUM(pri.uninvoiced_quantity_base), 0)
+                                         FROM purchase_return_items pri
+                                         INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                        WHERE pri.goods_receipt_item_id = gri.id
+                                          AND pr.status = 'posted'
+                                          AND pr.organization_id = po.organization_id
+                                          AND pr.organization_unit_id = po.organization_unit_id),
+                                    0
+                                ) * (gri.unit_cost / NULLIF(gri.conversion_factor, 0))
+                            )
+                                FROM goods_receipt_items gri
+                                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                WHERE gri.purchase_order_item_id = poi.id
+                                  AND gr.organization_id = po.organization_id
+                                  AND gr.organization_unit_id = po.organization_unit_id
+                                  AND gr.status = 'posted' AND gr.deleted_at IS NULL), 0) AS unbilled_received_amount,
+                            COALESCE((SELECT SUM(
                                 CASE WHEN invoice_lines.line_total > 0
                                     THEN pi.total_amount * pii.total_amount / invoice_lines.line_total
                                     ELSE 0 END
@@ -717,10 +746,13 @@ class PurchaseApiController extends ApiController
                                 WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
                                   AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS paid_amount
                      FROM purchase_order_items poi
+                     INNER JOIN purchase_orders po ON po.id = poi.purchase_order_id
                      LEFT JOIN products p ON p.id = poi.product_id
                      LEFT JOIN units u ON u.id = poi.unit_id
                      WHERE poi.purchase_order_id = ? ORDER BY poi.id",
                     [
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
