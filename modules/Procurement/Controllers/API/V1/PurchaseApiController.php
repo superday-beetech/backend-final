@@ -497,7 +497,6 @@ class PurchaseApiController extends ApiController
             $perPage = min(100, max(1, (int) ($this->request->getGet('per_page') ?: 20)));
             $search = trim((string) ($this->request->getGet('search') ?? ''));
             $supplierId = (int) ($this->request->getGet('supplier_id') ?? 0);
-            $paymentStatus = trim((string) ($this->request->getGet('payment_status') ?? ''));
             $orderId = (int) ($this->request->getGet('purchase_order_id') ?? 0);
 
             $where = 'po.organization_id = ? AND po.organization_unit_id = ? AND po.deleted_at IS NULL';
@@ -642,7 +641,6 @@ class PurchaseApiController extends ApiController
                 $row['outstanding_amount'] = number_format(max(0, $invoiced - $paid), 2, '.', '');
                 $row['payment_status'] = $invoiced <= 0 ? ((float) $row['received_amount'] > 0 ? 'not_invoiced' : 'not_received')
                     : ($paid <= 0 ? 'unpaid' : ($paid + 0.005 >= $invoiced ? 'paid' : 'partial'));
-                if ($paymentStatus !== '' && $row['payment_status'] !== $paymentStatus) continue;
                 $summary['received_amount'] = bcadd($summary['received_amount'], (string) $row['received_amount'], 2);
                 $summary['invoiced_amount'] = bcadd($summary['invoiced_amount'], (string) $row['invoiced_amount'], 2);
                 $summary['paid_amount'] = bcadd($summary['paid_amount'], (string) $row['paid_amount'], 2);
@@ -650,10 +648,6 @@ class PurchaseApiController extends ApiController
                 $summary['overdue_amount'] = bcadd($summary['overdue_amount'], (string) $row['overdue_amount'], 2);
             }
             unset($row);
-            if ($paymentStatus !== '') {
-                $rows = array_values(array_filter($rows, static fn ($row) => $row['payment_status'] === $paymentStatus));
-                $total = count($rows);
-            }
 
             return $this->apiOk([
                 'items' => $rows,
