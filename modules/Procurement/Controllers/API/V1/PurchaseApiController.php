@@ -438,6 +438,32 @@ class PurchaseApiController extends ApiController
     /**
      * DELETE /purchase-orders/{id}
      */
+    /**
+     * POST /purchase-orders/{id}/cancel
+     */
+    public function cancel($id = null)
+    {
+        $id = $this->validId($id);
+        if ($id === null) {
+            return $this->respondError('ID Purchase Order tidak valid.', 400);
+        }
+        try {
+            $data = $this->getRequestData();
+            if (!is_array($data)) {
+                return $this->respondError('Payload pembatalan tidak valid.', 400);
+            }
+            $userId = $this->procurementService->currentUserId();
+            $this->procurementService->cancelPurchaseOrder(
+                $id,
+                (string) ($data['reason'] ?? ''),
+                $userId
+            );
+            return $this->apiOk(null, 'Sisa Purchase Order berhasil dibatalkan.');
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal membatalkan Purchase Order.');
+        }
+    }
+
     public function delete($id = null)
     {
         $id = $this->validId($id);
