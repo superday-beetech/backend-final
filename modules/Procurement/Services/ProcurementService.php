@@ -524,6 +524,50 @@ class ProcurementService
     }
 
     /**
+     * Close the unreceived remainder of an approved/partially received PO.
+     * Posted GR history is retained; draft GR reservations must be released first.
+     */
+    public function cancelPurchaseOrder(int $orderId, string $reason, int $userId): bool
+    {
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw DomainException::validation('Alasan pembatalan Purchase Order wajib diisi.');
+        }
+        $tenant = $this->currentTenant();
+
+        return $this->transactional(function () use ($orderId, $reason, $userId, $tenant): bool {
+            $order = $this->lockOrder($orderId, $tenant);
+            if (!in_array((string) ($order['status'] ?? ''), ['draft', 'approved', 'ordered', 'partial'], true)) {
+                throw DomainException::conflict('Purchase Order ini sudah selesai atau dibatalkan.');
+            }
+            $this->lockItems($orderId);
+            $draftReceipts = $this->db->table('goods_receipts')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', 'draft')
+                ->where('deleted_at', null)
+                ->countAllResults();
+            if ($draftReceipts > 0) {
+                throw DomainException::conflict('Hapus atau selesaikan seluruh draft Goods Receipt sebelum membatalkan sisa Purchase Order.');
+            }
+
+            $existingNotes = trim((string) ($order['notes'] ?? ''));
+            $cancelNote = '[DIBATALKAN] ' . $reason;
+            $notes = $existingNotes === '' ? $cancelNote : $existingNotes . PHP_EOL . $cancelNote;
+            $updated = $this->purchaseOrderModel->update($orderId, [
+                'status' => 'cancelled',
+                'notes' => $notes,
+                'updated_by' => $userId,
+            ]);
+            if ($updated === false) {
+                $this->failWrite('Gagal membatalkan sisa Purchase Order.');
+            }
+            return true;
+        });
+    }
+
+    /**
      * Soft delete. Hanya PO draft tanpa Goods Receipt aktif yang dapat dihapus.
      * Nomor PO tetap tercadang (tidak dipakai ulang) karena unique index mencakup baris terhapus.
      */
