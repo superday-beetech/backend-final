@@ -360,7 +360,9 @@ class GoodsReceiptPostingService
                         $quantityBase,
                         $baseUnitCost,
                         $receipt['received_date'],
-                        null
+                        null,
+                        'goods_receipt',
+                        $receiptId
                     );
 
                     continue;
@@ -467,7 +469,9 @@ class GoodsReceiptPostingService
                             1,
                             $baseUnitCost,
                             $receipt['received_date'],
-                            $expiredAt ?: null
+                            $expiredAt ?: null,
+                            'goods_receipt',
+                            $receiptId
                         );
 
                         // Persist the supplier-provided serial/expiry detail against the GR item.
@@ -634,7 +638,9 @@ class GoodsReceiptPostingService
                         $quantityBase,
                         $baseUnitCost,
                         $receipt['received_date'],
-                        $expiredAt
+                        $expiredAt,
+                        'goods_receipt',
+                        $receiptId
                     );
 
                     // Keep the receipt-line detail as the auditable source of supplier lot data.
