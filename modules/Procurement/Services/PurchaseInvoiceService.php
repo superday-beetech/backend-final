@@ -818,13 +818,13 @@ final class PurchaseInvoiceService
                 $grniAmount = bcadd($grniAmount, $allocatedValue, 8);
             }
 
+            // purchase_invoice_items is scoped through its parent invoice;
+            // the detail table intentionally has no organization columns.
             $lineTaxRow = $this->db->query(
                 'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax
                  FROM purchase_invoice_items
-                 WHERE purchase_invoice_id = ?
-                   AND organization_id = ?
-                   AND organization_unit_id = ?',
-                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                 WHERE purchase_invoice_id = ?',
+                [$invoiceId]
             )->getRowArray();
             $totalTaxAmount = bcadd(
                 (string) $invoice['tax_amount'],
