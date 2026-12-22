@@ -63,7 +63,16 @@ final class PurchaseInvoiceService
         $builder = $this->db->table('purchase_invoices pi')
             ->select("pi.*, s.name AS supplier_name,
                 (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id) AS allocated_payment_amount,
-                (pi.total_amount - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id)) AS outstanding_amount")
+                (SELECT COALESCE(SUM(pra.credit_amount),0) FROM purchase_return_invoice_allocations pra
+                    WHERE pra.purchase_invoice_id = pi.id
+                      AND pra.organization_id = pi.organization_id
+                      AND pra.organization_unit_id = pi.organization_unit_id) AS return_credit_amount,
+                GREATEST(pi.total_amount
+                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id)
+                    - (SELECT COALESCE(SUM(pra2.credit_amount),0) FROM purchase_return_invoice_allocations pra2
+                        WHERE pra2.purchase_invoice_id = pi.id
+                          AND pra2.organization_id = pi.organization_id
+                          AND pra2.organization_unit_id = pi.organization_unit_id), 0) AS outstanding_amount")
             ->join('suppliers s', 's.id = pi.supplier_id AND s.organization_id = pi.organization_id', 'inner', false)
             ->where('pi.organization_id', $tenant['organization_id'])
             ->where('pi.organization_unit_id', $tenant['organization_unit_id'])
@@ -205,7 +214,21 @@ final class PurchaseInvoiceService
             ->selectSum('allocated_amount', 'paid_amount')->where('purchase_invoice_id', $invoiceId)
             ->get()->getRowArray();
         $invoice['allocated_payment_amount'] = (string) ($paid['paid_amount'] ?? '0.00');
-        $invoice['outstanding_amount'] = bcsub((string) $invoice['total_amount'], $invoice['allocated_payment_amount'], 2);
+        $credit = $this->db->table('purchase_return_invoice_allocations')
+            ->selectSum('credit_amount', 'return_credit_amount')
+            ->where('purchase_invoice_id', $invoiceId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()->getRowArray();
+        $invoice['return_credit_amount'] = (string) ($credit['return_credit_amount'] ?? '0.00');
+        $invoice['outstanding_amount'] = bcsub(
+            bcsub((string) $invoice['total_amount'], $invoice['allocated_payment_amount'], 2),
+            $invoice['return_credit_amount'],
+            2
+        );
+        if (bccomp($invoice['outstanding_amount'], '0.00', 2) < 0) {
+            $invoice['outstanding_amount'] = '0.00';
+        }
         return $invoice;
     }
 
@@ -888,6 +911,14 @@ final class PurchaseInvoiceService
             if ($invoice['status'] === 'void') {
                 throw DomainException::conflict('Invoice sudah void.');
             }
+            $returnCreditCount = $this->db->table('purchase_return_invoice_allocations')
+                ->where('purchase_invoice_id', $invoiceId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->countAllResults();
+            if ($returnCreditCount > 0) {
+                throw DomainException::conflict('Invoice yang sudah menerima alokasi kredit retur tidak dapat di-void. Selesaikan pembatalan kredit retur terlebih dahulu.');
+            }
             $payment = $this->db->table('supplier_payment_allocations')->where('purchase_invoice_id', $invoiceId)->countAllResults();
             if ($payment > 0) {
                 throw DomainException::conflict('Invoice yang sudah memiliki alokasi pembayaran tidak dapat di-void. Lepaskan/alihkan alokasi pembayaran terlebih dahulu.');
@@ -945,7 +976,17 @@ final class PurchaseInvoiceService
                 [$invoiceId]
             )->getRowArray();
             $paymentRemaining = bcsub((string) $payment['amount'], (string) $paymentUsed['total'], 2);
-            $invoiceRemaining = bcsub((string) $invoice['total_amount'], (string) $invoiceUsed['total'], 2);
+            $returnCreditRow = $this->db->table('purchase_return_invoice_allocations')
+                ->selectSum('credit_amount', 'total')
+                ->where('purchase_invoice_id', $invoiceId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->get()->getRowArray();
+            $invoiceRemaining = bcsub(
+                bcsub((string) $invoice['total_amount'], (string) $invoiceUsed['total'], 2),
+                (string) ($returnCreditRow['total'] ?? '0.00'),
+                2
+            );
             if (bccomp($amount, $paymentRemaining, 2) > 0) {
                 throw DomainException::conflict('Alokasi melebihi sisa pembayaran supplier.');
             }
