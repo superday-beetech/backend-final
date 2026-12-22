@@ -164,9 +164,10 @@ final class PurchaseInvoiceService
             throw DomainException::notFound('Invoice pembelian tidak ditemukan.');
         }
         $invoice['items'] = $this->db->table('purchase_invoice_items pii')
-            ->select('pii.*, p.sku, p.name AS product_name, u.name AS unit_name')
+            ->select('pii.*, p.sku, p.name AS product_name, u.name AS unit_name, coa.code AS account_code, coa.name AS account_name')
             ->join('products p', 'p.id = pii.product_id', 'left')
             ->join('units u', 'u.id = pii.unit_id', 'left')
+            ->join('chart_of_accounts coa', 'coa.id = pii.account_id AND coa.organization_id = ' . (int) $tenant['organization_id'], 'left', false)
             ->where('pii.purchase_invoice_id', $invoiceId)->orderBy('pii.id')->get()->getResultArray();
         foreach ($invoice['items'] as &$line) {
             $line['receipt_allocations'] = $this->db->table('purchase_invoice_receipt_allocations pira')
@@ -283,8 +284,8 @@ final class PurchaseInvoiceService
                 }
 
                 $allocations = $line['receipt_allocations'] ?? [];
-                if (!is_array($allocations) || $allocations === []) {
-                    throw DomainException::validation('Setiap item invoice wajib dialokasikan ke Goods Receipt yang sudah diposting.');
+                if (!is_array($allocations)) {
+                    throw DomainException::validation('Format alokasi Goods Receipt tidak valid.');
                 }
                 $allocated = '0.000';
                 $seenGrItems = [];
@@ -301,7 +302,7 @@ final class PurchaseInvoiceService
                     $allGrItemIds[$grItemId] = $grItemId;
                     $allocated = bcadd($allocated, $allocQty, 3);
                 }
-                if (bccomp($allocated, $baseQty, 3) !== 0) {
+                if ($allocations !== [] && bccomp($allocated, $baseQty, 3) !== 0) {
                     throw DomainException::validation('Total alokasi Goods Receipt harus sama dengan kuantitas dasar item invoice.');
                 }
                 $prepared[] = [
