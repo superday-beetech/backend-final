@@ -944,6 +944,12 @@ class ProcurementService
 
             $lines = [];
             $submittedItems = [];
+            $poSubtotal = bcadd((string) ($order['subtotal'] ?? '0'), '0', 2);
+            $poHeaderDiscount = bcadd((string) ($order['discount_amount'] ?? '0'), '0', 2);
+            $remainingHeaderDiscount = $poHeaderDiscount;
+            $remainingPoSubtotal = $poSubtotal;
+            $poItemCount = count($poItemRows);
+            $poItemPosition = 0;
 
             foreach ($data['items'] as $index => $item) {
                 $n = $index + 1;
@@ -1066,13 +1072,37 @@ class ProcurementService
                  * Jangan kirim quantity_base ke INSERT.
                  * Kolom tersebut adalah GENERATED ALWAYS AS STORED.
                  */
+                // Apply item and header discounts to inventory cost before GR posting.
+                // Header discount is prorated over each PO line's post-line-discount subtotal.
+                $poItemPosition++;
+                $lineGross = bcmul((string) $poItem['quantity'], (string) $poItem['unit_cost'], 8);
+                $lineNet = bcsub($lineGross, (string) ($poItem['discount_amount'] ?? '0'), 2);
+                if (bccomp($lineNet, '0', 2) < 0) {
+                    throw DomainException::conflict('Nilai bersih item PO tidak valid untuk valuasi penerimaan.');
+                }
+                if ($poHeaderDiscount === '0.00' || bccomp($poSubtotal, '0', 2) <= 0) {
+                    $headerShare = '0.00';
+                } elseif ($poItemPosition === $poItemCount) {
+                    $headerShare = $remainingHeaderDiscount;
+                } else {
+                    $headerShare = $this->bcRound(
+                        bcdiv(bcmul($poHeaderDiscount, $lineNet, 8), $poSubtotal, 8),
+                        2
+                    );
+                    $headerShare = min($headerShare, $remainingHeaderDiscount, $lineNet);
+                }
+                $remainingHeaderDiscount = bcsub($remainingHeaderDiscount, $headerShare, 2);
+                $remainingPoSubtotal = bcsub($remainingPoSubtotal, $lineNet, 2);
+                $netLineValue = bcsub($lineNet, $headerShare, 2);
+                $netUnitCost = bcdiv($netLineValue, (string) $poItem['quantity'], 6);
+
                 $lines[] = [
                     'purchase_order_item_id' => $poItemId,
                     'product_id'             => (int) $poItem['product_id'],
                     'unit_id'                => (int) $poItem['unit_id'],
                     'conversion_factor'      => $conversionFactor,
                     'quantity_received'      => $quantityReceived,
-                    'unit_cost'              => $poItem['unit_cost'],
+                    'unit_cost'              => $netUnitCost,
                     'notes'                  => $item['notes'] ?? null,
                 ];
             }
