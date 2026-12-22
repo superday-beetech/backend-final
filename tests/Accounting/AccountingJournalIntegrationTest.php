@@ -1862,4 +1862,33 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->countAllResults());
     }
 
+    public function testPurchaseReturnInvoiceCreditAllocationMigrationCreatesTenantScopedRows(): void
+    {
+        self::runMigration(
+            '2026-12-22-000004_CreatePurchaseReturnInvoiceCredits.php',
+            'Modules\\Core\\Database\\Migrations\\CreatePurchaseReturnInvoiceCredits'
+        );
+
+        self::$db->table('purchase_return_invoice_allocations')->insert([
+            'purchase_return_item_id' => 901,
+            'goods_receipt_item_id' => 902,
+            'purchase_invoice_id' => 903,
+            'quantity_base_allocated' => '2.000',
+            'credit_amount' => '125.50',
+            'organization_id' => self::TENANT['organization_id'],
+            'organization_unit_id' => self::TENANT['organization_unit_id'],
+            'created_at' => '2026-12-22 12:00:00',
+        ]);
+
+        $row = self::$db->table('purchase_return_invoice_allocations')
+            ->where('purchase_invoice_id', 903)
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('organization_unit_id', self::TENANT['organization_unit_id'])
+            ->get()->getRowArray();
+
+        self::assertNotEmpty($row);
+        self::assertSame('2.000', $row['quantity_base_allocated']);
+        self::assertSame('125.50', $row['credit_amount']);
+    }
+
 }
