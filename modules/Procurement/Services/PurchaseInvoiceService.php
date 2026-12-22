@@ -62,13 +62,13 @@ final class PurchaseInvoiceService
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $builder = $this->db->table('purchase_invoices pi')
             ->select("pi.*, s.name AS supplier_name,
-                (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id AND spa.voided_at IS NULL) AS allocated_payment_amount,
+                (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id AND spa.organization_id = pi.organization_id AND spa.organization_unit_id = pi.organization_unit_id AND spa.voided_at IS NULL) AS allocated_payment_amount,
                 (SELECT COALESCE(SUM(pra.credit_amount),0) FROM purchase_return_invoice_allocations pra
                     WHERE pra.purchase_invoice_id = pi.id
                       AND pra.organization_id = pi.organization_id
                       AND pra.organization_unit_id = pi.organization_unit_id) AS return_credit_amount,
                 GREATEST(pi.total_amount
-                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id AND spa2.voided_at IS NULL)
+                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id AND spa2.organization_id = pi.organization_id AND spa2.organization_unit_id = pi.organization_unit_id AND spa2.voided_at IS NULL)
                     - (SELECT COALESCE(SUM(pra2.credit_amount),0) FROM purchase_return_invoice_allocations pra2
                         WHERE pra2.purchase_invoice_id = pi.id
                           AND pra2.organization_id = pi.organization_id
@@ -210,12 +210,16 @@ final class PurchaseInvoiceService
                 ->orderBy('pira.id')->get()->getResultArray();
         }
         unset($line);
-        $paid = $this->db->table('supplier_payment_allocations')
-            ->selectSum('allocated_amount', 'paid_amount')
-            ->where('purchase_invoice_id', $invoiceId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('voided_at', null)
+        $paid = $this->db->table('supplier_payment_allocations spa')
+            ->selectSum('spa.allocated_amount', 'paid_amount')
+            ->join('supplier_payments sp', 'sp.id = spa.supplier_payment_id', 'inner')
+            ->where('spa.purchase_invoice_id', $invoiceId)
+            ->where('spa.organization_id', $tenant['organization_id'])
+            ->where('spa.organization_unit_id', $tenant['organization_unit_id'])
+            ->where('spa.voided_at', null)
+            ->where('sp.status', 'posted')
+            ->where('sp.organization_id', $tenant['organization_id'])
+            ->where('sp.organization_unit_id', $tenant['organization_unit_id'])
             ->get()->getRowArray();
         $invoice['allocated_payment_amount'] = (string) ($paid['paid_amount'] ?? '0.00');
         $credit = $this->db->table('purchase_return_invoice_allocations')
