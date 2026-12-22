@@ -39,7 +39,7 @@ class ProcurementService
     private const MONEY_SCALE = 2;
 
     /** Aktifkan jika pembuat PO tidak boleh meng-approve PO-nya sendiri. */
-    protected bool $enforceSeparateApprover = false;
+    protected bool $enforceSeparateApprover = true;
 
     protected $db;
 
