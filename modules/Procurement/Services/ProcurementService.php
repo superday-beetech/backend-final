@@ -949,7 +949,10 @@ class ProcurementService
             $headerDiscountByItem = [];
             $remainingHeaderDiscount = $poHeaderDiscount;
             foreach ($poItemRows as $position => $orderLine) {
-                $lineGross = bcmul((string) $orderLine['quantity'], (string) $orderLine['unit_cost'], 8);
+                $lineGross = $this->bcRound(
+                    bcmul((string) $orderLine['quantity'], (string) $orderLine['unit_cost'], 8),
+                    2
+                );
                 $lineNet = bcsub($lineGross, (string) ($orderLine['discount_amount'] ?? '0'), 2);
                 if ($position === array_key_last($poItemRows)) {
                     $share = $remainingHeaderDiscount;
@@ -1094,7 +1097,10 @@ class ProcurementService
                  */
                 // Apply item and header discounts to inventory cost before GR posting.
                 // Header discount is prorated over each PO line's post-line-discount subtotal.
-                $lineGross = bcmul((string) $poItem['quantity'], (string) $poItem['unit_cost'], 8);
+                $lineGross = $this->bcRound(
+                    bcmul((string) $poItem['quantity'], (string) $poItem['unit_cost'], 8),
+                    2
+                );
                 $lineNet = bcsub($lineGross, (string) ($poItem['discount_amount'] ?? '0'), 2);
                 if (bccomp($lineNet, '0', 2) < 0) {
                     throw DomainException::conflict('Nilai bersih item PO tidak valid untuk valuasi penerimaan.');
