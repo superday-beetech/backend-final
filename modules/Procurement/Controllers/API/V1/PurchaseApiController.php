@@ -485,6 +485,189 @@ class PurchaseApiController extends ApiController
 
 
     /**
+     * GET /purchase-api/payment-monitoring
+     * Ringkasan kewajiban PO dan detail item. Pembayaran invoice dialokasikan
+     * secara proporsional ke item berdasarkan nilai total item invoice.
+     */
+    public function paymentMonitoring()
+    {
+        try {
+            $tenant = $this->procurementService->currentTenant();
+            $page = max(1, (int) ($this->request->getGet('page') ?: 1));
+            $perPage = min(100, max(1, (int) ($this->request->getGet('per_page') ?: 20)));
+            $search = trim((string) ($this->request->getGet('search') ?? ''));
+            $supplierId = (int) ($this->request->getGet('supplier_id') ?? 0);
+            $paymentStatus = trim((string) ($this->request->getGet('payment_status') ?? ''));
+            $orderId = (int) ($this->request->getGet('purchase_order_id') ?? 0);
+
+            $where = 'po.organization_id = ? AND po.organization_unit_id = ? AND po.deleted_at IS NULL';
+            $params = [$tenant['organization_id'], $tenant['organization_unit_id']];
+            if ($supplierId > 0) {
+                $where .= ' AND po.supplier_id = ?';
+                $params[] = $supplierId;
+            }
+            if ($search !== '') {
+                $where .= ' AND (po.order_number LIKE ? OR s.name LIKE ?)';
+                $params[] = '%' . $search . '%';
+                $params[] = '%' . $search . '%';
+            }
+
+            $baseSql = "
+                SELECT po.id, po.order_number, po.order_date, po.expected_date, po.status AS order_status,
+                       po.total_amount AS order_amount, po.supplier_id, s.name AS supplier_name,
+                       COALESCE((SELECT SUM(gri.quantity_received * gri.unit_cost)
+                           FROM goods_receipts gr INNER JOIN goods_receipt_items gri ON gri.goods_receipt_id = gr.id
+                           WHERE gr.purchase_order_id = po.id AND gr.organization_id = po.organization_id
+                             AND gr.organization_unit_id = po.organization_unit_id AND gr.status = 'posted'
+                             AND gr.deleted_at IS NULL), 0) AS received_amount,
+                       COALESCE((SELECT SUM(pii.total_amount)
+                           FROM purchase_order_items poi
+                           INNER JOIN purchase_invoice_items pii ON pii.purchase_order_item_id = poi.id
+                           INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                           WHERE poi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
+                             AND pi.organization_unit_id = po.organization_unit_id
+                             AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS invoiced_amount,
+                       COALESCE((SELECT SUM(
+                           CASE WHEN pi.total_amount > 0 THEN
+                             (SELECT COALESCE(SUM(spa.allocated_amount), 0)
+                              FROM supplier_payment_allocations spa
+                              WHERE spa.purchase_invoice_id = pi.id
+                                AND spa.organization_id = pi.organization_id
+                                AND spa.organization_unit_id = pi.organization_unit_id)
+                             * pii.total_amount / pi.total_amount
+                           ELSE 0 END)
+                           FROM purchase_order_items poi
+                           INNER JOIN purchase_invoice_items pii ON pii.purchase_order_item_id = poi.id
+                           INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                           WHERE poi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
+                             AND pi.organization_unit_id = po.organization_unit_id
+                             AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS paid_amount,
+                       COALESCE((SELECT SUM(GREATEST(pi.total_amount -
+                           (SELECT COALESCE(SUM(spa.allocated_amount), 0)
+                            FROM supplier_payment_allocations spa
+                            WHERE spa.purchase_invoice_id = pi.id
+                              AND spa.organization_id = pi.organization_id
+                              AND spa.organization_unit_id = pi.organization_unit_id), 0))
+                           FROM purchase_invoices pi
+                           WHERE pi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
+                             AND pi.organization_unit_id = po.organization_unit_id
+                             AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                             AND pi.due_date IS NOT NULL AND pi.due_date < CURRENT_DATE()), 0) AS overdue_amount
+                FROM purchase_orders po
+                INNER JOIN suppliers s ON s.id = po.supplier_id AND s.organization_id = po.organization_id
+                WHERE {$where}";
+
+            if ($orderId > 0) {
+                $orderParams = array_merge($params, [$orderId]);
+                $order = $this->db->query($baseSql . ' AND po.id = ? LIMIT 1', $orderParams)->getRowArray();
+                if (!$order) {
+                    return $this->respondError('Purchase Order tidak ditemukan.', 404);
+                }
+
+                $items = $this->db->query(
+                    "SELECT poi.id AS purchase_order_item_id, poi.product_id, poi.quantity AS ordered_quantity,
+                            poi.unit_cost, poi.subtotal AS ordered_amount, p.sku, p.name AS product_name,
+                            u.name AS unit_name,
+                            COALESCE((SELECT SUM(gri.quantity_received)
+                                FROM goods_receipt_items gri
+                                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                WHERE gri.purchase_order_item_id = poi.id AND gr.status = 'posted'
+                                  AND gr.organization_id = ? AND gr.organization_unit_id = ? AND gr.deleted_at IS NULL), 0) AS received_quantity,
+                            COALESCE((SELECT SUM(gri.quantity_received * gri.unit_cost)
+                                FROM goods_receipt_items gri
+                                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                WHERE gri.purchase_order_item_id = poi.id AND gr.status = 'posted'
+                                  AND gr.organization_id = ? AND gr.organization_unit_id = ? AND gr.deleted_at IS NULL), 0) AS received_amount,
+                            COALESCE((SELECT SUM(pii.total_amount)
+                                FROM purchase_invoice_items pii
+                                INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
+                                  AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS invoiced_amount,
+                            COALESCE((SELECT SUM(CASE WHEN pi.total_amount > 0 THEN
+                                (SELECT COALESCE(SUM(spa.allocated_amount), 0)
+                                 FROM supplier_payment_allocations spa
+                                 WHERE spa.purchase_invoice_id = pi.id
+                                   AND spa.organization_id = pi.organization_id
+                                   AND spa.organization_unit_id = pi.organization_unit_id)
+                                * pii.total_amount / pi.total_amount ELSE 0 END)
+                                FROM purchase_invoice_items pii
+                                INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
+                                  AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS paid_amount
+                     FROM purchase_order_items poi
+                     LEFT JOIN products p ON p.id = poi.product_id
+                     LEFT JOIN units u ON u.id = poi.unit_id
+                     WHERE poi.purchase_order_id = ? ORDER BY poi.id",
+                    [
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $orderId,
+                    ]
+                )->getResultArray();
+
+                foreach ($items as &$item) {
+                    $invoiced = (float) $item['invoiced_amount'];
+                    $paid = min($invoiced, (float) $item['paid_amount']);
+                    $item['outstanding_amount'] = number_format(max(0, $invoiced - $paid), 2, '.', '');
+                    $item['unbilled_received_amount'] = number_format(max(0, (float) $item['received_amount'] - $invoiced), 2, '.', '');
+                    $item['payment_status'] = $invoiced <= 0 ? ((float) $item['received_amount'] > 0 ? 'not_invoiced' : 'not_received')
+                        : ($paid <= 0 ? 'unpaid' : ($paid + 0.005 >= $invoiced ? 'paid' : 'partial'));
+                }
+                unset($item);
+                $order['items'] = $items;
+                $order['outstanding_amount'] = number_format(max(0, (float) $order['invoiced_amount'] - (float) $order['paid_amount']), 2, '.', '');
+                return $this->apiOk($order, 'Detail monitoring pembayaran PO berhasil dimuat.');
+            }
+
+            $countRow = $this->db->query(
+                "SELECT COUNT(*) AS total FROM purchase_orders po
+                 INNER JOIN suppliers s ON s.id = po.supplier_id AND s.organization_id = po.organization_id
+                 WHERE {$where}",
+                $params
+            )->getRowArray();
+            $total = (int) ($countRow['total'] ?? 0);
+            $rows = $this->db->query(
+                $baseSql . " ORDER BY po.order_date DESC, po.id DESC LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
+                $params
+            )->getResultArray();
+
+            $summary = ['total_orders' => $total, 'received_amount' => '0.00', 'invoiced_amount' => '0.00',
+                'paid_amount' => '0.00', 'outstanding_amount' => '0.00', 'overdue_amount' => '0.00'];
+            foreach ($rows as &$row) {
+                $invoiced = (float) $row['invoiced_amount'];
+                $paid = min($invoiced, (float) $row['paid_amount']);
+                $row['paid_amount'] = number_format($paid, 2, '.', '');
+                $row['outstanding_amount'] = number_format(max(0, $invoiced - $paid), 2, '.', '');
+                $row['payment_status'] = $invoiced <= 0 ? ((float) $row['received_amount'] > 0 ? 'not_invoiced' : 'not_received')
+                    : ($paid <= 0 ? 'unpaid' : ($paid + 0.005 >= $invoiced ? 'paid' : 'partial'));
+                if ($paymentStatus !== '' && $row['payment_status'] !== $paymentStatus) continue;
+                $summary['received_amount'] = bcadd($summary['received_amount'], (string) $row['received_amount'], 2);
+                $summary['invoiced_amount'] = bcadd($summary['invoiced_amount'], (string) $row['invoiced_amount'], 2);
+                $summary['paid_amount'] = bcadd($summary['paid_amount'], (string) $row['paid_amount'], 2);
+                $summary['outstanding_amount'] = bcadd($summary['outstanding_amount'], (string) $row['outstanding_amount'], 2);
+                $summary['overdue_amount'] = bcadd($summary['overdue_amount'], (string) $row['overdue_amount'], 2);
+            }
+            unset($row);
+            if ($paymentStatus !== '') {
+                $rows = array_values(array_filter($rows, static fn ($row) => $row['payment_status'] === $paymentStatus));
+                $total = count($rows);
+            }
+
+            return $this->apiOk([
+                'items' => $rows,
+                'summary' => $summary,
+                'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total,
+                    'total_pages' => (int) ceil($total / $perPage)],
+                'allocation_method' => 'Pro rata berdasarkan nilai total item invoice; pembayaran yang belum dialokasikan ke invoice tidak dihitung sebagai pembayaran barang.',
+            ], 'Monitoring pembelian dan pembayaran supplier berhasil dimuat.');
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal memuat monitoring pembayaran supplier.');
+        }
+    }
+
+    /**
      * Ekspor Purchase Order menggunakan filter daftar yang sama dan cakupan tenant aktif.
      */
     public function exportCsv(): ResponseInterface
