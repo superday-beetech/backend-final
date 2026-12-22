@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 /**
  * Tracks the part of a posted purchase return that reverses GRNI rather than
