@@ -530,8 +530,8 @@ class ProcurementService
     public function cancelPurchaseOrder(int $orderId, string $reason, int $userId): bool
     {
         $reason = trim($reason);
-        if ($reason === '') {
-            throw DomainException::validation('Alasan pembatalan Purchase Order wajib diisi.');
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw DomainException::validation('Alasan pembatalan Purchase Order wajib diisi (maksimal 500 karakter).');
         }
         $tenant = $this->currentTenant();
 
