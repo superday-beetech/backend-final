@@ -310,6 +310,7 @@ class ReturnsService
 
             $totalReturned = 0.0;
             $totalReturnAmount = '0.00';
+            $settlementRows = [];
 
             foreach ($items as $item) {
                 $receiptItemId = (int) $item['goods_receipt_item_id'];
@@ -467,23 +468,30 @@ class ReturnsService
                     2
                 );
                 $totalReturnAmount = bcadd($totalReturnAmount, $lineValue, 2);
-                $this->allocatePurchaseReturnCredit(
-                    (int) $item['id'],
-                    $receiptItemId,
-                    number_format($quantity, 3, '.', ''),
-                    number_format((float) $item['unit_cost'], 6, '.', ''),
-                    $tenant
-                );
+                $settlementRows[] = [
+                    'id' => (int) $item['id'],
+                    'goods_receipt_item_id' => $receiptItemId,
+                    'quantity' => number_format($quantity, 3, '.', ''),
+                    'value' => $lineValue,
+                ];
             }
 
-            // Retur barang mengurangi nilai persediaan dan membentuk piutang/nota
-            // kredit kepada supplier. Tetap satu transaksi dengan mutasi stok.
-            (new AccountingService($this->db))->postPurchaseReturn(
+            // Settle uninvoiced quantities against GRNI and invoiced quantities
+            // against supplier payable/credit balance in the same stock transaction.
+            $settlement = (new PurchaseReturnSettlement($this->db))->settle(
+                $returnId,
+                $settlementRows,
+                $userId,
+                $tenant
+            );
+
+            (new AccountingService($this->db))->postPurchaseReturnSettlement(
                 $returnId,
                 (string) $return['return_number'],
                 (string) $return['return_date'],
                 (int) $return['supplier_id'],
                 $totalReturnAmount,
+                $settlement,
                 $userId,
                 $tenant
             );
