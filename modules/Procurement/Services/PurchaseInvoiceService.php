@@ -771,6 +771,29 @@ final class PurchaseInvoiceService
             if ($invoice['status'] !== 'draft') {
                 throw DomainException::conflict('Hanya invoice draft yang dapat diverifikasi.');
             }
+            $supplierInvoiceNumber = trim((string) ($invoice['supplier_invoice_number'] ?? ''));
+            if ($supplierInvoiceNumber === '') {
+                throw DomainException::validation('Nomor invoice asli dari supplier wajib diisi sebelum verifikasi.');
+            }
+            // Serialize verification per supplier so two users cannot verify
+            // the same external invoice number concurrently.
+            $this->db->query(
+                'SELECT id FROM suppliers WHERE id = ? AND organization_id = ? FOR UPDATE',
+                [(int) $invoice['supplier_id'], $tenant['organization_id']]
+            )->getRowArray();
+            $duplicate = $this->db->query(
+                'SELECT id FROM purchase_invoices
+                 WHERE supplier_id = ? AND organization_id = ?
+                   AND LOWER(TRIM(supplier_invoice_number)) = LOWER(TRIM(?))
+                   AND id <> ? AND deleted_at IS NULL
+                 ORDER BY id ASC LIMIT 1 FOR UPDATE',
+                [(int) $invoice['supplier_id'], $tenant['organization_id'], $supplierInvoiceNumber, $invoiceId]
+            )->getRowArray();
+            if ($duplicate) {
+                throw DomainException::conflict(
+                    'Nomor invoice supplier sudah digunakan pada invoice pembelian #' . (int) $duplicate['id'] . '.'
+                );
+            }
             $this->lockInvoiceDependencies($invoice, $tenant);
             $invoice = $this->findInvoice($invoiceId, $tenant, true);
             if ($invoice['status'] !== 'draft') {
