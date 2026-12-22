@@ -31,7 +31,7 @@ final class AddNonStockPurchaseInvoiceLines extends Migration
             ADD COLUMN description VARCHAR(500) NULL AFTER account_id,
             ADD KEY idx_purchase_invoice_items_account (account_id),
             ADD CONSTRAINT chk_purchase_invoice_item_line_type
-                CHECK (line_type IN ('inventory','expense')),
+                CHECK (line_type IN ('inventory','expense'))
 ");
     }
 
