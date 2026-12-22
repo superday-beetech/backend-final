@@ -9,6 +9,7 @@ use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Exceptions\DomainException;
 use Modules\Core\Services\Notifications\NotificationService;
 use Modules\Inventory\Models\ProductBatchModel;
 use Modules\Inventory\Models\StockMovementModel;
@@ -222,9 +223,7 @@ class GoodsReceiptPostingService
                 $totalReceived = $postedQuantity + $currentQuantity;
 
                 if ($totalReceived - $orderedQuantity > 0.0001) {
-                    throw new RuntimeException(
-                        "Jumlah penerimaan produk pada PO item {$poItemId} melebihi jumlah pesanan."
-                    );
+                    throw DomainException::validation("Jumlah penerimaan produk pada PO item {$poItemId} melebihi jumlah pesanan.");
                 }
             }
 
@@ -262,14 +261,10 @@ class GoodsReceiptPostingService
                 $serialRows = $serialBreakdown[$itemId] ?? [];
 
                 if (!is_array($batchRows)) {
-                    throw new RuntimeException(
-                        "Format rincian batch untuk receipt item {$itemId} tidak valid."
-                    );
+                    throw DomainException::validation("Format rincian batch untuk receipt item {$itemId} tidak valid.");
                 }
                 if (!is_array($serialRows)) {
-                    throw new RuntimeException(
-                        "Format rincian serial untuk receipt item {$itemId} tidak valid."
-                    );
+                    throw DomainException::validation("Format rincian serial untuk receipt item {$itemId} tidak valid.");
                 }
 
                 $receivedQuantity = (float) $item['quantity_received'];
@@ -280,24 +275,18 @@ class GoodsReceiptPostingService
                     !is_finite($receivedQuantity) ||
                     $receivedQuantity <= 0
                 ) {
-                    throw new RuntimeException(
-                        "Jumlah penerimaan receipt item {$itemId} tidak valid."
-                    );
+                    throw DomainException::validation("Jumlah penerimaan receipt item {$itemId} tidak valid.");
                 }
 
                 if (
                     !is_finite($conversionFactor) ||
                     $conversionFactor <= 0
                 ) {
-                    throw new RuntimeException(
-                        "Faktor konversi receipt item {$itemId} tidak valid."
-                    );
+                    throw DomainException::validation("Faktor konversi receipt item {$itemId} tidak valid.");
                 }
 
                 if (!is_finite($unitCost) || $unitCost < 0) {
-                    throw new RuntimeException(
-                        "Harga satuan receipt item {$itemId} tidak valid."
-                    );
+                    throw DomainException::validation("Harga satuan receipt item {$itemId} tidak valid.");
                 }
 
                 // Harga pokok per satuan dasar.
@@ -326,19 +315,19 @@ class GoodsReceiptPostingService
                 // inventory ledger rows; untracked products use the neutral batch key 0.
                 if (!$policy['stock_managed']) {
                     if ($batchRows !== [] || $serialRows !== []) {
-                        throw new RuntimeException("Produk non-persediaan tidak boleh menerima rincian lot atau serial pada receipt item {$itemId}.");
+                        throw DomainException::validation("Produk non-persediaan tidak boleh menerima rincian lot atau serial pada receipt item {$itemId}.");
                     }
                     continue;
                 }
 
                 if ($policy['tracking_method'] === 'none') {
                     if ($batchRows !== [] || $serialRows !== []) {
-                        throw new RuntimeException("Produk tanpa tracking tidak boleh menerima rincian lot atau serial pada receipt item {$itemId}.");
+                        throw DomainException::validation("Produk tanpa tracking tidak boleh menerima rincian lot atau serial pada receipt item {$itemId}.");
                     }
 
                     $quantityBase = round($receivedQuantity * $conversionFactor, 3);
                     if ($quantityBase <= 0) {
-                        throw new RuntimeException("Jumlah penerimaan receipt item {$itemId} tidak valid.");
+                        throw DomainException::validation("Jumlah penerimaan receipt item {$itemId} tidak valid.");
                     }
 
                     $movementId = $this->stockMovementModel->insert([
@@ -379,41 +368,41 @@ class GoodsReceiptPostingService
 
                 if ($policy['tracking_method'] === 'serial') {
                     if ($batchRows !== []) {
-                        throw new RuntimeException("Produk serial tidak boleh menerima rincian lot pada receipt item {$itemId}.");
+                        throw DomainException::validation("Produk serial tidak boleh menerima rincian lot pada receipt item {$itemId}.");
                     }
 
                     $quantityBase = round($receivedQuantity * $conversionFactor, 3);
                     if ($quantityBase <= 0 || abs($quantityBase - round($quantityBase)) > 0.0001) {
-                        throw new RuntimeException("Jumlah satuan dasar produk serial harus berupa bilangan bulat pada receipt item {$itemId}.");
+                        throw DomainException::validation("Jumlah satuan dasar produk serial harus berupa bilangan bulat pada receipt item {$itemId}.");
                     }
 
                     if (count($serialRows) !== (int) round($quantityBase)) {
-                        throw new RuntimeException("Jumlah serial harus sama dengan jumlah satuan dasar ({$quantityBase}) pada receipt item {$itemId}.");
+                        throw DomainException::validation("Jumlah serial harus sama dengan jumlah satuan dasar ({$quantityBase}) pada receipt item {$itemId}.");
                     }
 
                     $seenSerials = [];
                     foreach ($serialRows as $serialRow) {
                         if (!is_array($serialRow)) {
-                            throw new RuntimeException("Format serial pada receipt item {$itemId} tidak valid.");
+                            throw DomainException::validation("Format serial pada receipt item {$itemId} tidak valid.");
                         }
 
                         $serialNumber = trim((string) ($serialRow['serial_number'] ?? ''));
                         if ($serialNumber === '' || mb_strlen($serialNumber) > 120) {
-                            throw new RuntimeException("Nomor serial wajib diisi dan maksimal 120 karakter pada receipt item {$itemId}.");
+                            throw DomainException::validation("Nomor serial wajib diisi dan maksimal 120 karakter pada receipt item {$itemId}.");
                         }
 
                         $serialKey = mb_strtolower($serialNumber);
                         if (isset($seenSerials[$serialKey])) {
-                            throw new RuntimeException("Nomor serial {$serialNumber} dikirim lebih dari satu kali.");
+                            throw DomainException::validation("Nomor serial {$serialNumber} dikirim lebih dari satu kali.");
                         }
                         $seenSerials[$serialKey] = true;
 
                         $expiredAt = $serialRow['expired_at'] ?? null;
                         if ($expiredAt !== null && $expiredAt !== '' && (!is_string($expiredAt) || !$this->isValidDate($expiredAt))) {
-                            throw new RuntimeException("Tanggal kedaluwarsa serial {$serialNumber} tidak valid.");
+                            throw DomainException::validation("Tanggal kedaluwarsa serial {$serialNumber} tidak valid.");
                         }
                         if ($policy['requires_expiry'] && empty($expiredAt)) {
-                            throw new RuntimeException("Tanggal kedaluwarsa wajib diisi untuk serial {$serialNumber}.");
+                            throw DomainException::validation("Tanggal kedaluwarsa wajib diisi untuk serial {$serialNumber}.");
                         }
 
                         $exists = $this->db->table('product_batches')
@@ -422,7 +411,7 @@ class GoodsReceiptPostingService
                             ->where('serial_number', $serialNumber)
                             ->countAllResults();
                         if ($exists > 0) {
-                            throw new RuntimeException("Nomor serial {$serialNumber} sudah terdaftar pada organisasi ini.");
+                            throw DomainException::validation("Nomor serial {$serialNumber} sudah terdaftar pada organisasi ini.");
                         }
 
                         $serialBatchId = $this->productBatchModel->insert([
@@ -444,7 +433,7 @@ class GoodsReceiptPostingService
                         ]);
 
                         if (!$serialBatchId || (int) $serialBatchId < 1) {
-                            throw new RuntimeException("Gagal membuat identitas serial {$serialNumber}.");
+                            throw DomainException::validation("Gagal membuat identitas serial {$serialNumber}.");
                         }
 
                         $movementId = $this->stockMovementModel->insert([
@@ -466,7 +455,7 @@ class GoodsReceiptPostingService
                         ]);
 
                         if (!$movementId) {
-                            throw new RuntimeException("Gagal mencatat mutasi penerimaan serial {$serialNumber}.");
+                            throw DomainException::validation("Gagal mencatat mutasi penerimaan serial {$serialNumber}.");
                         }
 
                         $this->inventoryBalances->receiveInventory(
@@ -491,7 +480,7 @@ class GoodsReceiptPostingService
                             'created_at' => date('Y-m-d H:i:s'),
                             'updated_at' => date('Y-m-d H:i:s'),
                         ])) {
-                            throw new RuntimeException("Gagal menyimpan detail serial {$serialNumber} pada Goods Receipt.");
+                            throw DomainException::validation("Gagal menyimpan detail serial {$serialNumber} pada Goods Receipt.");
                         }
 
                         if (!$this->db->table('inventory_serials')->insert([
@@ -505,7 +494,7 @@ class GoodsReceiptPostingService
                             'warranty_until' => null,
                             'unit_cost' => $baseUnitCost,
                         ])) {
-                            throw new RuntimeException("Gagal mendaftarkan serial {$serialNumber} pada inventory.");
+                            throw DomainException::validation("Gagal mendaftarkan serial {$serialNumber} pada inventory.");
                         }
 
                         $createdBatches[] = (int) $serialBatchId;
@@ -515,7 +504,7 @@ class GoodsReceiptPostingService
                 }
 
                 if ($serialRows !== []) {
-                    throw new RuntimeException("Rincian serial tidak boleh dikirim untuk produk tracking lot pada receipt item {$itemId}.");
+                    throw DomainException::validation("Rincian serial tidak boleh dikirim untuk produk tracking lot pada receipt item {$itemId}.");
                 }
 
                 if ($batchRows === []) {
@@ -668,9 +657,7 @@ class GoodsReceiptPostingService
                 if (
                     abs($allocatedQuantity - $receivedQuantity) > 0.0001
                 ) {
-                    throw new RuntimeException(
-                        "Total batch tidak sama dengan jumlah penerimaan pada item {$itemId}."
-                    );
+                    throw DomainException::validation("Total batch tidak sama dengan jumlah penerimaan pada item {$itemId}.");
                 }
             }
 
