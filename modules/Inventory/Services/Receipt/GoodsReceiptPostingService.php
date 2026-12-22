@@ -53,7 +53,7 @@ class GoodsReceiptPostingService
     public function voidGoodsReceipt(int $receiptId, string $reason, int $userId): array
     {
         $reason = trim($reason);
-        if ($receiptId < 1 || $reason === '') {
+        if ($receiptId < 1 || $reason === '' || mb_strlen($reason) > 500) {
             throw DomainException::validation('ID dan alasan pembatalan Goods Receipt wajib diisi.');
         }
         $tenant = $this->tenant->current();
