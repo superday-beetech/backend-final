@@ -176,6 +176,38 @@ class FinanceApiController extends ApiController
 
 
     /**
+     * POST /api/v1/finance/void-supplier-payments/{id}
+     */
+    public function voidSupplierPayments($id = null): ResponseInterface
+    {
+        try {
+            $paymentId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($paymentId === false) {
+                return $this->apiFail('ID pembayaran supplier tidak valid.', 400);
+            }
+            $data = $this->getRequestData();
+            if ($data instanceof ResponseInterface) {
+                return $data;
+            }
+            $userId = $this->requireUserId();
+            if ($userId instanceof ResponseInterface) {
+                return $userId;
+            }
+            (new FinanceService())->voidSupplierPayment(
+                (int) $paymentId,
+                (string) ($data['reason'] ?? ''),
+                $userId
+            );
+            return $this->apiOk(['id' => (int) $paymentId, 'status' => 'void'], 'Pembayaran supplier berhasil dibatalkan dengan jurnal pembalik.');
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::voidSupplierPayments] ' . $e->getMessage());
+            return $this->apiFail('Gagal membatalkan pembayaran supplier.', 500);
+        }
+    }
+
+    /**
      * POST /api/v1/finance/cash-transfers
      */
     public function createCashTransfers(): ResponseInterface
