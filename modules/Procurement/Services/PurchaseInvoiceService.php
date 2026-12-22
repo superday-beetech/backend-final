@@ -128,6 +128,8 @@ final class PurchaseInvoiceService
                         gri.conversion_factor, gri.quantity_base, gri.unit_cost,
                         p.sku, p.name AS product_name, u.name AS unit_name,
                         COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0) AS billed_quantity_base,
+                        COALESCE(SUM(CASE WHEN pi.status IN ('draft', 'verified') THEN pira.quantity_base_allocated ELSE 0 END), 0) AS pending_invoice_quantity_base,
+                        COALESCE(SUM(CASE WHEN pi.status = 'posted' THEN pira.quantity_base_allocated ELSE 0 END), 0) AS posted_invoice_quantity_base,
                         COALESCE((
                             SELECT SUM(pri.quantity)
                             FROM purchase_return_items pri
@@ -166,7 +168,6 @@ final class PurchaseInvoiceService
                  GROUP BY gri.id, gri.purchase_order_item_id, gri.product_id, gri.unit_id,
                           gri.quantity_received, gri.conversion_factor, gri.quantity_base,
                           gri.unit_cost, p.sku, p.name, u.name
-                 HAVING remaining_quantity_base > 0
                  ORDER BY gri.id",
                 [
                     $tenant['organization_id'], $tenant['organization_unit_id'],
