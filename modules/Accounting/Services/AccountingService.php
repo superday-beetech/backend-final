@@ -1610,6 +1610,72 @@ final class AccountingService
         );
     }
 
+    /**
+     * Reverse a supplier payment journal without mutating the posted journal.
+     * Callers must first ensure the payment has no invoice allocations.
+     */
+    public function reverseSupplierPayment(
+        int $paymentId,
+        string $paymentNumber,
+        int $userId,
+        array $tenant
+    ): ?int {
+        $original = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'supplier_payment')
+            ->where('source_id', $paymentId)
+            ->where('journal_code', 'supplier_payment_post')
+            ->where('status', 'posted')
+            ->get()->getRowArray();
+        if (!$original) {
+            throw DomainException::conflict('Jurnal pembayaran supplier tidak ditemukan atau belum posted.');
+        }
+
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'supplier_payment')
+            ->where('source_id', $paymentId)
+            ->where('journal_code', 'supplier_payment_void')
+            ->get()->getRowArray();
+        if ($existing) {
+            return (int) $existing['id'];
+        }
+
+        $originalLines = $this->db->table('journal_lines')
+            ->where('journal_entry_id', (int) $original['id'])
+            ->orderBy('line_number', 'ASC')->get()->getResultArray();
+        if ($originalLines === []) {
+            throw DomainException::conflict('Jurnal pembayaran supplier tidak memiliki baris untuk dibalik.');
+        }
+
+        $lines = [];
+        foreach ($originalLines as $line) {
+            $lines[] = [
+                'account_id' => (int) $line['account_id'],
+                'debit' => (string) $line['credit'],
+                'credit' => (string) $line['debit'],
+                'description' => 'Pembalikan pembayaran: ' . (string) ($line['description'] ?? ''),
+                'partner_type' => $line['partner_type'] ?? null,
+                'partner_id' => $line['partner_id'] ?? null,
+            ];
+        }
+
+        return $this->postJournal(
+            'supplier_payment',
+            $paymentId,
+            'supplier_payment_void',
+            'VOID-' . $paymentNumber,
+            date('Y-m-d'),
+            'Pembalikan pembayaran supplier ' . $paymentNumber,
+            $lines,
+            $userId,
+            $tenant,
+            (int) $original['id']
+        );
+    }
+
     public function createAccount(array $data, ?array $tenant = null): int
     {
         $tenant ??= $this->currentTenant();
