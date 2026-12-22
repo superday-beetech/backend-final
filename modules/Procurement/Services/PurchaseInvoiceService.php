@@ -853,7 +853,7 @@ final class PurchaseInvoiceService
                     throw DomainException::conflict('Invoice biaya tidak boleh memiliki alokasi Goods Receipt.');
                 }
                 $lineTaxRow = $this->db->query(
-                    'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND voided_at IS NULL',
+                    'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax FROM purchase_invoice_items WHERE purchase_invoice_id = ?',
                     [$invoiceId]
                 )->getRowArray();
                 $totalTaxAmount = bcadd((string) $invoice['tax_amount'], (string) ($lineTaxRow['total_line_tax'] ?? '0'), 2);
@@ -901,7 +901,7 @@ final class PurchaseInvoiceService
             $lineTaxRow = $this->db->query(
                 'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax
                  FROM purchase_invoice_items
-                 WHERE purchase_invoice_id = ? AND voided_at IS NULL',
+                 WHERE purchase_invoice_id = ?',
                 [$invoiceId]
             )->getRowArray();
             $totalTaxAmount = bcadd(
