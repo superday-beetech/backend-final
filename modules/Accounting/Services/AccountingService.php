@@ -472,6 +472,91 @@ final class AccountingService
     }
 
     /**
+     * Post a non-stock supplier invoice directly to selected expense accounts.
+     * This path never touches inventory or GRNI.
+     *
+     * @param array<int,array<string,mixed>> $expenseLines
+     */
+    public function postExpensePurchaseInvoice(
+        int $invoiceId,
+        string $invoiceNumber,
+        string $invoiceDate,
+        int $supplierId,
+        array $expenseLines,
+        string $subtotal,
+        string $tax,
+        string $invoiceTotal,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        if ($invoiceId < 1 || $supplierId < 1 || $userId < 1 || $expenseLines === []) {
+            throw DomainException::validation('Data invoice biaya tidak lengkap.');
+        }
+
+        $subtotal = $this->money($subtotal);
+        $tax = $this->money($tax);
+        $invoiceTotal = $this->money($invoiceTotal);
+        if (bccomp(bcadd($subtotal, $tax, self::MONEY_SCALE), $invoiceTotal, self::MONEY_SCALE) !== 0) {
+            throw DomainException::conflict('Total invoice biaya tidak konsisten dengan subtotal dan pajak.');
+        }
+
+        $lines = [];
+        $calculatedSubtotal = '0.00';
+        foreach ($expenseLines as $index => $expenseLine) {
+            $accountId = (int) ($expenseLine['account_id'] ?? 0);
+            $amount = $this->money((string) ($expenseLine['subtotal'] ?? '0'));
+            $description = trim((string) ($expenseLine['description'] ?? $expenseLine['notes'] ?? ''));
+            if ($accountId < 1 || bccomp($amount, '0.00', self::MONEY_SCALE) <= 0 || $description === '') {
+                throw DomainException::validation('Baris invoice biaya tidak valid.');
+            }
+            $account = $this->db->query(
+                "SELECT id FROM chart_of_accounts
+                 WHERE id = ? AND organization_id = ? AND account_type = 'expense'
+                   AND is_active = 1 AND allow_posting = 1 FOR UPDATE",
+                [$accountId, $tenant['organization_id']]
+            )->getRowArray();
+            if (!$account) {
+                throw DomainException::validation('Akun invoice biaya harus akun beban aktif pada organisasi yang sama.');
+            }
+            $calculatedSubtotal = bcadd($calculatedSubtotal, $amount, self::MONEY_SCALE);
+            $lines[] = $this->line($accountId, $amount, '0.00', $description);
+        }
+
+        if (bccomp($calculatedSubtotal, $subtotal, self::MONEY_SCALE) !== 0) {
+            throw DomainException::conflict('Subtotal baris beban tidak sama dengan subtotal invoice.');
+        }
+        if (bccomp($tax, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line(
+                $this->accountId('input_tax', $tenant),
+                $tax,
+                '0.00',
+                'Pajak masukan invoice biaya'
+            );
+        }
+        $lines[] = $this->line(
+            $this->accountId('accounts_payable', $tenant),
+            '0.00',
+            $invoiceTotal,
+            'Utang supplier ' . $invoiceNumber,
+            'supplier',
+            $supplierId
+        );
+
+        return $this->postJournal(
+            'purchase_invoice',
+            $invoiceId,
+            'purchase_invoice_post',
+            $invoiceNumber,
+            $invoiceDate,
+            'Pengakuan invoice biaya non-persediaan ' . $invoiceNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
+    /**
      * Recognize a posted Distribution delivery. Revenue and tax are accrued
      * to the customer receivable; inventory is relieved at the batch cost
      * captured by the delivery service. Source document and journal share
