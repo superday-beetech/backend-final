@@ -619,8 +619,8 @@ class FinanceService
     public function voidSupplierPayment(int $paymentId, string $reason, int $userId): void
     {
         $reason = trim($reason);
-        if ($paymentId < 1 || $reason === '') {
-            throw new RuntimeException('ID pembayaran dan alasan pembatalan wajib diisi.');
+        if ($paymentId < 1 || $reason === '' || mb_strlen($reason) > 500) {
+            throw new RuntimeException('ID pembayaran dan alasan pembatalan wajib diisi (maksimal 500 karakter).');
         }
         $tenant = $this->currentTenant();
         $this->db->transBegin();
