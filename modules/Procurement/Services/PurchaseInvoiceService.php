@@ -172,6 +172,7 @@ final class PurchaseInvoiceService
                     $tenant['organization_id'], $tenant['organization_unit_id'],
                     $tenant['organization_id'], $tenant['organization_unit_id'],
                     $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
                     (int) $receipt['id'], $tenant['organization_id'], $tenant['organization_unit_id'],
                 ]
             )->getResultArray();
