@@ -18,8 +18,12 @@ if (!defined('ENVIRONMENT')) {
 
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000004_CreatePurchaseReturnInvoiceCredits.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000009_TrackUninvoicedPurchaseReturnQuantity.php';
 
+// Recreate the existing credit-allocation ledger before applying the new
+// migration, matching the normal migration sequence on a fresh database.
+(new Modules\Core\Database\Migrations\CreatePurchaseReturnInvoiceCredits())->up();
 (new Modules\Core\Database\Migrations\TrackUninvoicedPurchaseReturnQuantity())->up();
 
 $apps = Config\Database::connect('apps');
