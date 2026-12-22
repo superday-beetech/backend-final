@@ -892,7 +892,7 @@ final class PurchaseInvoiceService
             $lineTaxRow = $this->db->query(
                 'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax
                  FROM purchase_invoice_items
-                 WHERE purchase_invoice_id = ?',
+                 WHERE purchase_invoice_id = ? AND voided_at IS NULL',
                 [$invoiceId]
             )->getRowArray();
             $totalTaxAmount = bcadd(
@@ -1109,6 +1109,7 @@ final class PurchaseInvoiceService
              LEFT JOIN supplier_payment_allocations spa
                 ON spa.supplier_payment_id = sp.id
                 AND spa.organization_id = ? AND spa.organization_unit_id = ?
+                AND spa.voided_at IS NULL
              WHERE sp.supplier_id = ?
                AND sp.organization_id = ? AND sp.organization_unit_id = ?
                AND sp.status = 'posted'
