@@ -577,7 +577,8 @@ class PurchaseApiController extends ApiController
                               FROM supplier_payment_allocations spa
                               WHERE spa.purchase_invoice_id = pi.id
                                 AND spa.organization_id = pi.organization_id
-                                AND spa.organization_unit_id = pi.organization_unit_id)
+                                AND spa.organization_unit_id = pi.organization_unit_id
+                                AND spa.voided_at IS NULL)
                              * pii.total_amount / pi.total_amount
                            ELSE 0 END)
                            FROM purchase_order_items poi
@@ -658,7 +659,8 @@ class PurchaseApiController extends ApiController
                                  FROM supplier_payment_allocations spa
                                  WHERE spa.purchase_invoice_id = pi.id
                                    AND spa.organization_id = pi.organization_id
-                                   AND spa.organization_unit_id = pi.organization_unit_id)
+                                   AND spa.organization_unit_id = pi.organization_unit_id
+                                   AND spa.voided_at IS NULL)
                                 * pii.total_amount / pi.total_amount ELSE 0 END)
                                 FROM purchase_invoice_items pii
                                 INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
@@ -721,8 +723,8 @@ class PurchaseApiController extends ApiController
                      INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
                      WHERE pi.purchase_order_id = ? AND pi.organization_id = ?
                        AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL
-                       AND spa.organization_id = ? AND spa.organization_unit_id = ?
-                       AND sp.organization_id = ? AND sp.organization_unit_id = ?
+                       AND spa.organization_id = ? AND spa.organization_unit_id = ? AND spa.voided_at IS NULL
+                       AND sp.organization_id = ? AND sp.organization_unit_id = ? AND sp.status = 'posted'
                      ORDER BY spa.allocation_date DESC, spa.id DESC",
                     [
                         $orderId,
