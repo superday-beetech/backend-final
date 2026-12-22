@@ -549,6 +549,147 @@ final class PurchaseInvoiceService
         });
     }
 
+    /**
+     * Attach a manually entered inventory invoice draft to one or more posted GRs.
+     * The operation locks GR headers/items in deterministic order and reserves the
+     * remaining quantities inside the same transaction.
+     *
+     * @param array<int,array<string,mixed>> $items
+     */
+    public function linkReceipts(int $invoiceId, array $items, int $userId): void
+    {
+        if ($items === [] || count($items) > self::MAX_ITEMS) {
+            throw DomainException::validation('Pemetaan item invoice ke Goods Receipt wajib diisi.');
+        }
+        $this->transaction(function () use ($invoiceId, $items, $userId): void {
+            $tenant = $this->currentTenant();
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if ($invoice['status'] !== 'draft' || !in_array($invoice['source_type'], ['purchase_order', 'direct'], true)) {
+                throw DomainException::conflict('Hanya invoice barang draft yang dapat dihubungkan ke Goods Receipt.');
+            }
+
+            $invoiceLines = $this->db->query(
+                'SELECT * FROM purchase_invoice_items WHERE purchase_invoice_id = ? ORDER BY id FOR UPDATE',
+                [$invoiceId]
+            )->getResultArray();
+            if ($invoiceLines === []) {
+                throw DomainException::conflict('Invoice tidak memiliki baris barang.');
+            }
+            $existing = (int) $this->db->table('purchase_invoice_receipt_allocations pira')
+                ->join('purchase_invoice_items pii', 'pii.id = pira.purchase_invoice_item_id')
+                ->where('pii.purchase_invoice_id', $invoiceId)->countAllResults();
+            if ($existing > 0) {
+                throw DomainException::conflict('Invoice sudah memiliki alokasi GR. Hapus/perbaiki alokasi melalui proses khusus sebelum menghubungkan ulang.');
+            }
+
+            $lineById = [];
+            foreach ($invoiceLines as $line) {
+                if (($line['line_type'] ?? 'inventory') !== 'inventory' || empty($line['product_id']) || empty($line['unit_id'])) {
+                    throw DomainException::conflict('Invoice barang hanya boleh berisi baris persediaan.');
+                }
+                $lineById[(int) $line['id']] = $line;
+            }
+
+            $prepared = [];
+            $allGrItemIds = [];
+            $seenInvoiceLines = [];
+            foreach ($items as $mapping) {
+                if (!is_array($mapping)) {
+                    throw DomainException::validation('Format pemetaan item invoice tidak valid.');
+                }
+                $lineId = (int) ($mapping['purchase_invoice_item_id'] ?? 0);
+                if (!isset($lineById[$lineId]) || isset($seenInvoiceLines[$lineId])) {
+                    throw DomainException::validation('Setiap baris invoice harus dipetakan tepat satu kali.');
+                }
+                $seenInvoiceLines[$lineId] = true;
+                $allocations = $mapping['receipt_allocations'] ?? null;
+                if (!is_array($allocations) || $allocations === []) {
+                    throw DomainException::validation('Setiap baris barang harus memiliki alokasi Goods Receipt.');
+                }
+                $totalAllocated = '0.000';
+                $lineSeen = [];
+                foreach ($allocations as $allocation) {
+                    $grItemId = (int) ($allocation['goods_receipt_item_id'] ?? 0);
+                    $qty = $this->positiveDecimal($allocation['quantity_base_allocated'] ?? null, 'Kuantitas alokasi GR', 3);
+                    if ($grItemId < 1 || isset($lineSeen[$grItemId])) {
+                        throw DomainException::validation('Baris GR tidak valid atau berulang pada satu baris invoice.');
+                    }
+                    $lineSeen[$grItemId] = true;
+                    $allGrItemIds[$grItemId] = $grItemId;
+                    $totalAllocated = bcadd($totalAllocated, $qty, 3);
+                    $prepared[] = [
+                        'purchase_invoice_item_id' => $lineId,
+                        'goods_receipt_item_id' => $grItemId,
+                        'quantity_base_allocated' => $qty,
+                    ];
+                }
+                if (bccomp($totalAllocated, (string) $lineById[$lineId]['quantity_base'], 3) !== 0) {
+                    throw DomainException::validation('Total alokasi GR harus sama dengan kuantitas dasar baris invoice.');
+                }
+            }
+            if (count($seenInvoiceLines) !== count($lineById)) {
+                throw DomainException::validation('Semua baris invoice barang harus dihubungkan ke Goods Receipt.');
+            }
+
+            $ids = array_values($allGrItemIds);
+            $marks = implode(',', array_fill(0, count($ids), '?'));
+            $refs = $this->db->query(
+                "SELECT id, goods_receipt_id FROM goods_receipt_items WHERE id IN ({$marks}) ORDER BY goods_receipt_id, id",
+                $ids
+            )->getResultArray();
+            if (count($refs) !== count($allGrItemIds)) {
+                throw DomainException::notFound('Salah satu baris Goods Receipt tidak ditemukan.');
+            }
+            $grIds = array_values(array_unique(array_map(static fn ($row) => (int) $row['goods_receipt_id'], $refs)));
+            $grHeaders = $this->lockReceiptHeaders($grIds, $tenant);
+            if (count($grHeaders) !== count($grIds)) {
+                throw DomainException::notFound('Goods Receipt tidak ditemukan pada organisasi/unit aktif.');
+            }
+            $grItems = $this->lockReceiptItems($ids, $tenant);
+            if (count($grItems) !== count($ids)) {
+                throw DomainException::notFound('Baris Goods Receipt tidak ditemukan pada organisasi/unit aktif.');
+            }
+            $grById = [];
+            foreach ($grHeaders as $gr) $grById[(int) $gr['id']] = $gr;
+            $grItemById = [];
+            foreach ($grItems as $grItem) $grItemById[(int) $grItem['id']] = $grItem;
+
+            $requested = [];
+            foreach ($prepared as $allocation) {
+                $line = $lineById[(int) $allocation['purchase_invoice_item_id']];
+                $grItem = $grItemById[(int) $allocation['goods_receipt_item_id']];
+                $gr = $grById[(int) $grItem['goods_receipt_id']] ?? null;
+                if (!$gr || $gr['status'] !== 'posted' || (int) $gr['supplier_id'] !== (int) $invoice['supplier_id']) {
+                    throw DomainException::conflict('GR harus berstatus posted dan berasal dari supplier invoice yang sama.');
+                }
+                if (!empty($invoice['purchase_order_id']) && (int) $gr['purchase_order_id'] !== (int) $invoice['purchase_order_id']) {
+                    throw DomainException::conflict('GR tidak berasal dari Purchase Order invoice ini.');
+                }
+                if ((int) $grItem['product_id'] !== (int) $line['product_id'] || (int) $grItem['unit_id'] !== (int) $line['unit_id']) {
+                    throw DomainException::validation('Produk dan satuan GR tidak cocok dengan baris invoice.');
+                }
+                $grItemId = (int) $grItem['id'];
+                $requested[$grItemId] = bcadd($requested[$grItemId] ?? '0.000', (string) $allocation['quantity_base_allocated'], 3);
+            }
+            foreach ($requested as $grItemId => $qty) {
+                $this->assertReceiptQuantityAvailable((int) $grItemId, $qty, (string) $grItemById[(int) $grItemId]['quantity_base']);
+            }
+            foreach ($prepared as $allocation) {
+                $this->db->table('purchase_invoice_receipt_allocations')->insert([
+                    ...$allocation,
+                    'created_by' => $userId,
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
+                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        });
+    }
+
     public function verify(int $invoiceId, int $userId): void
     {
         $this->transaction(function () use ($invoiceId, $userId): void {
