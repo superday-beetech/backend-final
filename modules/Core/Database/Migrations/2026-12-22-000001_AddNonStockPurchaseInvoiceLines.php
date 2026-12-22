@@ -50,7 +50,6 @@ final class AddNonStockPurchaseInvoiceLines extends Migration
         }
 
         $apps->query("ALTER TABLE purchase_invoice_items
-            DROP CHECK chk_purchase_invoice_item_account_type,
             DROP CHECK chk_purchase_invoice_item_line_type,
             DROP INDEX idx_purchase_invoice_items_account,
             DROP COLUMN description,
