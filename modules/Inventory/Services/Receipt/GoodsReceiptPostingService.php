@@ -140,6 +140,11 @@ class GoodsReceiptPostingService
                 [$tenant['organization_id'], $tenant['organization_unit_id'], $receiptId]
             )->getResultArray();
             $expectedStockItems = 0;
+            $layerCounts = [];
+            foreach ($layers as $layer) {
+                $receiptItemId = (int) $layer['goods_receipt_item_id'];
+                $layerCounts[$receiptItemId] = ($layerCounts[$receiptItemId] ?? 0) + 1;
+            }
             foreach ($items as $item) {
                 $policy = $this->inventoryPolicies->resolve(
                     $tenant['organization_id'],
@@ -148,6 +153,9 @@ class GoodsReceiptPostingService
                 );
                 if ($policy['stock_managed']) {
                     $expectedStockItems++;
+                    if (($layerCounts[(int) $item['id']] ?? 0) < 1) {
+                        throw DomainException::conflict('Sumber lapisan stok Goods Receipt tidak lengkap. Gunakan retur/penyesuaian stok untuk koreksi.');
+                    }
                 }
             }
             if ($expectedStockItems > 0 && $layers === []) {
