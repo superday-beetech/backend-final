@@ -194,6 +194,12 @@ final class PurchaseInvoiceService
         $source = (string) ($data['source_type'] ?? 'purchase_order');
         $poId = !empty($data['purchase_order_id']) ? (int) $data['purchase_order_id'] : null;
         $items = $data['items'] ?? null;
+        if ($source === 'expense') {
+            if ($supplierId < 1 || !is_array($items) || $items === [] || count($items) > self::MAX_ITEMS || $poId !== null) {
+                throw DomainException::validation('Invoice biaya wajib memiliki supplier dan minimal satu baris beban, tanpa Purchase Order.');
+            }
+            return $this->createExpenseInvoice($data, $tenant, $supplierId, $items, $userId);
+        }
         if ($supplierId < 1 || !in_array($source, ['purchase_order', 'direct'], true)
             || !is_array($items) || $items === [] || count($items) > self::MAX_ITEMS) {
             throw DomainException::validation('Supplier, sumber pembelian, dan minimal satu item invoice wajib diisi.');
@@ -447,6 +453,105 @@ final class PurchaseInvoiceService
         });
     }
 
+    /** Create a non-stock expense invoice. It deliberately has no GR/PO allocations. */
+    private function createExpenseInvoice(array $data, array $tenant, int $supplierId, array $items, int $userId): int
+    {
+        $invoiceDate = $this->date((string) ($data['invoice_date'] ?? ''));
+        $dueDate = !empty($data['due_date']) ? $this->date((string) $data['due_date']) : null;
+        $headerDiscount = $this->nonNegativeMoney($data['discount_amount'] ?? '0', 'Diskon invoice');
+        $otherCharges = $this->nonNegativeMoney($data['other_charges'] ?? '0', 'Biaya tambahan');
+        $headerTax = $this->nonNegativeMoney($data['tax_amount'] ?? '0', 'Pajak invoice');
+        if (bccomp($headerDiscount, '0.00', 2) !== 0 || bccomp($otherCharges, '0.00', 2) !== 0) {
+            throw DomainException::validation('Invoice biaya menggunakan nilai per baris; diskon header dan biaya tambahan terpisah belum didukung.');
+        }
+
+        return $this->transaction(function () use ($data, $tenant, $supplierId, $items, $userId, $invoiceDate, $dueDate, $headerTax): int {
+            $supplier = $this->db->query(
+                'SELECT id, name, organization_id, is_active FROM suppliers WHERE id = ? FOR UPDATE',
+                [$supplierId]
+            )->getRowArray();
+            if (!$supplier || (int) $supplier['organization_id'] !== $tenant['organization_id']) {
+                throw DomainException::notFound('Supplier tidak ditemukan pada organisasi aktif.');
+            }
+            if ((int) $supplier['is_active'] !== 1) {
+                throw DomainException::conflict('Supplier sedang tidak aktif.');
+            }
+
+            $prepared = [];
+            $subtotal = '0.00';
+            $lineTax = '0.00';
+            foreach ($items as $index => $line) {
+                if (!is_array($line)) {
+                    throw DomainException::validation('Format baris beban tidak valid.');
+                }
+                $accountId = (int) ($line['account_id'] ?? 0);
+                $amount = $this->positiveDecimal($line['amount'] ?? $line['unit_price'] ?? null, 'Nominal baris beban', 2);
+                $tax = $this->nonNegativeMoney($line['tax_amount'] ?? '0', 'Pajak baris');
+                $description = trim((string) ($line['description'] ?? $line['notes'] ?? ''));
+                if ($accountId < 1 || $description === '' || mb_strlen($description) > 500) {
+                    throw DomainException::validation('Akun beban dan uraian wajib diisi pada setiap baris.');
+                }
+                $account = $this->db->query(
+                    "SELECT id FROM chart_of_accounts
+                     WHERE id = ? AND organization_id = ? AND account_type = 'expense'
+                       AND is_active = 1 AND allow_posting = 1 FOR UPDATE",
+                    [$accountId, $tenant['organization_id']]
+                )->getRowArray();
+                if (!$account) {
+                    throw DomainException::validation('Akun baris harus akun beban aktif yang dapat diposting pada organisasi aktif.');
+                }
+                $subtotal = bcadd($subtotal, $amount, 2);
+                $lineTax = bcadd($lineTax, $tax, 2);
+                $prepared[] = [
+                    'line_type' => 'expense', 'account_id' => $accountId,
+                    'description' => $description, 'product_id' => null, 'unit_id' => null,
+                    'quantity' => '1.000', 'conversion_factor' => '1.000000',
+                    'unit_price' => $amount, 'discount_amount' => '0.00',
+                    'tax_amount' => $tax, 'subtotal' => $amount,
+                    'total_amount' => bcadd($amount, $tax, 2), 'notes' => $description,
+                ];
+            }
+            $totalTax = bcadd($headerTax, $lineTax, 2);
+            $total = bcadd($subtotal, $totalTax, 2);
+            if (bccomp($total, '0.00', 2) <= 0) {
+                throw DomainException::validation('Total invoice biaya harus lebih besar dari nol.');
+            }
+
+            $context = (new OrganizationContextService())->getCurrentContext($this->currentUserId());
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw DomainException::forbidden('Kode unit aktif belum tersedia.');
+            }
+            $invoiceNumber = service('DocumentNumberService')->next(
+                'purchase_invoice', $locationCode, $tenant['organization_id'], $tenant['organization_unit_id']
+            );
+            $this->db->table('purchase_invoices')->insert([
+                'invoice_number' => $invoiceNumber,
+                'supplier_invoice_number' => $this->nullableString($data['supplier_invoice_number'] ?? null),
+                'supplier_id' => $supplierId, 'source_type' => 'expense', 'purchase_order_id' => null,
+                'invoice_date' => $invoiceDate, 'due_date' => $dueDate,
+                'subtotal' => $subtotal, 'discount_amount' => '0.00',
+                'tax_amount' => $headerTax, 'other_charges' => '0.00', 'total_amount' => $total,
+                'receipt_verification_status' => 'pending', 'status' => 'draft',
+                'notes' => $this->nullableString($data['notes'] ?? null),
+                'created_by' => $userId, 'updated_by' => $userId,
+                'organization_id' => $tenant['organization_id'], 'organization_unit_id' => $tenant['organization_unit_id'],
+                'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $invoiceId = (int) $this->db->insertID();
+            if ($invoiceId < 1) {
+                throw new RuntimeException('Gagal menyimpan header invoice biaya.');
+            }
+            foreach ($prepared as $line) {
+                $line['purchase_invoice_id'] = $invoiceId;
+                $line['created_at'] = date('Y-m-d H:i:s');
+                $line['updated_at'] = date('Y-m-d H:i:s');
+                $this->db->table('purchase_invoice_items')->insert($line);
+            }
+            return $invoiceId;
+        });
+    }
+
     public function verify(int $invoiceId, int $userId): void
     {
         $this->transaction(function () use ($invoiceId, $userId): void {
@@ -460,7 +565,16 @@ final class PurchaseInvoiceService
             if ($invoice['status'] !== 'draft') {
                 throw DomainException::conflict('Invoice draft telah berubah oleh proses lain.');
             }
-            $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+            if (($invoice['source_type'] ?? '') === 'expense') {
+                $allocationCount = (int) $this->db->table('purchase_invoice_receipt_allocations pira')
+                    ->join('purchase_invoice_items pii', 'pii.id = pira.purchase_invoice_item_id')
+                    ->where('pii.purchase_invoice_id', $invoiceId)->countAllResults();
+                if ($allocationCount > 0) {
+                    throw DomainException::conflict('Invoice biaya tidak boleh memiliki alokasi Goods Receipt.');
+                }
+            } else {
+                $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
+            }
 
             $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
                 'receipt_verification_status' => 'verified', 'verified_by' => $userId,
@@ -482,6 +596,34 @@ final class PurchaseInvoiceService
             $invoice = $this->findInvoice($invoiceId, $tenant, true);
             if ($invoice['status'] !== 'verified' || $invoice['receipt_verification_status'] !== 'verified') {
                 throw DomainException::conflict('Status invoice berubah sebelum posting.');
+            }
+            if (($invoice['source_type'] ?? '') === 'expense') {
+                $expenseLines = $this->db->table('purchase_invoice_items')
+                    ->where('purchase_invoice_id', $invoiceId)->orderBy('id')->get()->getResultArray();
+                if ($expenseLines === []) {
+                    throw DomainException::conflict('Invoice biaya tidak memiliki baris beban.');
+                }
+                $allocationCount = (int) $this->db->table('purchase_invoice_receipt_allocations pira')
+                    ->join('purchase_invoice_items pii', 'pii.id = pira.purchase_invoice_item_id')
+                    ->where('pii.purchase_invoice_id', $invoiceId)->countAllResults();
+                if ($allocationCount > 0) {
+                    throw DomainException::conflict('Invoice biaya tidak boleh memiliki alokasi Goods Receipt.');
+                }
+                $lineTaxRow = $this->db->query(
+                    'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax FROM purchase_invoice_items WHERE purchase_invoice_id = ?',
+                    [$invoiceId]
+                )->getRowArray();
+                $totalTaxAmount = bcadd((string) $invoice['tax_amount'], (string) ($lineTaxRow['total_line_tax'] ?? '0'), 2);
+                (new AccountingService($this->db))->postExpensePurchaseInvoice(
+                    $invoiceId, (string) $invoice['invoice_number'], (string) $invoice['invoice_date'],
+                    (int) $invoice['supplier_id'], $expenseLines, (string) $invoice['subtotal'],
+                    $totalTaxAmount, (string) $invoice['total_amount'], $userId, $tenant
+                );
+                $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
+                    'status' => 'posted', 'posted_by' => $userId, 'posted_at' => date('Y-m-d H:i:s'),
+                    'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                return;
             }
             $this->assertInvoiceAllocationsComplete($invoiceId, $tenant);
 
