@@ -1206,7 +1206,9 @@ class FinanceService
                    AND pi.organization_id = ? AND pi.organization_unit_id = ?
                    AND pi.status = 'posted' AND pi.deleted_at IS NULL
                    AND spa.organization_id = ? AND spa.organization_unit_id = ?
-                   AND sp.organization_id = ? AND sp.organization_unit_id = ?",
+                   AND spa.voided_at IS NULL
+                   AND sp.organization_id = ? AND sp.organization_unit_id = ?
+                   AND sp.status = 'posted'",
                 [
                     $referenceId,
                     $tenant['organization_id'], $tenant['organization_unit_id'],
