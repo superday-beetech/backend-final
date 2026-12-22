@@ -118,7 +118,7 @@ final class PurchaseReturnSettlement
                             (SELECT COALESCE(SUM(pii2.total_amount), 0)
                                FROM purchase_invoice_items pii2
                               WHERE pii2.purchase_invoice_id = pi.id
-                                AND pii2.voided_at IS NULL) AS invoice_line_totals
+                                ) AS invoice_line_totals
                        FROM purchase_invoice_receipt_allocations pira
                        INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
                        INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
@@ -126,7 +126,6 @@ final class PurchaseReturnSettlement
                         AND pira.organization_id = ? AND pira.organization_unit_id = ?
                         AND pi.organization_id = ? AND pi.organization_unit_id = ?
                         AND pi.status = 'posted' AND pi.deleted_at IS NULL
-                        AND pii.voided_at IS NULL
                       ORDER BY pi.id ASC, pii.id ASC
                       FOR UPDATE",
                     [
