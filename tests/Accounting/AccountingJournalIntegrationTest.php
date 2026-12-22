@@ -351,7 +351,7 @@ final class AccountingJournalIntegrationTest extends TestCase
             ->get()->getRowArray();
         self::assertNotEmpty($revenue);
 
-        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
         $this->inTransaction(fn () => $service->postExpensePurchaseInvoice(
             8802,
             'PI-EXPENSE-8802',
