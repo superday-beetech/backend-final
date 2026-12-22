@@ -600,14 +600,22 @@ class PurchaseApiController extends ApiController
                              AND pra.organization_id = po.organization_id
                              AND pra.organization_unit_id = po.organization_unit_id), 0) AS return_credit_amount,
                        COALESCE((SELECT SUM(
-                           CASE WHEN pi.total_amount > 0 THEN
+                           CASE WHEN (
+                               SELECT COALESCE(SUM(pii2.total_amount), 0)
+                               FROM purchase_invoice_items pii2
+                               WHERE pii2.purchase_invoice_id = pi.id
+                           ) > 0 THEN
                              (SELECT COALESCE(SUM(spa.allocated_amount), 0)
                               FROM supplier_payment_allocations spa
                               WHERE spa.purchase_invoice_id = pi.id
                                 AND spa.organization_id = pi.organization_id
                                 AND spa.organization_unit_id = pi.organization_unit_id
                                 AND spa.voided_at IS NULL)
-                             * pii.total_amount / pi.total_amount
+                             * pii.total_amount / (
+                               SELECT COALESCE(SUM(pii2.total_amount), 0)
+                               FROM purchase_invoice_items pii2
+                               WHERE pii2.purchase_invoice_id = pi.id
+                             )
                            ELSE 0 END)
                            FROM purchase_order_items poi
                            INNER JOIN purchase_invoice_items pii ON pii.purchase_order_item_id = poi.id
