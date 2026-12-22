@@ -545,21 +545,77 @@ class PurchaseApiController extends ApiController
                            WHERE gr.purchase_order_id = po.id AND gr.organization_id = po.organization_id
                              AND gr.organization_unit_id = po.organization_unit_id AND gr.status = 'posted'
                              AND gr.deleted_at IS NULL), 0) AS received_amount,
-                       COALESCE((SELECT SUM(pii.total_amount)
-                           FROM purchase_order_items poi
-                           INNER JOIN purchase_invoice_items pii ON pii.purchase_order_item_id = poi.id
-                           INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-                           WHERE poi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
+                       COALESCE((SELECT SUM(pri.uninvoiced_quantity_base * (gri.unit_cost / NULLIF(gri.conversion_factor, 0)))
+                           FROM purchase_return_items pri
+                           INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                           INNER JOIN goods_receipt_items gri ON gri.id = pri.goods_receipt_item_id
+                           INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                           WHERE gr.purchase_order_id = po.id AND pr.status = 'posted'
+                             AND pr.organization_id = po.organization_id
+                             AND pr.organization_unit_id = po.organization_unit_id
+                             AND gr.organization_id = po.organization_id
+                             AND gr.organization_unit_id = po.organization_unit_id), 0) AS uninvoiced_return_amount,
+                       COALESCE((SELECT SUM(
+                           GREATEST(
+                               gri.quantity_base
+                               - (SELECT COALESCE(SUM(pira.quantity_base_allocated), 0)
+                                    FROM purchase_invoice_receipt_allocations pira
+                                    INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                                    INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                   WHERE pira.goods_receipt_item_id = gri.id
+                                     AND pira.organization_id = po.organization_id
+                                     AND pira.organization_unit_id = po.organization_unit_id
+                                     AND pi.organization_id = po.organization_id
+                                     AND pi.organization_unit_id = po.organization_unit_id
+                                     AND pi.status = 'posted' AND pi.deleted_at IS NULL)
+                               - (SELECT COALESCE(SUM(pri.uninvoiced_quantity_base), 0)
+                                    FROM purchase_return_items pri
+                                    INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                   WHERE pri.goods_receipt_item_id = gri.id
+                                     AND pr.status = 'posted'
+                                     AND pr.organization_id = po.organization_id
+                                     AND pr.organization_unit_id = po.organization_unit_id),
+                               0
+                           ) * (gri.unit_cost / NULLIF(gri.conversion_factor, 0))
+                       )
+                           FROM goods_receipts gr
+                           INNER JOIN goods_receipt_items gri ON gri.goods_receipt_id = gr.id
+                           WHERE gr.purchase_order_id = po.id
+                             AND gr.organization_id = po.organization_id
+                             AND gr.organization_unit_id = po.organization_unit_id
+                             AND gr.status = 'posted' AND gr.deleted_at IS NULL), 0) AS unbilled_received_amount,
+                       COALESCE((SELECT SUM(pi.total_amount)
+                           FROM purchase_invoices pi
+                           WHERE pi.purchase_order_id = po.id
+                             AND pi.organization_id = po.organization_id
                              AND pi.organization_unit_id = po.organization_unit_id
                              AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS invoiced_amount,
+                       COALESCE((SELECT SUM(pra.credit_amount)
+                           FROM purchase_return_invoice_allocations pra
+                           INNER JOIN purchase_invoices pi ON pi.id = pra.purchase_invoice_id
+                           WHERE pi.purchase_order_id = po.id
+                             AND pi.organization_id = po.organization_id
+                             AND pi.organization_unit_id = po.organization_unit_id
+                             AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                             AND pra.organization_id = po.organization_id
+                             AND pra.organization_unit_id = po.organization_unit_id), 0) AS return_credit_amount,
                        COALESCE((SELECT SUM(
-                           CASE WHEN pi.total_amount > 0 THEN
+                           CASE WHEN (
+                               SELECT COALESCE(SUM(pii2.total_amount), 0)
+                               FROM purchase_invoice_items pii2
+                               WHERE pii2.purchase_invoice_id = pi.id
+                           ) > 0 THEN
                              (SELECT COALESCE(SUM(spa.allocated_amount), 0)
                               FROM supplier_payment_allocations spa
                               WHERE spa.purchase_invoice_id = pi.id
                                 AND spa.organization_id = pi.organization_id
-                                AND spa.organization_unit_id = pi.organization_unit_id)
-                             * pii.total_amount / pi.total_amount
+                                AND spa.organization_unit_id = pi.organization_unit_id
+                                AND spa.voided_at IS NULL)
+                             * pii.total_amount / (
+                               SELECT COALESCE(SUM(pii2.total_amount), 0)
+                               FROM purchase_invoice_items pii2
+                               WHERE pii2.purchase_invoice_id = pi.id
+                             )
                            ELSE 0 END)
                            FROM purchase_order_items poi
                            INNER JOIN purchase_invoice_items pii ON pii.purchase_order_item_id = poi.id
@@ -567,12 +623,18 @@ class PurchaseApiController extends ApiController
                            WHERE poi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
                              AND pi.organization_unit_id = po.organization_unit_id
                              AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS paid_amount,
-                       COALESCE((SELECT SUM(GREATEST(pi.total_amount -
-                           (SELECT COALESCE(SUM(spa.allocated_amount), 0)
-                            FROM supplier_payment_allocations spa
-                            WHERE spa.purchase_invoice_id = pi.id
-                              AND spa.organization_id = pi.organization_id
-                              AND spa.organization_unit_id = pi.organization_unit_id), 0))
+                       COALESCE((SELECT SUM(GREATEST(pi.total_amount
+                           - (SELECT COALESCE(SUM(spa.allocated_amount), 0)
+                              FROM supplier_payment_allocations spa
+                              WHERE spa.purchase_invoice_id = pi.id
+                                AND spa.organization_id = pi.organization_id
+                                AND spa.organization_unit_id = pi.organization_unit_id
+                                AND spa.voided_at IS NULL)
+                           - (SELECT COALESCE(SUM(pra.credit_amount), 0)
+                              FROM purchase_return_invoice_allocations pra
+                              WHERE pra.purchase_invoice_id = pi.id
+                                AND pra.organization_id = pi.organization_id
+                                AND pra.organization_unit_id = pi.organization_unit_id), 0))
                            FROM purchase_invoices pi
                            WHERE pi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
                              AND pi.organization_unit_id = po.organization_unit_id
@@ -607,27 +669,92 @@ class PurchaseApiController extends ApiController
                                 INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
                                 WHERE gri.purchase_order_item_id = poi.id AND gr.status = 'posted'
                                   AND gr.organization_id = ? AND gr.organization_unit_id = ? AND gr.deleted_at IS NULL), 0) AS received_amount,
-                            COALESCE((SELECT SUM(pii.total_amount)
+                            COALESCE((SELECT SUM(pri.uninvoiced_quantity_base * (gri.unit_cost / NULLIF(gri.conversion_factor, 0)))
+                                FROM purchase_return_items pri
+                                INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                INNER JOIN goods_receipt_items gri ON gri.id = pri.goods_receipt_item_id
+                                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                WHERE gri.purchase_order_item_id = poi.id AND pr.status = 'posted'
+                                  AND pr.organization_id = ? AND pr.organization_unit_id = ?
+                                  AND gr.organization_id = ? AND gr.organization_unit_id = ?), 0) AS uninvoiced_return_amount,
+                            COALESCE((SELECT SUM(
+                                GREATEST(
+                                    gri.quantity_base
+                                    - (SELECT COALESCE(SUM(pira.quantity_base_allocated), 0)
+                                         FROM purchase_invoice_receipt_allocations pira
+                                         INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                                         INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                        WHERE pira.goods_receipt_item_id = gri.id
+                                          AND pira.organization_id = po.organization_id
+                                          AND pira.organization_unit_id = po.organization_unit_id
+                                          AND pi.organization_id = po.organization_id
+                                          AND pi.organization_unit_id = po.organization_unit_id
+                                          AND pi.status = 'posted' AND pi.deleted_at IS NULL)
+                                    - (SELECT COALESCE(SUM(pri.uninvoiced_quantity_base), 0)
+                                         FROM purchase_return_items pri
+                                         INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                        WHERE pri.goods_receipt_item_id = gri.id
+                                          AND pr.status = 'posted'
+                                          AND pr.organization_id = po.organization_id
+                                          AND pr.organization_unit_id = po.organization_unit_id),
+                                    0
+                                ) * (gri.unit_cost / NULLIF(gri.conversion_factor, 0))
+                            )
+                                FROM goods_receipt_items gri
+                                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                WHERE gri.purchase_order_item_id = poi.id
+                                  AND gr.organization_id = po.organization_id
+                                  AND gr.organization_unit_id = po.organization_unit_id
+                                  AND gr.status = 'posted' AND gr.deleted_at IS NULL), 0) AS unbilled_received_amount,
+                            COALESCE((SELECT SUM(
+                                CASE WHEN invoice_lines.line_total > 0
+                                    THEN pi.total_amount * pii.total_amount / invoice_lines.line_total
+                                    ELSE 0 END
+                            )
                                 FROM purchase_invoice_items pii
                                 INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                INNER JOIN (
+                                    SELECT purchase_invoice_id, SUM(total_amount) AS line_total
+                                    FROM purchase_invoice_items
+                                    GROUP BY purchase_invoice_id
+                                ) invoice_lines ON invoice_lines.purchase_invoice_id = pi.id
                                 WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
                                   AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS invoiced_amount,
-                            COALESCE((SELECT SUM(CASE WHEN pi.total_amount > 0 THEN
+                            COALESCE((SELECT SUM(pra.credit_amount)
+                                FROM purchase_return_invoice_allocations pra
+                                INNER JOIN goods_receipt_items gri ON gri.id = pra.goods_receipt_item_id
+                                INNER JOIN purchase_invoices pi ON pi.id = pra.purchase_invoice_id
+                                WHERE gri.purchase_order_item_id = poi.id
+                                  AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                                  AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                                  AND pra.organization_id = ? AND pra.organization_unit_id = ?), 0) AS return_credit_amount,
+                            COALESCE((SELECT SUM(CASE WHEN invoice_lines.line_total > 0 THEN
                                 (SELECT COALESCE(SUM(spa.allocated_amount), 0)
                                  FROM supplier_payment_allocations spa
                                  WHERE spa.purchase_invoice_id = pi.id
                                    AND spa.organization_id = pi.organization_id
-                                   AND spa.organization_unit_id = pi.organization_unit_id)
-                                * pii.total_amount / pi.total_amount ELSE 0 END)
+                                   AND spa.organization_unit_id = pi.organization_unit_id
+                                   AND spa.voided_at IS NULL)
+                                * pii.total_amount / invoice_lines.line_total ELSE 0 END)
                                 FROM purchase_invoice_items pii
                                 INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                                INNER JOIN (
+                                    SELECT purchase_invoice_id, SUM(total_amount) AS line_total
+                                    FROM purchase_invoice_items
+                                    GROUP BY purchase_invoice_id
+                                ) invoice_lines ON invoice_lines.purchase_invoice_id = pi.id
                                 WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
                                   AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS paid_amount
                      FROM purchase_order_items poi
+                     INNER JOIN purchase_orders po ON po.id = poi.purchase_order_id
                      LEFT JOIN products p ON p.id = poi.product_id
                      LEFT JOIN units u ON u.id = poi.unit_id
                      WHERE poi.purchase_order_id = ? ORDER BY poi.id",
                     [
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
@@ -639,24 +766,31 @@ class PurchaseApiController extends ApiController
 
                 foreach ($items as &$item) {
                     $invoiced = (string) $item['invoiced_amount'];
+                    $returnCredit = (string) $item['return_credit_amount'];
                     $paid = bccomp((string) $item['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $item['paid_amount'];
                     $item['paid_amount'] = $paid;
-                    $item['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
-                    $item['unbilled_received_amount'] = bccomp((string) $item['received_amount'], $invoiced, 2) > 0
-                        ? bcsub((string) $item['received_amount'], $invoiced, 2) : '0.00';
+                    $netInvoiced = bcsub($invoiced, $returnCredit, 2);
+                    if (bccomp($netInvoiced, '0.00', 2) < 0) {
+                        $netInvoiced = '0.00';
+                    }
+                    $item['outstanding_amount'] = bccomp($netInvoiced, $paid, 2) > 0 ? bcsub($netInvoiced, $paid, 2) : '0.00';
+                    $item['unbilled_received_amount'] = (string) $item['unbilled_received_amount'];
                     $item['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
                         ? (bccomp((string) $item['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
-                        : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
+                        : (bccomp($item['outstanding_amount'], '0.00', 2) <= 0 ? 'paid' : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : 'partial'));
                 }
                 unset($item);
                 $order['items'] = $items;
                 $orderPaid = bccomp((string) $order['paid_amount'], (string) $order['invoiced_amount'], 2) > 0
                     ? (string) $order['invoiced_amount'] : (string) $order['paid_amount'];
                 $order['paid_amount'] = $orderPaid;
-                $order['outstanding_amount'] = bccomp((string) $order['invoiced_amount'], $orderPaid, 2) > 0
-                    ? bcsub((string) $order['invoiced_amount'], $orderPaid, 2) : '0.00';
-                $order['unbilled_received_amount'] = bccomp((string) $order['received_amount'], (string) $order['invoiced_amount'], 2) > 0
-                    ? bcsub((string) $order['received_amount'], (string) $order['invoiced_amount'], 2) : '0.00';
+                $netInvoiced = bcsub((string) $order['invoiced_amount'], (string) $order['return_credit_amount'], 2);
+                if (bccomp($netInvoiced, '0.00', 2) < 0) {
+                    $netInvoiced = '0.00';
+                }
+                $order['outstanding_amount'] = bccomp($netInvoiced, $orderPaid, 2) > 0
+                    ? bcsub($netInvoiced, $orderPaid, 2) : '0.00';
+                $order['unbilled_received_amount'] = (string) $order['unbilled_received_amount'];
                 $order['payments'] = $this->db->query(
                     "SELECT sp.id, sp.payment_number, sp.payment_date, sp.payment_method,
                             sp.reference_number, pi.invoice_number, spa.allocated_amount, spa.allocation_date
@@ -665,8 +799,8 @@ class PurchaseApiController extends ApiController
                      INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
                      WHERE pi.purchase_order_id = ? AND pi.organization_id = ?
                        AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL
-                       AND spa.organization_id = ? AND spa.organization_unit_id = ?
-                       AND sp.organization_id = ? AND sp.organization_unit_id = ?
+                       AND spa.organization_id = ? AND spa.organization_unit_id = ? AND spa.voided_at IS NULL
+                       AND sp.organization_id = ? AND sp.organization_unit_id = ? AND sp.status = 'posted'
                      ORDER BY spa.allocation_date DESC, spa.id DESC",
                     [
                         $orderId,
@@ -694,9 +828,11 @@ class PurchaseApiController extends ApiController
                 "SELECT COUNT(*) AS total_orders,
                         COALESCE(SUM(m.received_amount), 0) AS received_amount,
                         COALESCE(SUM(m.invoiced_amount), 0) AS invoiced_amount,
-                        COALESCE(SUM(GREATEST(m.received_amount - m.invoiced_amount, 0)), 0) AS unbilled_received_amount,
+                        COALESCE(SUM(m.return_credit_amount), 0) AS return_credit_amount,
+                        COALESCE(SUM(m.uninvoiced_return_amount), 0) AS uninvoiced_return_amount,
+                        COALESCE(SUM(m.unbilled_received_amount), 0) AS unbilled_received_amount,
                         COALESCE(SUM(m.paid_amount), 0) AS paid_amount,
-                        COALESCE(SUM(GREATEST(m.invoiced_amount - m.paid_amount, 0)), 0) AS outstanding_amount,
+                        COALESCE(SUM(GREATEST(m.invoiced_amount - m.paid_amount - m.return_credit_amount, 0)), 0) AS outstanding_amount,
                         COALESCE(SUM(m.overdue_amount), 0) AS overdue_amount
                  FROM ({$baseSql}) m",
                 $params
@@ -705,6 +841,8 @@ class PurchaseApiController extends ApiController
                 'total_orders' => (int) ($aggregate['total_orders'] ?? 0),
                 'received_amount' => (string) ($aggregate['received_amount'] ?? '0.00'),
                 'invoiced_amount' => (string) ($aggregate['invoiced_amount'] ?? '0.00'),
+                'return_credit_amount' => (string) ($aggregate['return_credit_amount'] ?? '0.00'),
+                'uninvoiced_return_amount' => (string) ($aggregate['uninvoiced_return_amount'] ?? '0.00'),
                 'unbilled_received_amount' => (string) ($aggregate['unbilled_received_amount'] ?? '0.00'),
                 'paid_amount' => (string) ($aggregate['paid_amount'] ?? '0.00'),
                 'outstanding_amount' => (string) ($aggregate['outstanding_amount'] ?? '0.00'),
@@ -712,14 +850,18 @@ class PurchaseApiController extends ApiController
             ];
             foreach ($rows as &$row) {
                 $invoiced = (string) $row['invoiced_amount'];
+                $returnCredit = (string) $row['return_credit_amount'];
                 $paid = bccomp((string) $row['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $row['paid_amount'];
                 $row['paid_amount'] = $paid;
-                $row['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
-                $row['unbilled_received_amount'] = bccomp((string) $row['received_amount'], $invoiced, 2) > 0
-                    ? bcsub((string) $row['received_amount'], $invoiced, 2) : '0.00';
+                $netInvoiced = bcsub($invoiced, $returnCredit, 2);
+                if (bccomp($netInvoiced, '0.00', 2) < 0) {
+                    $netInvoiced = '0.00';
+                }
+                $row['outstanding_amount'] = bccomp($netInvoiced, $paid, 2) > 0 ? bcsub($netInvoiced, $paid, 2) : '0.00';
+                $row['unbilled_received_amount'] = (string) $row['unbilled_received_amount'];
                 $row['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
                     ? (bccomp((string) $row['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
-                    : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
+                    : (bccomp($row['outstanding_amount'], '0.00', 2) <= 0 ? 'paid' : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : 'partial'));
             }
             unset($row);
 

@@ -82,32 +82,48 @@ class ReturnsService
         try {
             $receiptId = (int) $data['goods_receipt_id'];
 
-            // 1. Kunci dan validasi penerimaan.
-            $receipt = $this->db->query(
-                'SELECT * FROM goods_receipts
-             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-             FOR UPDATE',
-                [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
-            )->getRowArray();
+            // Resolve immutable source PO reference first, then follow the
+            // shared lock order used by Goods Receipt and Invoice posting:
+            // purchase_orders -> purchase_order_items -> goods_receipts.
+            $receiptReference = $this->db->table('goods_receipts')
+                ->select('id, purchase_order_id')
+                ->where('id', $receiptId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('deleted_at', null)
+                ->get()->getRowArray();
 
-            if (!$receipt || $receipt['status'] !== 'posted') {
-                throw new RuntimeException(
-                    'Penerimaan barang tidak ditemukan atau belum diposting.'
-                );
+            if (!$receiptReference) {
+                throw new RuntimeException('Penerimaan barang tidak ditemukan.');
             }
 
-            // 2. Kunci PO asal.
             $purchaseOrder = $this->db->query(
                 'SELECT * FROM purchase_orders
-             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-             FOR UPDATE',
-                [(int) $receipt['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [(int) $receiptReference['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
 
             if (!$purchaseOrder) {
-                throw new RuntimeException(
-                    'Purchase Order asal tidak ditemukan.'
-                );
+                throw new RuntimeException('Purchase Order asal tidak ditemukan.');
+            }
+
+            $this->db->query(
+                'SELECT id FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id ASC FOR UPDATE',
+                [(int) $purchaseOrder['id']]
+            )->getResultArray();
+
+            $receipt = $this->db->query(
+                'SELECT * FROM goods_receipts
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND deleted_at IS NULL
+                 FOR UPDATE',
+                [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+
+            if (!$receipt || $receipt['status'] !== 'posted'
+                || (int) $receipt['purchase_order_id'] !== (int) $purchaseOrder['id']) {
+                throw new RuntimeException('Penerimaan barang tidak ditemukan atau belum diposting.');
             }
 
             $supplierId = (int) $purchaseOrder['supplier_id'];
@@ -272,19 +288,48 @@ class ReturnsService
                 );
             }
 
-            // 2. Kunci dokumen penerimaan asal.
+            // Resolve the source PO and lock it before the receipt, matching
+            // invoice posting's aggregate lock order to avoid PO/GR deadlocks.
+            $receiptReference = $this->db->table('goods_receipts')
+                ->select('id, purchase_order_id')
+                ->where('id', (int) $return['goods_receipt_id'])
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('deleted_at', null)
+                ->get()->getRowArray();
+
+            if (!$receiptReference) {
+                throw new RuntimeException('Penerimaan barang asal tidak ditemukan.');
+            }
+
+            $purchaseOrder = $this->db->query(
+                'SELECT id FROM purchase_orders
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [(int) $receiptReference['purchase_order_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$purchaseOrder) {
+                throw new RuntimeException('Purchase Order asal tidak ditemukan.');
+            }
+
+            $this->db->query(
+                'SELECT id FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id ASC FOR UPDATE',
+                [(int) $purchaseOrder['id']]
+            )->getResultArray();
+
             $receipt = $this->db->query(
                 'SELECT * FROM goods_receipts
-             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
-               AND deleted_at IS NULL
-             FOR UPDATE',
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND deleted_at IS NULL
+                 FOR UPDATE',
                 [(int) $return['goods_receipt_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
 
-            if (!$receipt || $receipt['status'] !== 'posted') {
-                throw new RuntimeException(
-                    'Penerimaan barang asal tidak ditemukan atau belum diposting.'
-                );
+            if (
+                !$receipt || $receipt['status'] !== 'posted'
+                || (int) $receipt['purchase_order_id'] !== (int) $purchaseOrder['id']
+            ) {
+                throw new RuntimeException('Penerimaan barang asal tidak ditemukan atau belum diposting.');
             }
 
             // Retur harus mengembalikan stok ke lokasi penerimaan asal,
@@ -310,6 +355,7 @@ class ReturnsService
 
             $totalReturned = 0.0;
             $totalReturnAmount = '0.00';
+            $settlementRows = [];
 
             foreach ($items as $item) {
                 $receiptItemId = (int) $item['goods_receipt_item_id'];
@@ -467,23 +513,30 @@ class ReturnsService
                     2
                 );
                 $totalReturnAmount = bcadd($totalReturnAmount, $lineValue, 2);
-                $this->allocatePurchaseReturnCredit(
-                    (int) $item['id'],
-                    $receiptItemId,
-                    number_format($quantity, 3, '.', ''),
-                    number_format((float) $item['unit_cost'], 6, '.', ''),
-                    $tenant
-                );
+                $settlementRows[] = [
+                    'id' => (int) $item['id'],
+                    'goods_receipt_item_id' => $receiptItemId,
+                    'quantity' => number_format($quantity, 3, '.', ''),
+                    'value' => $lineValue,
+                ];
             }
 
-            // Retur barang mengurangi nilai persediaan dan membentuk piutang/nota
-            // kredit kepada supplier. Tetap satu transaksi dengan mutasi stok.
-            (new AccountingService($this->db))->postPurchaseReturn(
+            // Settle uninvoiced quantities against GRNI and invoiced quantities
+            // against supplier payable/credit balance in the same stock transaction.
+            $settlement = (new PurchaseReturnSettlement($this->db))->settle(
+                $returnId,
+                $settlementRows,
+                $userId,
+                $tenant
+            );
+
+            (new AccountingService($this->db))->postPurchaseReturnSettlement(
                 $returnId,
                 (string) $return['return_number'],
                 (string) $return['return_date'],
                 (int) $return['supplier_id'],
                 $totalReturnAmount,
+                $settlement,
                 $userId,
                 $tenant
             );
@@ -513,77 +566,6 @@ class ReturnsService
         }
     }
 
-
-    /**
-     * Allocate a posted return's credit to invoices that previously billed
-     * the same receipt line. Unbilled returned quantity remains unallocated
-     * and is excluded from future invoiceable quantity by PurchaseInvoiceService.
-     */
-    private function allocatePurchaseReturnCredit(
-        int $returnItemId,
-        int $receiptItemId,
-        string $returnQuantity,
-        string $unitCost,
-        array $tenant
-    ): void {
-        $invoiceRows = $this->db->query(
-            "SELECT pi.id AS invoice_id, SUM(pira.quantity_base_allocated) AS billed_quantity
-             FROM purchase_invoice_receipt_allocations pira
-             INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
-             INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-             WHERE pira.goods_receipt_item_id = ?
-               AND pira.organization_id = ? AND pira.organization_unit_id = ?
-               AND pi.organization_id = ? AND pi.organization_unit_id = ?
-               AND pi.status = 'posted' AND pi.deleted_at IS NULL
-             GROUP BY pi.id
-             ORDER BY pi.id ASC",
-            [
-                $receiptItemId,
-                $tenant['organization_id'], $tenant['organization_unit_id'],
-                $tenant['organization_id'], $tenant['organization_unit_id'],
-            ]
-        )->getResultArray();
-
-        $remaining = $returnQuantity;
-        foreach ($invoiceRows as $invoiceRow) {
-            if (bccomp($remaining, '0.000', 3) <= 0) {
-                break;
-            }
-            $invoiceId = (int) $invoiceRow['invoice_id'];
-            $alreadyCredited = $this->db->query(
-                "SELECT COALESCE(SUM(quantity_base_allocated), 0) AS total
-                 FROM purchase_return_invoice_allocations
-                 WHERE purchase_invoice_id = ? AND goods_receipt_item_id = ?
-                   AND organization_id = ? AND organization_unit_id = ?",
-                [$invoiceId, $receiptItemId, $tenant['organization_id'], $tenant['organization_unit_id']]
-            )->getRowArray();
-            $availableBilled = bcsub(
-                (string) $invoiceRow['billed_quantity'],
-                (string) ($alreadyCredited['total'] ?? '0'),
-                3
-            );
-            if (bccomp($availableBilled, '0.000', 3) <= 0) {
-                continue;
-            }
-            $allocated = bccomp($remaining, $availableBilled, 3) <= 0
-                ? $remaining
-                : $availableBilled;
-            $credit = bcmul($allocated, $unitCost, 2);
-            if (bccomp($credit, '0.00', 2) > 0) {
-                $this->db->table('purchase_return_invoice_allocations')->insert([
-                    'purchase_return_item_id' => $returnItemId,
-                    'goods_receipt_item_id' => $receiptItemId,
-                    'purchase_invoice_id' => $invoiceId,
-                    'quantity_base_allocated' => $allocated,
-                    'credit_amount' => $credit,
-                    'organization_id' => $tenant['organization_id'],
-                    'organization_unit_id' => $tenant['organization_unit_id'],
-                    'created_at' => date('Y-m-d H:i:s'),
-                ]);
-            }
-            $remaining = bcsub($remaining, $allocated, 3);
-        }
-    }
 
     /**
      * Membuat draft retur penjualan.
