@@ -275,6 +275,101 @@ final class AccountingJournalIntegrationTest extends TestCase
         ));
     }
 
+    public function testNonStockPurchaseInvoicePostsExpenseInputTaxAndPayableWithoutInventoryOrGrni(): void
+    {
+        $service = $this->service();
+        $service->ensureDefaultSetup(self::TENANT);
+
+        $expense = self::$db->table('chart_of_accounts')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '6100')
+            ->get()->getRowArray();
+        $inventory = self::$db->table('chart_of_accounts')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '1200')
+            ->get()->getRowArray();
+        $grni = self::$db->table('chart_of_accounts')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '2110')
+            ->get()->getRowArray();
+        $inputTax = self::$db->table('chart_of_accounts')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '1300')
+            ->get()->getRowArray();
+        $payable = self::$db->table('chart_of_accounts')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '2100')
+            ->get()->getRowArray();
+
+        self::assertNotEmpty($expense);
+        self::assertNotEmpty($inventory);
+        self::assertNotEmpty($grni);
+        self::assertNotEmpty($inputTax);
+        self::assertNotEmpty($payable);
+
+        $journalId = $this->inTransaction(fn () => $service->postExpensePurchaseInvoice(
+            8801,
+            'PI-EXPENSE-8801',
+            '2026-12-22',
+            99,
+            [[
+                'account_id' => (int) $expense['id'],
+                'description' => 'Biaya internet kantor',
+                'subtotal' => '100000.00',
+            ]],
+            '100000.00',
+            '11000.00',
+            '111000.00',
+            1,
+            self::TENANT
+        ));
+
+        $journal = self::$db->table('journal_entries')->where('id', $journalId)->get()->getRowArray();
+        $lines = self::$db->table('journal_lines')->where('journal_entry_id', $journalId)->get()->getResultArray();
+        self::assertSame('posted', $journal['status']);
+        self::assertSame('111000.00', number_format((float) $journal['total_debit'], 2, '.', ''));
+        self::assertSame('111000.00', number_format((float) $journal['total_credit'], 2, '.', ''));
+
+        $byAccount = [];
+        foreach ($lines as $line) {
+            $byAccount[(int) $line['account_id']] = $line;
+        }
+        self::assertSame('100000.00', number_format((float) $byAccount[(int) $expense['id']]['debit'], 2, '.', ''));
+        self::assertSame('11000.00', number_format((float) $byAccount[(int) $inputTax['id']]['debit'], 2, '.', ''));
+        self::assertSame('111000.00', number_format((float) $byAccount[(int) $payable['id']]['credit'], 2, '.', ''));
+        self::assertArrayNotHasKey((int) $inventory['id'], $byAccount, 'Non-stock invoice must not debit inventory.');
+        self::assertArrayNotHasKey((int) $grni['id'], $byAccount, 'Non-stock invoice must not clear GRNI.');
+    }
+
+    public function testNonStockPurchaseInvoiceRejectsNonExpenseAccounts(): void
+    {
+        $service = $this->service();
+        $service->ensureDefaultSetup(self::TENANT);
+        $revenue = self::$db->table('chart_of_accounts')
+            ->where('organization_id', self::TENANT['organization_id'])
+            ->where('code', '4000')
+            ->get()->getRowArray();
+        self::assertNotEmpty($revenue);
+
+        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->inTransaction(fn () => $service->postExpensePurchaseInvoice(
+            8802,
+            'PI-EXPENSE-8802',
+            '2026-12-22',
+            99,
+            [[
+                'account_id' => (int) $revenue['id'],
+                'description' => 'Invalid revenue account',
+                'subtotal' => '100.00',
+            ]],
+            '100.00',
+            '0.00',
+            '100.00',
+            1,
+            self::TENANT
+        ));
+    }
+
     public function testConcurrentPostingOfTheSameSourceReturnsOneJournal(): void
     {
         if (!function_exists('proc_open')) {
