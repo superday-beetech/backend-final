@@ -318,7 +318,8 @@ class FinanceService
                      FROM supplier_payment_allocations
                      WHERE purchase_invoice_id = ?
                        AND organization_id = ?
-                       AND organization_unit_id = ?',
+                       AND organization_unit_id = ?
+                       AND voided_at IS NULL',
                     [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
                 )->getRowArray();
                 $previouslyAllocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
@@ -503,7 +504,7 @@ class FinanceService
             $allocatedRow = $this->db->query(
                 'SELECT COALESCE(SUM(allocated_amount), 0) AS total
                  FROM supplier_payment_allocations
-                 WHERE purchase_invoice_id = ? AND organization_id = ? AND organization_unit_id = ?',
+                 WHERE purchase_invoice_id = ? AND organization_id = ? AND organization_unit_id = ? AND voided_at IS NULL',
                 [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $allocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
