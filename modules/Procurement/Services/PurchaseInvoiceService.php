@@ -141,7 +141,7 @@ final class PurchaseInvoiceService
                             gri.quantity_base
                             - COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0)
                             - COALESCE((
-                                SELECT SUM(pri.quantity)
+                                SELECT SUM(COALESCE(pri.uninvoiced_quantity_base, 0))
                                 FROM purchase_return_items pri
                                 INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
                                 WHERE pri.goods_receipt_item_id = gri.id
@@ -211,7 +211,11 @@ final class PurchaseInvoiceService
         }
         unset($line);
         $paid = $this->db->table('supplier_payment_allocations')
-            ->selectSum('allocated_amount', 'paid_amount')->where('purchase_invoice_id', $invoiceId)->where('voided_at', null)
+            ->selectSum('allocated_amount', 'paid_amount')
+            ->where('purchase_invoice_id', $invoiceId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('voided_at', null)
             ->get()->getRowArray();
         $invoice['allocated_payment_amount'] = (string) ($paid['paid_amount'] ?? '0.00');
         $credit = $this->db->table('purchase_return_invoice_allocations')
@@ -1242,7 +1246,7 @@ final class PurchaseInvoiceService
                  WHERE pira.goods_receipt_item_id = ?
                    AND pi.status <> 'void' AND pi.deleted_at IS NULL)
                 + COALESCE((
-                    SELECT SUM(pri.quantity)
+                    SELECT SUM(COALESCE(pri.uninvoiced_quantity_base, 0))
                     FROM purchase_return_items pri
                     INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
                     WHERE pri.goods_receipt_item_id = ?
