@@ -88,10 +88,7 @@ class FinanceService
             throw new RuntimeException('Supplier wajib dipilih.');
         }
 
-        $amount = round((float) $data['amount'], 2);
-        if (!is_finite($amount) || $amount <= 0) {
-            throw new RuntimeException('Nominal pembayaran harus lebih besar dari nol.');
-        }
+        $amount = $this->normalizePaymentAmount($data['amount'] ?? null);
 
         $this->db->transBegin();
         try {
@@ -150,7 +147,7 @@ class FinanceService
                 $paymentNumber,
                 (string) $data['payment_date'],
                 $supplierId,
-                number_format($amount, 2, '.', ''),
+                $amount,
                 trim((string) $data['payment_method']),
                 false,
                 $userId,
@@ -181,14 +178,7 @@ class FinanceService
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
         $supplierId = (int) ($data['supplier_id'] ?? 0);
-        $rawPaymentAmount = $data['amount'] ?? null;
-        $paymentAmountRaw = is_scalar($rawPaymentAmount) && !is_bool($rawPaymentAmount)
-            ? trim((string) $rawPaymentAmount)
-            : '';
-        if (preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $paymentAmountRaw) !== 1) {
-            throw new RuntimeException('Nominal pembayaran tidak valid. Gunakan angka dengan maksimal dua desimal.');
-        }
-        $paymentAmount = bcadd($paymentAmountRaw, '0', 2);
+        $paymentAmount = $this->normalizePaymentAmount($data['amount'] ?? null);
         $paymentDate = (string) ($data['payment_date'] ?? '');
         $paymentMethod = trim((string) ($data['payment_method'] ?? ''));
         $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
@@ -216,20 +206,10 @@ class FinanceService
                 FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1]]
             );
-            $rawAllocationAmount = $allocation['amount'] ?? null;
-            $amountRaw = is_scalar($rawAllocationAmount) && !is_bool($rawAllocationAmount)
-                ? trim((string) $rawAllocationAmount)
-                : '';
-            if (
-                $invoiceId === false
-                || preg_match('/^\\d+(?:\\.\\d{1,2})?$/', $amountRaw) !== 1
-            ) {
-                throw new RuntimeException('ID invoice atau nominal alokasi tidak valid. Gunakan angka dengan maksimal dua desimal.');
+            if ($invoiceId === false) {
+                throw new RuntimeException('ID invoice alokasi tidak valid.');
             }
-            $amount = bcadd($amountRaw, '0', 2);
-            if (bccomp($amount, '0.00', 2) <= 0) {
-                throw new RuntimeException('Nominal setiap alokasi harus lebih besar dari nol.');
-            }
+            $amount = $this->normalizePaymentAmount($allocation['amount'] ?? null, 'Nominal alokasi');
             if (isset($normalized[(int) $invoiceId])) {
                 throw new RuntimeException('Invoice yang sama tidak boleh muncul lebih dari satu kali.');
             }
@@ -400,7 +380,7 @@ class FinanceService
         $this->validatePaymentData($data);
         $tenant = $this->currentTenant();
         $supplierId = (int) ($data['supplier_id'] ?? 0);
-        $amount = bcadd((string) ($data['amount'] ?? '0'), '0', 2);
+        $amount = $this->normalizePaymentAmount($data['amount'] ?? null);
         $paymentDate = (string) ($data['payment_date'] ?? '');
         $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
 
@@ -1202,28 +1182,50 @@ class FinanceService
 
     private function validatePaymentData(array $data): void
     {
-        foreach (
-            [
-                'payment_date',
-                'amount',
-                'payment_method',
-            ] as $field
-        ) {
+        foreach (['payment_date', 'amount', 'payment_method'] as $field) {
             if (!isset($data[$field]) || $data[$field] === '') {
                 throw new RuntimeException("Field {$field} wajib diisi.");
             }
         }
 
-        if (!is_finite((float) $data['amount']) || (float) $data['amount'] <= 0) {
-            throw new RuntimeException('Nominal pembayaran harus lebih besar dari nol.');
+        $this->normalizePaymentAmount($data['amount']);
+
+        $paymentDate = (string) $data['payment_date'];
+        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
+        if (!$parsedDate || $parsedDate->format('Y-m-d') !== $paymentDate) {
+            throw new RuntimeException('Format tanggal pembayaran harus YYYY-MM-DD.');
         }
 
-        if (
-            empty($data['supplier_id'])
-            && empty($data['customer_id'])
-        ) {
+        if (trim((string) $data['payment_method']) === '') {
+            throw new RuntimeException('Metode pembayaran wajib diisi.');
+        }
+
+        if (empty($data['supplier_id']) && empty($data['customer_id'])) {
             throw new RuntimeException('Supplier atau pelanggan wajib ditentukan.');
         }
+    }
+
+    /**
+     * Normalize money without binary floating-point conversion.
+     * Only plain decimal values with at most two fractional digits are accepted.
+     */
+    private function normalizePaymentAmount(mixed $value, string $label = 'Nominal pembayaran'): string
+    {
+        if (!is_scalar($value) || is_bool($value)) {
+            throw new RuntimeException("{$label} tidak valid.");
+        }
+
+        $raw = trim((string) $value);
+        if (preg_match('/^\\d+(?:\\.\\d{1,2})?$/D', $raw) !== 1) {
+            throw new RuntimeException("{$label} tidak valid. Gunakan angka dengan maksimal dua desimal.");
+        }
+
+        $amount = bcadd($raw, '0', 2);
+        if (bccomp($amount, '0.00', 2) <= 0) {
+            throw new RuntimeException("{$label} harus lebih besar dari nol.");
+        }
+
+        return $amount;
     }
 
     private function makeCashTransactionNumber(string $reference): string
