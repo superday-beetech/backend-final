@@ -139,6 +139,36 @@ class GoodsReceiptPostingService
                  ORDER BY id ASC FOR UPDATE",
                 [$tenant['organization_id'], $tenant['organization_unit_id'], $receiptId]
             )->getResultArray();
+            $changedBatches = $this->db->query(
+                "SELECT COUNT(*) AS total
+                 FROM product_batches pb
+                 INNER JOIN goods_receipt_items gri ON gri.id = pb.goods_receipt_item_id
+                 WHERE gri.goods_receipt_id = ?
+                   AND pb.organization_id = ? AND pb.organization_unit_id = ?
+                   AND pb.quantity_remaining <> pb.received_quantity",
+                [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if ((int) ($changedBatches['total'] ?? 0) > 0) {
+                throw DomainException::conflict('Goods Receipt tidak dapat dibatalkan karena kuantitas salah satu batch sudah berubah.');
+            }
+            $batchLayersMissing = $this->db->query(
+                "SELECT COUNT(*) AS total
+                 FROM product_batches pb
+                 INNER JOIN goods_receipt_items gri ON gri.id = pb.goods_receipt_item_id
+                 LEFT JOIN inventory_layers il
+                   ON il.batch_id = pb.id
+                  AND il.organization_id = pb.organization_id
+                  AND il.organization_unit_id = pb.organization_unit_id
+                  AND il.source_type = 'goods_receipt'
+                  AND il.source_id = ?
+                 WHERE gri.goods_receipt_id = ?
+                   AND pb.organization_id = ? AND pb.organization_unit_id = ?
+                   AND il.id IS NULL",
+                [$receiptId, $receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if ((int) ($batchLayersMissing['total'] ?? 0) > 0) {
+                throw DomainException::conflict('Lapisan valuasi batch tidak lengkap. Goods Receipt tidak dapat dibatalkan otomatis.');
+            }
             $expectedStockItems = 0;
             $layerCounts = [];
             foreach ($layers as $layer) {
