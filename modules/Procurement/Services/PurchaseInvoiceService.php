@@ -119,7 +119,29 @@ final class PurchaseInvoiceService
                         gri.conversion_factor, gri.quantity_base, gri.unit_cost,
                         p.sku, p.name AS product_name, u.name AS unit_name,
                         COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0) AS billed_quantity_base,
-                        GREATEST(gri.quantity_base - COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0), 0) AS remaining_quantity_base
+                        COALESCE((
+                            SELECT SUM(pri.quantity)
+                            FROM purchase_return_items pri
+                            INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                            WHERE pri.goods_receipt_item_id = gri.id
+                              AND pr.status = 'posted'
+                              AND pr.organization_id = ?
+                              AND pr.organization_unit_id = ?
+                        ), 0) AS returned_quantity_base,
+                        GREATEST(
+                            gri.quantity_base
+                            - COALESCE(SUM(CASE WHEN pi.status <> 'void' THEN pira.quantity_base_allocated ELSE 0 END), 0)
+                            - COALESCE((
+                                SELECT SUM(pri.quantity)
+                                FROM purchase_return_items pri
+                                INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                WHERE pri.goods_receipt_item_id = gri.id
+                                  AND pr.status = 'posted'
+                                  AND pr.organization_id = ?
+                                  AND pr.organization_unit_id = ?
+                            ), 0),
+                            0
+                        ) AS remaining_quantity_base
                  FROM goods_receipt_items gri
                  INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
                  LEFT JOIN products p ON p.id = gri.product_id
@@ -138,6 +160,7 @@ final class PurchaseInvoiceService
                  HAVING remaining_quantity_base > 0
                  ORDER BY gri.id",
                 [
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
                     $tenant['organization_id'], $tenant['organization_unit_id'],
                     $tenant['organization_id'], $tenant['organization_unit_id'],
                     (int) $receipt['id'], $tenant['organization_id'], $tenant['organization_unit_id'],
@@ -1140,12 +1163,22 @@ final class PurchaseInvoiceService
     private function assertReceiptQuantityAvailable(int $grItemId, string $requested, string $receiptQty): void
     {
         $used = $this->db->query(
-            "SELECT COALESCE(SUM(pira.quantity_base_allocated),0) AS total
+            "SELECT
+                COALESCE(SUM(pira.quantity_base_allocated),0)
+                + COALESCE((
+                    SELECT SUM(pri.quantity)
+                    FROM purchase_return_items pri
+                    INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                    WHERE pri.goods_receipt_item_id = ?
+                      AND pr.status = 'posted'
+                      AND pr.organization_id = ?
+                      AND pr.organization_unit_id = ?
+                ),0) AS total
              FROM purchase_invoice_receipt_allocations pira
              INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
              INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
              WHERE pira.goods_receipt_item_id = ? AND pi.status <> 'void' AND pi.deleted_at IS NULL",
-            [$grItemId]
+            [$grItemId, $this->currentTenant()['organization_id'], $this->currentTenant()['organization_unit_id'], $grItemId]
         )->getRowArray();
         $remaining = bcsub($receiptQty, (string) ($used['total'] ?? '0'), 3);
         if (bccomp($requested, $remaining, 3) > 0) {
