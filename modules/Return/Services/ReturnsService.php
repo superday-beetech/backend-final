@@ -255,10 +255,6 @@ class ReturnsService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
-        $locationId = $this->inventoryBalances->resolveDefaultLocationId(
-            $tenant['organization_id'],
-            $tenant['organization_unit_id']
-        );
         $this->db->transBegin();
 
         try {
@@ -280,6 +276,7 @@ class ReturnsService
             $receipt = $this->db->query(
                 'SELECT * FROM goods_receipts
              WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+               AND deleted_at IS NULL
              FOR UPDATE',
                 [(int) $return['goods_receipt_id'], $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
@@ -289,6 +286,14 @@ class ReturnsService
                     'Penerimaan barang asal tidak ditemukan atau belum diposting.'
                 );
             }
+
+            // Retur harus mengembalikan stok ke lokasi penerimaan asal,
+            // bukan lokasi default yang mungkin berbeda dari gudang asal.
+            $locationId = $this->inventoryBalances->resolveLocationId(
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                (int) ($receipt['location_id'] ?? 0)
+            );
 
             // 3. Ambil dan kunci detail retur.
             $items = $this->db->query(
