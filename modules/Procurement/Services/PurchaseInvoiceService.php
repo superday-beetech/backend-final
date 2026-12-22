@@ -62,13 +62,13 @@ final class PurchaseInvoiceService
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $builder = $this->db->table('purchase_invoices pi')
             ->select("pi.*, s.name AS supplier_name,
-                (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id) AS allocated_payment_amount,
+                (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id AND spa.voided_at IS NULL) AS allocated_payment_amount,
                 (SELECT COALESCE(SUM(pra.credit_amount),0) FROM purchase_return_invoice_allocations pra
                     WHERE pra.purchase_invoice_id = pi.id
                       AND pra.organization_id = pi.organization_id
                       AND pra.organization_unit_id = pi.organization_unit_id) AS return_credit_amount,
                 GREATEST(pi.total_amount
-                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id)
+                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id AND spa2.voided_at IS NULL)
                     - (SELECT COALESCE(SUM(pra2.credit_amount),0) FROM purchase_return_invoice_allocations pra2
                         WHERE pra2.purchase_invoice_id = pi.id
                           AND pra2.organization_id = pi.organization_id
@@ -211,7 +211,7 @@ final class PurchaseInvoiceService
         }
         unset($line);
         $paid = $this->db->table('supplier_payment_allocations')
-            ->selectSum('allocated_amount', 'paid_amount')->where('purchase_invoice_id', $invoiceId)
+            ->selectSum('allocated_amount', 'paid_amount')->where('purchase_invoice_id', $invoiceId)->where('voided_at', null)
             ->get()->getRowArray();
         $invoice['allocated_payment_amount'] = (string) ($paid['paid_amount'] ?? '0.00');
         $credit = $this->db->table('purchase_return_invoice_allocations')
@@ -844,7 +844,7 @@ final class PurchaseInvoiceService
                     throw DomainException::conflict('Invoice biaya tidak boleh memiliki alokasi Goods Receipt.');
                 }
                 $lineTaxRow = $this->db->query(
-                    'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax FROM purchase_invoice_items WHERE purchase_invoice_id = ?',
+                    'SELECT COALESCE(SUM(tax_amount), 0) AS total_line_tax FROM purchase_invoice_items WHERE purchase_invoice_id = ? AND voided_at IS NULL',
                     [$invoiceId]
                 )->getRowArray();
                 $totalTaxAmount = bcadd((string) $invoice['tax_amount'], (string) ($lineTaxRow['total_line_tax'] ?? '0'), 2);
@@ -942,7 +942,7 @@ final class PurchaseInvoiceService
             if ($returnCreditCount > 0) {
                 throw DomainException::conflict('Invoice yang sudah menerima alokasi kredit retur tidak dapat di-void. Selesaikan pembatalan kredit retur terlebih dahulu.');
             }
-            $payment = $this->db->table('supplier_payment_allocations')->where('purchase_invoice_id', $invoiceId)->countAllResults();
+            $payment = $this->db->table('supplier_payment_allocations')->where('purchase_invoice_id', $invoiceId)->where('voided_at', null)->countAllResults();
             if ($payment > 0) {
                 throw DomainException::conflict('Invoice yang sudah memiliki alokasi pembayaran tidak dapat di-void. Lepaskan/alihkan alokasi pembayaran terlebih dahulu.');
             }
@@ -994,7 +994,7 @@ final class PurchaseInvoiceService
                 throw DomainException::conflict('Supplier pembayaran tidak sama dengan supplier invoice.');
             }
             $paymentUsed = $this->db->query(
-                'SELECT COALESCE(SUM(allocated_amount),0) AS total FROM supplier_payment_allocations WHERE supplier_payment_id = ?',
+                'SELECT COALESCE(SUM(allocated_amount),0) AS total FROM supplier_payment_allocations WHERE supplier_payment_id = ? AND voided_at IS NULL',
                 [$paymentId]
             )->getRowArray();
             $invoiceUsed = $this->db->query(
@@ -1024,6 +1024,7 @@ final class PurchaseInvoiceService
                 ->where('purchase_invoice_id', $invoiceId)
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('voided_at', null)
                 ->get()->getRowArray();
             $accounting = new AccountingService($this->db);
             $paymentJournalExists = $this->db->table('journal_entries')
