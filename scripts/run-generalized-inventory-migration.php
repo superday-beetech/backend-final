@@ -56,11 +56,24 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000002_AddInv
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000003_ExpandInventoryLocationTypes.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-19-000004_AddStockAdjustmentCancellationAudit.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-20-000001_EnsureInventoryBatchScopeProcedure.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000001_AddNonStockPurchaseInvoiceLines.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000002_ExpandReceiptCostPrecision.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000003_ExpandPurchaseInvoiceQuantityPrecision.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000004_CreatePurchaseReturnInvoiceCredits.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000005_AddSupplierPaymentIdempotencyKey.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000006_AddSupplierPaymentVoidLifecycle.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000007_AddGoodsReceiptReversalSources.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-22-000008_AddSupplierPaymentAllocationVoidAudit.php';
 
 echo "Target databases: cakra + cakra_apps\n";
 echo "Applying generic inventory transfer and ledger migrations...\n";
 
+(new Modules\Core\Database\Migrations\AddNonStockPurchaseInvoiceLines())->up();
+(new Modules\Core\Database\Migrations\ExpandReceiptCostPrecision())->up();
+(new Modules\Core\Database\Migrations\ExpandPurchaseInvoiceQuantityPrecision())->up();
+(new Modules\Core\Database\Migrations\CreatePurchaseReturnInvoiceCredits())->up();
+(new Modules\Core\Database\Migrations\AddSupplierPaymentIdempotencyKey())->up();
+(new Modules\Core\Database\Migrations\AddSupplierPaymentVoidLifecycle())->up();
 (new Modules\Core\Database\Migrations\AddInventoryTransferDestinationUnit())->up();
 (new Modules\Core\Database\Migrations\GeneralizeInventoryLedger())->up();
 
@@ -84,6 +97,7 @@ if ($existingCheck !== null) {
 (new Modules\Core\Database\Migrations\AddStockAdjustmentCancellationAudit())->up();
 (new Modules\Core\Database\Migrations\EnsureInventoryBatchScopeProcedure())->up();
 (new Modules\Core\Database\Migrations\AddGoodsReceiptReversalSources())->up();
+(new Modules\Core\Database\Migrations\AddSupplierPaymentAllocationVoidAudit())->up();
 
 if (!$apps->tableExists('inventory_layers')) {
     throw new RuntimeException('Migration did not create inventory_layers.');
