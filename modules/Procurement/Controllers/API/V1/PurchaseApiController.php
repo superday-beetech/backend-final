@@ -607,12 +607,15 @@ class PurchaseApiController extends ApiController
                 )->getResultArray();
 
                 foreach ($items as &$item) {
-                    $invoiced = (float) $item['invoiced_amount'];
-                    $paid = min($invoiced, (float) $item['paid_amount']);
-                    $item['outstanding_amount'] = number_format(max(0, $invoiced - $paid), 2, '.', '');
-                    $item['unbilled_received_amount'] = number_format(max(0, (float) $item['received_amount'] - $invoiced), 2, '.', '');
-                    $item['payment_status'] = $invoiced <= 0 ? ((float) $item['received_amount'] > 0 ? 'not_invoiced' : 'not_received')
-                        : ($paid <= 0 ? 'unpaid' : ($paid + 0.005 >= $invoiced ? 'paid' : 'partial'));
+                    $invoiced = (string) $item['invoiced_amount'];
+                    $paid = bccomp((string) $item['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $item['paid_amount'];
+                    $item['paid_amount'] = $paid;
+                    $item['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
+                    $item['unbilled_received_amount'] = bccomp((string) $item['received_amount'], $invoiced, 2) > 0
+                        ? bcsub((string) $item['received_amount'], $invoiced, 2) : '0.00';
+                    $item['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
+                        ? (bccomp((string) $item['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
+                        : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
                 }
                 unset($item);
                 $order['items'] = $items;
@@ -632,20 +635,32 @@ class PurchaseApiController extends ApiController
                 $params
             )->getResultArray();
 
-            $summary = ['total_orders' => $total, 'received_amount' => '0.00', 'invoiced_amount' => '0.00',
-                'paid_amount' => '0.00', 'outstanding_amount' => '0.00', 'overdue_amount' => '0.00'];
+            $aggregate = $this->db->query(
+                "SELECT COUNT(*) AS total_orders,
+                        COALESCE(SUM(m.received_amount), 0) AS received_amount,
+                        COALESCE(SUM(m.invoiced_amount), 0) AS invoiced_amount,
+                        COALESCE(SUM(m.paid_amount), 0) AS paid_amount,
+                        COALESCE(SUM(GREATEST(m.invoiced_amount - m.paid_amount, 0)), 0) AS outstanding_amount,
+                        COALESCE(SUM(m.overdue_amount), 0) AS overdue_amount
+                 FROM ({$baseSql}) m",
+                $params
+            )->getRowArray();
+            $summary = [
+                'total_orders' => (int) ($aggregate['total_orders'] ?? 0),
+                'received_amount' => (string) ($aggregate['received_amount'] ?? '0.00'),
+                'invoiced_amount' => (string) ($aggregate['invoiced_amount'] ?? '0.00'),
+                'paid_amount' => (string) ($aggregate['paid_amount'] ?? '0.00'),
+                'outstanding_amount' => (string) ($aggregate['outstanding_amount'] ?? '0.00'),
+                'overdue_amount' => (string) ($aggregate['overdue_amount'] ?? '0.00'),
+            ];
             foreach ($rows as &$row) {
-                $invoiced = (float) $row['invoiced_amount'];
-                $paid = min($invoiced, (float) $row['paid_amount']);
-                $row['paid_amount'] = number_format($paid, 2, '.', '');
-                $row['outstanding_amount'] = number_format(max(0, $invoiced - $paid), 2, '.', '');
-                $row['payment_status'] = $invoiced <= 0 ? ((float) $row['received_amount'] > 0 ? 'not_invoiced' : 'not_received')
-                    : ($paid <= 0 ? 'unpaid' : ($paid + 0.005 >= $invoiced ? 'paid' : 'partial'));
-                $summary['received_amount'] = bcadd($summary['received_amount'], (string) $row['received_amount'], 2);
-                $summary['invoiced_amount'] = bcadd($summary['invoiced_amount'], (string) $row['invoiced_amount'], 2);
-                $summary['paid_amount'] = bcadd($summary['paid_amount'], (string) $row['paid_amount'], 2);
-                $summary['outstanding_amount'] = bcadd($summary['outstanding_amount'], (string) $row['outstanding_amount'], 2);
-                $summary['overdue_amount'] = bcadd($summary['overdue_amount'], (string) $row['overdue_amount'], 2);
+                $invoiced = (string) $row['invoiced_amount'];
+                $paid = bccomp((string) $row['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $row['paid_amount'];
+                $row['paid_amount'] = $paid;
+                $row['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
+                $row['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
+                    ? (bccomp((string) $row['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
+                    : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
             }
             unset($row);
 
