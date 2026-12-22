@@ -1230,9 +1230,15 @@ final class PurchaseInvoiceService
 
     private function assertReceiptQuantityAvailable(int $grItemId, string $requested, string $receiptQty): void
     {
+        $tenant = $this->currentTenant();
         $used = $this->db->query(
             "SELECT
-                COALESCE(SUM(pira.quantity_base_allocated),0)
+                (SELECT COALESCE(SUM(pira.quantity_base_allocated),0)
+                 FROM purchase_invoice_receipt_allocations pira
+                 INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+                 INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+                 WHERE pira.goods_receipt_item_id = ?
+                   AND pi.status <> 'void' AND pi.deleted_at IS NULL)
                 + COALESCE((
                     SELECT SUM(pri.quantity)
                     FROM purchase_return_items pri
@@ -1241,16 +1247,12 @@ final class PurchaseInvoiceService
                       AND pr.status = 'posted'
                       AND pr.organization_id = ?
                       AND pr.organization_unit_id = ?
-                ),0) AS total
-             FROM purchase_invoice_receipt_allocations pira
-             INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
-             INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
-             WHERE pira.goods_receipt_item_id = ? AND pi.status <> 'void' AND pi.deleted_at IS NULL",
-            [$grItemId, $this->currentTenant()['organization_id'], $this->currentTenant()['organization_unit_id'], $grItemId]
+                ),0) AS total",
+            [$grItemId, $grItemId, $tenant['organization_id'], $tenant['organization_unit_id']]
         )->getRowArray();
         $remaining = bcsub($receiptQty, (string) ($used['total'] ?? '0'), 3);
         if (bccomp($requested, $remaining, 3) > 0) {
-            throw DomainException::conflict('Kuantitas alokasi melebihi sisa kuantitas Goods Receipt yang belum ditagihkan.');
+            throw DomainException::conflict('Kuantitas alokasi melebihi sisa Goods Receipt setelah memperhitungkan invoice dan retur supplier.');
         }
     }
 
