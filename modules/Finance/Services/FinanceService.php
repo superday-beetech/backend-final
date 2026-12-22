@@ -254,7 +254,17 @@ class FinanceService
                     [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
                 )->getRowArray();
                 $previouslyAllocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
-                $outstanding = bcsub((string) $invoice['total_amount'], $previouslyAllocated, 2);
+                $returnCreditRow = $this->db->table('purchase_return_invoice_allocations')
+                    ->selectSum('credit_amount', 'total')
+                    ->where('purchase_invoice_id', $invoiceId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->get()->getRowArray();
+                $outstanding = bcsub(
+                    bcsub((string) $invoice['total_amount'], $previouslyAllocated, 2),
+                    (string) ($returnCreditRow['total'] ?? '0.00'),
+                    2
+                );
                 if (bccomp($outstanding, '0.00', 2) <= 0) {
                     throw new RuntimeException("Invoice {$invoice['invoice_number']} sudah lunas.");
                 }
@@ -428,7 +438,17 @@ class FinanceService
                 [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $allocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
-            $outstanding = bcsub((string) $invoice['total_amount'], $allocated, 2);
+            $returnCreditRow = $this->db->table('purchase_return_invoice_allocations')
+                ->selectSum('credit_amount', 'total')
+                ->where('purchase_invoice_id', $invoiceId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->get()->getRowArray();
+            $outstanding = bcsub(
+                bcsub((string) $invoice['total_amount'], $allocated, 2),
+                (string) ($returnCreditRow['total'] ?? '0.00'),
+                2
+            );
             if (bccomp($outstanding, '0.00', 2) <= 0) {
                 throw new RuntimeException('Invoice sudah lunas.');
             }
