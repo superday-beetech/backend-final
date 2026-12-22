@@ -1191,7 +1191,7 @@ class FinanceService
         $this->normalizePaymentAmount($data['amount']);
 
         $paymentDate = (string) $data['payment_date'];
-        $parsedDate = \\DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
+        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paymentDate);
         if (!$parsedDate || $parsedDate->format('Y-m-d') !== $paymentDate) {
             throw new RuntimeException('Format tanggal pembayaran harus YYYY-MM-DD.');
         }
