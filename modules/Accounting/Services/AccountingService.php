@@ -1611,6 +1611,68 @@ final class AccountingService
     }
 
     /**
+     * Reverse a posted Goods Receipt journal after the inventory service has
+     * confirmed that every source layer is untouched.
+     */
+    public function reverseGoodsReceipt(
+        int $receiptId,
+        string $receiptNumber,
+        int $userId,
+        array $tenant
+    ): ?int {
+        $original = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'goods_receipt')
+            ->where('source_id', $receiptId)
+            ->where('journal_code', 'goods_receipt_post')
+            ->where('status', 'posted')
+            ->get()->getRowArray();
+        if (!$original) {
+            return null;
+        }
+        $existing = $this->db->table('journal_entries')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('source_type', 'goods_receipt')
+            ->where('source_id', $receiptId)
+            ->where('journal_code', 'goods_receipt_void')
+            ->get()->getRowArray();
+        if ($existing) {
+            return (int) $existing['id'];
+        }
+        $originalLines = $this->db->table('journal_lines')
+            ->where('journal_entry_id', (int) $original['id'])
+            ->orderBy('line_number', 'ASC')->get()->getResultArray();
+        if ($originalLines === []) {
+            throw DomainException::conflict('Jurnal Goods Receipt tidak memiliki baris untuk dibalik.');
+        }
+        $lines = [];
+        foreach ($originalLines as $line) {
+            $lines[] = [
+                'account_id' => (int) $line['account_id'],
+                'debit' => (string) $line['credit'],
+                'credit' => (string) $line['debit'],
+                'description' => 'Pembalikan Goods Receipt: ' . (string) ($line['description'] ?? ''),
+                'partner_type' => $line['partner_type'] ?? null,
+                'partner_id' => $line['partner_id'] ?? null,
+            ];
+        }
+        return $this->postJournal(
+            'goods_receipt',
+            $receiptId,
+            'goods_receipt_void',
+            'VOID-' . $receiptNumber,
+            date('Y-m-d'),
+            'Pembalikan Goods Receipt ' . $receiptNumber,
+            $lines,
+            $userId,
+            $tenant,
+            (int) $original['id']
+        );
+    }
+
+    /**
      * Reverse a supplier payment journal without mutating the posted journal.
      * Callers must first ensure the payment has no invoice allocations.
      */
