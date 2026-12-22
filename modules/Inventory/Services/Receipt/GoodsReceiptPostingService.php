@@ -63,6 +63,7 @@ class GoodsReceiptPostingService
                 ->where('id', $receiptId)
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('deleted_at', null)
                 ->get()
                 ->getRowArray();
 
@@ -108,6 +109,7 @@ class GoodsReceiptPostingService
             $receipt = $this->db->query(
                 'SELECT * FROM goods_receipts
                  WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND deleted_at IS NULL
                  FOR UPDATE',
                 [$receiptId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
