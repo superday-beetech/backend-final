@@ -34,8 +34,8 @@ use Throwable;
 class ProcurementService
 {
     private const MAX_ITEMS   = 200;
-    private const QTY_SCALE   = 4;
-    private const COST_SCALE  = 4;
+    private const QTY_SCALE   = 3;
+    private const COST_SCALE  = 2;
     private const MONEY_SCALE = 2;
 
     /** Aktifkan jika pembuat PO tidak boleh meng-approve PO-nya sendiri. */
