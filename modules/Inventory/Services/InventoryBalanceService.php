@@ -297,6 +297,114 @@ final class InventoryBalanceService
     }
 
     /**
+     * Reverse exactly one source-linked receipt valuation layer.
+     * Reversal is refused if the original layer has been consumed or its
+     * summary balance has reservations, preventing stock from going negative.
+     *
+     * @return array{quantity:float,unit_cost:float,location_id:int,batch_id:?int}
+     */
+    public function reverseReceiptLayer(
+        int $organizationId,
+        int $unitId,
+        int $layerId,
+        int $receiptId
+    ): array {
+        $this->db->transStart();
+        $layer = $this->db->query(
+            "SELECT id, location_id, product_id, batch_id, quantity_on_hand,
+                    unit_cost, source_quantity
+             FROM inventory_layers
+             WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+               AND source_type = 'goods_receipt' AND source_id = ?
+             FOR UPDATE",
+            [$layerId, $organizationId, $unitId, $receiptId]
+        )->getRowArray();
+        if (!$layer || $layer['source_quantity'] === null) {
+            $this->db->transRollback();
+            throw new RuntimeException('Lapisan stok sumber Goods Receipt tidak ditemukan.');
+        }
+
+        $quantity = round((float) $layer['source_quantity'], 3);
+        if (
+            $quantity <= 0
+            || abs((float) $layer['quantity_on_hand'] - $quantity) > 0.0001
+        ) {
+            $this->db->transRollback();
+            throw new RuntimeException('Goods Receipt tidak dapat dibatalkan karena stok dari lapisan penerimaan sudah digunakan atau dipindahkan.');
+        }
+
+        $balance = $this->db->query(
+            'SELECT quantity_on_hand, quantity_available, quantity_reserved
+             FROM inventory_balances
+             WHERE organization_id = ? AND organization_unit_id = ?
+               AND location_id = ? AND product_id = ? AND batch_id <=> ?
+             FOR UPDATE',
+            [
+                $organizationId, $unitId, (int) $layer['location_id'],
+                (int) $layer['product_id'],
+                $layer['batch_id'] !== null ? (int) $layer['batch_id'] : null,
+            ]
+        )->getRowArray();
+        if (
+            !$balance
+            || (float) $balance['quantity_reserved'] > 0.0001
+            || (float) $balance['quantity_available'] + 0.0001 < $quantity
+        ) {
+            $this->db->transRollback();
+            throw new RuntimeException('Goods Receipt tidak dapat dibatalkan karena saldo stok sedang dipesan atau tidak mencukupi.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('inventory_layers')
+            ->where('id', $layerId)
+            ->update(['quantity_on_hand' => 0, 'updated_at' => $now]);
+        $this->db->query(
+            "UPDATE inventory_balances
+             SET quantity_on_hand = quantity_on_hand - ?,
+                 quantity_available = quantity_available - ?,
+                 unit_cost = COALESCE((
+                    SELECT SUM(il.quantity_on_hand * il.unit_cost) / NULLIF(SUM(il.quantity_on_hand), 0)
+                    FROM inventory_layers il
+                    WHERE il.organization_id = ? AND il.organization_unit_id = ?
+                      AND il.location_id = ? AND il.product_id = ?
+                      AND il.batch_id <=> ?
+                      AND il.quantity_on_hand > 0
+                 ), 0),
+                 updated_at = ?
+             WHERE organization_id = ? AND organization_unit_id = ?
+               AND location_id = ? AND product_id = ? AND batch_id <=> ?
+               AND quantity_on_hand >= ? AND quantity_available >= ?",
+            [
+                $quantity, $quantity,
+                $organizationId, $unitId, (int) $layer['location_id'],
+                (int) $layer['product_id'],
+                $layer['batch_id'] !== null ? (int) $layer['batch_id'] : null,
+                $now,
+                $organizationId, $unitId, (int) $layer['location_id'],
+                (int) $layer['product_id'],
+                $layer['batch_id'] !== null ? (int) $layer['batch_id'] : null,
+                $quantity, $quantity,
+            ]
+        );
+        if ($this->db->affectedRows() !== 1) {
+            $this->db->transRollback();
+            throw new RuntimeException('Saldo inventory berubah saat pembatalan Goods Receipt. Silakan ulangi.');
+        }
+        $this->db->transComplete();
+        if ($this->db->transStatus() === false) {
+            throw new RuntimeException('Pembalikan lapisan inventory Goods Receipt gagal.');
+        }
+
+        return [
+            'quantity' => $quantity,
+            'unit_cost' => (float) $layer['unit_cost'],
+            'location_id' => (int) $layer['location_id'],
+            'product_id' => (int) $layer['product_id'],
+            'batch_id' => $layer['batch_id'] !== null ? (int) $layer['batch_id'] : null,
+        ];
+    }
+
+    /**
      * 3. OPNAME / PENYESUAIAN (SYNC)
      * Mengganti total saldo secara paksa (misal: setelah stock opname fisik).
      * PERINGATAN: Ini akan menggeser unit_cost di tabel balance, tapi TIDAK menghapus history layer.
