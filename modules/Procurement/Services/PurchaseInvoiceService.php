@@ -277,6 +277,7 @@ final class PurchaseInvoiceService
                     $productUnit = $this->db->query(
                         "SELECT conversion_factor FROM product_units
                          WHERE product_id = ? AND unit_id = ? AND is_active = 1
+                           AND (is_purchase_unit = 1 OR is_base = 1)
                          FOR UPDATE",
                         [$productId, $unitId]
                     )->getRowArray();
