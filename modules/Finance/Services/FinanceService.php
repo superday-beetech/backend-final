@@ -636,21 +636,23 @@ class FinanceService
             if (($payment['status'] ?? 'posted') !== 'posted') {
                 throw new RuntimeException('Pembayaran supplier sudah dibatalkan.');
             }
-            $allocations = (int) $this->db->table('supplier_payment_allocations')
-                ->where('supplier_payment_id', $paymentId)
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->countAllResults();
-            if ($allocations > 0) {
-                throw new RuntimeException('Pembayaran yang sudah dialokasikan ke invoice tidak dapat dibatalkan. Lepaskan alokasi melalui proses pembalikan alokasi terlebih dahulu.');
-            }
-
             (new AccountingService($this->db))->reverseSupplierPayment(
                 $paymentId,
                 (string) $payment['payment_number'],
                 $userId,
                 $tenant
             );
+            $this->db->table('supplier_payment_allocations')
+                ->where('supplier_payment_id', $paymentId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('voided_at', null)
+                ->update([
+                    'voided_at' => date('Y-m-d H:i:s'),
+                    'voided_by' => $userId,
+                    'void_reason' => $reason,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
             $this->createCashTransaction([
                 'transaction_number' => 'CASH-VOID-SP-' . $paymentId,
                 'transaction_date' => date('Y-m-d'),
