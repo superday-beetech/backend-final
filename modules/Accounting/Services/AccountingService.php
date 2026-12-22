@@ -997,6 +997,92 @@ final class AccountingService
      * Recognize a supplier return as a receivable/credit-note claim while
      * reducing the inventory value at the original receipt cost.
      */
+    /**
+     * Post a supplier return by reversing uninvoiced GRNI, reducing unpaid
+     * invoice liabilities, and recognizing any excess credit as a supplier
+     * receivable. Inventory and tax reversals remain in the same journal.
+     *
+     * $split values are gross amounts: GRNI, AP reduction, and supplier
+     * receivable together equal the supplier credit before variance.
+     */
+    public function postPurchaseReturnSettlement(
+        int $returnId,
+        string $returnNumber,
+        string $returnDate,
+        int $supplierId,
+        string $inventoryCost,
+        array $split,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $inventoryCost = $this->money($inventoryCost);
+        $grni = $this->money((string) ($split['grni'] ?? '0'));
+        $payable = $this->money((string) ($split['payable'] ?? '0'));
+        $receivable = $this->money((string) ($split['receivable'] ?? '0'));
+        $tax = $this->money((string) ($split['tax'] ?? '0'));
+
+        if (
+            $returnId < 1 || $supplierId < 1 || $userId < 1
+            || bccomp($inventoryCost, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($grni, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($payable, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($receivable, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($tax, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai settlement retur pembelian tidak valid untuk jurnal.');
+        }
+
+        $lines = [];
+        $add = function (
+            string $accountKey,
+            string $debit,
+            string $credit,
+            string $memo,
+            bool $supplierPartner = false
+        ) use (&$lines, $tenant, $supplierId): void {
+            if (
+                bccomp($debit, '0.00', self::MONEY_SCALE) === 0
+                && bccomp($credit, '0.00', self::MONEY_SCALE) === 0
+            ) {
+                return;
+            }
+
+            $accountId = $this->accountId($accountKey, $tenant);
+            $lines[] = $supplierPartner
+                ? $this->line($accountId, $debit, $credit, $memo, 'supplier', $supplierId)
+                : $this->line($accountId, $debit, $credit, $memo);
+        };
+
+        $add('grni', $grni, '0.00', 'Pembalikan akrual barang belum ditagih');
+        $add('accounts_payable', $payable, '0.00', 'Nota kredit retur mengurangi utang supplier', true);
+        $add('supplier_return_receivable', $receivable, '0.00', 'Saldo kredit retur yang menjadi piutang supplier', true);
+        $add('inventory_asset', '0.00', $inventoryCost, 'Pengurangan persediaan karena retur supplier');
+        $add('input_tax', '0.00', $tax, 'Pembalikan pajak masukan atas barang retur');
+
+        $debitsBeforeVariance = bcadd(bcadd($grni, $payable, 2), $receivable, 2);
+        $creditsBeforeVariance = bcadd($inventoryCost, $tax, 2);
+        $variance = bcsub($debitsBeforeVariance, $creditsBeforeVariance, 2);
+
+        if (bccomp($variance, '0.00', self::MONEY_SCALE) > 0) {
+            $add('purchase_price_variance', '0.00', $variance, 'Selisih nilai retur terhadap nilai persediaan');
+        } elseif (bccomp($variance, '0.00', self::MONEY_SCALE) < 0) {
+            $add('purchase_price_variance', bcmul($variance, '-1', 2), '0.00', 'Selisih nilai retur terhadap nilai persediaan');
+        }
+
+        return $this->postJournal(
+            'purchase_return',
+            $returnId,
+            'purchase_return_post',
+            $returnNumber,
+            $returnDate,
+            'Retur pembelian ' . $returnNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
     public function postPurchaseReturn(
         int $returnId,
         string $returnNumber,
