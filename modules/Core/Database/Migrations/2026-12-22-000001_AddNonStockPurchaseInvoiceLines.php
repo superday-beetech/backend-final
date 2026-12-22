@@ -33,6 +33,37 @@ final class AddNonStockPurchaseInvoiceLines extends Migration
             ADD CONSTRAINT chk_purchase_invoice_item_line_type
                 CHECK (line_type IN ('inventory','expense'))
 ");
+        // MySQL CHECK constraints cannot safely express this polymorphic
+        // line identity alongside the existing FK actions on every supported
+        // deployment. Enforce the invariant in database triggers instead.
+        $apps->query("DROP TRIGGER IF EXISTS trg_purchase_invoice_item_guard_insert");
+        $apps->query("DROP TRIGGER IF EXISTS trg_purchase_invoice_item_guard_update");
+        $apps->query("CREATE TRIGGER trg_purchase_invoice_item_guard_insert
+            BEFORE INSERT ON purchase_invoice_items
+            FOR EACH ROW
+            BEGIN
+                IF NEW.line_type = 'expense' AND
+                   (NEW.account_id IS NULL OR TRIM(COALESCE(NEW.description, '')) = ''
+                    OR NEW.product_id IS NOT NULL OR NEW.unit_id IS NOT NULL) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid expense invoice line identity';
+                ELSEIF NEW.line_type = 'inventory' AND
+                   (NEW.product_id IS NULL OR NEW.unit_id IS NULL OR NEW.account_id IS NOT NULL) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid inventory invoice line identity';
+                END IF;
+            END");
+        $apps->query("CREATE TRIGGER trg_purchase_invoice_item_guard_update
+            BEFORE UPDATE ON purchase_invoice_items
+            FOR EACH ROW
+            BEGIN
+                IF NEW.line_type = 'expense' AND
+                   (NEW.account_id IS NULL OR TRIM(COALESCE(NEW.description, '')) = ''
+                    OR NEW.product_id IS NOT NULL OR NEW.unit_id IS NOT NULL) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid expense invoice line identity';
+                ELSEIF NEW.line_type = 'inventory' AND
+                   (NEW.product_id IS NULL OR NEW.unit_id IS NULL OR NEW.account_id IS NOT NULL) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Invalid inventory invoice line identity';
+                END IF;
+            END");
     }
 
     public function down(): void
@@ -44,6 +75,9 @@ final class AddNonStockPurchaseInvoiceLines extends Migration
         if ($expenseRows > 0) {
             throw new \RuntimeException('Tidak dapat rollback: masih ada invoice biaya non-persediaan.');
         }
+
+        $apps->query("DROP TRIGGER IF EXISTS trg_purchase_invoice_item_guard_insert");
+        $apps->query("DROP TRIGGER IF EXISTS trg_purchase_invoice_item_guard_update");
 
         $apps->query("ALTER TABLE purchase_invoice_items
             DROP CHECK chk_purchase_invoice_item_line_type,
