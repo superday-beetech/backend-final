@@ -73,7 +73,9 @@ final class InventoryBalanceService
         float $quantity,
         float $unitCost,
         string $receivedAt,
-        ?string $expiredAt = null
+        ?string $expiredAt = null,
+        ?string $sourceType = null,
+        ?int $sourceId = null
     ): void {
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertNonNegative($quantity, $unitCost);
@@ -111,12 +113,14 @@ final class InventoryBalanceService
         // Keep the global lock order consistent: summary balance first, then valuation layers.
         $layerSql = 'INSERT INTO inventory_layers
                      (organization_id, organization_unit_id, location_id, product_id,
-                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                      batch_id, quantity_on_hand, unit_cost, received_at, expired_at,
+                      source_type, source_id, source_quantity, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
         $this->db->query($layerSql, [
             $organizationId, $unitId, $locationId, $productId, $batchId,
-            $quantity, $cost, $receivedAt, $expiredAt, $now, $now
+            $quantity, $cost, $receivedAt, $expiredAt,
+            $sourceType, $sourceId, $sourceType !== null ? $quantity : null, $now, $now
         ]);
 
         $this->db->transComplete();
