@@ -254,7 +254,7 @@ final class PurchaseInvoiceService
                 }
                 $productId = (int) ($line['product_id'] ?? 0);
                 $unitId = (int) ($line['unit_id'] ?? 0);
-                $qty = $this->positiveDecimal($line['quantity'] ?? null, "Kuantitas item " . ($i + 1), 3);
+                $qty = $this->positiveDecimal($line['quantity'] ?? null, "Kuantitas item " . ($i + 1), 6);
                 $factor = $this->positiveDecimal($line['conversion_factor'] ?? '1', "Konversi item " . ($i + 1), 6);
                 $unitPrice = $this->nonNegativeMoney($line['unit_price'] ?? null, 'Harga satuan');
                 $discount = $this->nonNegativeMoney($line['discount_amount'] ?? '0', 'Diskon item');
