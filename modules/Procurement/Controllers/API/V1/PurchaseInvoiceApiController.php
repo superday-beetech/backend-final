@@ -89,6 +89,25 @@ final class PurchaseInvoiceApiController extends ApiController
         }
     }
 
+    /** POST /purchase-invoice/{id}/link-receipts */
+    public function linkReceipts($id = null)
+    {
+        $id = $this->validId($id);
+        if ($id === null) {
+            return $this->apiFail('ID invoice tidak valid.', 400);
+        }
+        try {
+            $data = $this->getRequestData();
+            if (!is_array($data) || !is_array($data['items'] ?? null)) {
+                return $this->apiFail('Daftar pemetaan Goods Receipt tidak valid.', 400);
+            }
+            $this->service->linkReceipts($id, $data['items'], $this->service->currentUserId());
+            return $this->apiOk($this->service->show($id), 'Invoice draft berhasil dihubungkan ke Goods Receipt.');
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal menghubungkan invoice ke Goods Receipt.');
+        }
+    }
+
     /** POST /purchase-invoice/{id}/verify */
     public function verify($id = null)
     {
