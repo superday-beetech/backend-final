@@ -946,10 +946,25 @@ class ProcurementService
             $submittedItems = [];
             $poSubtotal = bcadd((string) ($order['subtotal'] ?? '0'), '0', 2);
             $poHeaderDiscount = bcadd((string) ($order['discount_amount'] ?? '0'), '0', 2);
+            $headerDiscountByItem = [];
             $remainingHeaderDiscount = $poHeaderDiscount;
-            $remainingPoSubtotal = $poSubtotal;
-            $poItemCount = count($poItemRows);
-            $poItemPosition = 0;
+            foreach ($poItemRows as $position => $orderLine) {
+                $lineGross = bcmul((string) $orderLine['quantity'], (string) $orderLine['unit_cost'], 8);
+                $lineNet = bcsub($lineGross, (string) ($orderLine['discount_amount'] ?? '0'), 2);
+                if ($position === array_key_last($poItemRows)) {
+                    $share = $remainingHeaderDiscount;
+                } elseif ($poHeaderDiscount === '0.00' || bccomp($poSubtotal, '0', 2) <= 0) {
+                    $share = '0.00';
+                } else {
+                    $share = $this->bcRound(
+                        bcdiv(bcmul($poHeaderDiscount, $lineNet, 8), $poSubtotal, 8),
+                        2
+                    );
+                    $share = min($share, $remainingHeaderDiscount, $lineNet);
+                }
+                $headerDiscountByItem[(int) $orderLine['id']] = $share;
+                $remainingHeaderDiscount = bcsub($remainingHeaderDiscount, $share, 2);
+            }
 
             foreach ($data['items'] as $index => $item) {
                 $n = $index + 1;
@@ -1074,25 +1089,12 @@ class ProcurementService
                  */
                 // Apply item and header discounts to inventory cost before GR posting.
                 // Header discount is prorated over each PO line's post-line-discount subtotal.
-                $poItemPosition++;
                 $lineGross = bcmul((string) $poItem['quantity'], (string) $poItem['unit_cost'], 8);
                 $lineNet = bcsub($lineGross, (string) ($poItem['discount_amount'] ?? '0'), 2);
                 if (bccomp($lineNet, '0', 2) < 0) {
                     throw DomainException::conflict('Nilai bersih item PO tidak valid untuk valuasi penerimaan.');
                 }
-                if ($poHeaderDiscount === '0.00' || bccomp($poSubtotal, '0', 2) <= 0) {
-                    $headerShare = '0.00';
-                } elseif ($poItemPosition === $poItemCount) {
-                    $headerShare = $remainingHeaderDiscount;
-                } else {
-                    $headerShare = $this->bcRound(
-                        bcdiv(bcmul($poHeaderDiscount, $lineNet, 8), $poSubtotal, 8),
-                        2
-                    );
-                    $headerShare = min($headerShare, $remainingHeaderDiscount, $lineNet);
-                }
-                $remainingHeaderDiscount = bcsub($remainingHeaderDiscount, $headerShare, 2);
-                $remainingPoSubtotal = bcsub($remainingPoSubtotal, $lineNet, 2);
+                $headerShare = (string) ($headerDiscountByItem[$poItemId] ?? '0.00');
                 $netLineValue = bcsub($lineNet, $headerShare, 2);
                 $netUnitCost = bcdiv($netLineValue, (string) $poItem['quantity'], 6);
 
