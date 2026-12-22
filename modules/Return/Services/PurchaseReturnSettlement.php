@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Return\\Services;
+namespace Modules\Return\Services;
 
-use Modules\\Return\\Support\\ReturnCreditMath as Money;
+use Modules\Return\Support\ReturnCreditMath as Money;
 use RuntimeException;
 
 /**
