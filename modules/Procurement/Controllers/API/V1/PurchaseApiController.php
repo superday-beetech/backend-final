@@ -629,6 +629,8 @@ class PurchaseApiController extends ApiController
                 $order['paid_amount'] = $orderPaid;
                 $order['outstanding_amount'] = bccomp((string) $order['invoiced_amount'], $orderPaid, 2) > 0
                     ? bcsub((string) $order['invoiced_amount'], $orderPaid, 2) : '0.00';
+                $order['unbilled_received_amount'] = bccomp((string) $order['received_amount'], (string) $order['invoiced_amount'], 2) > 0
+                    ? bcsub((string) $order['received_amount'], (string) $order['invoiced_amount'], 2) : '0.00';
                 $order['payments'] = $this->db->query(
                     "SELECT sp.id, sp.payment_number, sp.payment_date, sp.payment_method,
                             sp.reference_number, pi.invoice_number, spa.allocated_amount, spa.allocation_date
@@ -666,6 +668,7 @@ class PurchaseApiController extends ApiController
                 "SELECT COUNT(*) AS total_orders,
                         COALESCE(SUM(m.received_amount), 0) AS received_amount,
                         COALESCE(SUM(m.invoiced_amount), 0) AS invoiced_amount,
+                        COALESCE(SUM(GREATEST(m.received_amount - m.invoiced_amount, 0)), 0) AS unbilled_received_amount,
                         COALESCE(SUM(m.paid_amount), 0) AS paid_amount,
                         COALESCE(SUM(GREATEST(m.invoiced_amount - m.paid_amount, 0)), 0) AS outstanding_amount,
                         COALESCE(SUM(m.overdue_amount), 0) AS overdue_amount
@@ -676,6 +679,7 @@ class PurchaseApiController extends ApiController
                 'total_orders' => (int) ($aggregate['total_orders'] ?? 0),
                 'received_amount' => (string) ($aggregate['received_amount'] ?? '0.00'),
                 'invoiced_amount' => (string) ($aggregate['invoiced_amount'] ?? '0.00'),
+                'unbilled_received_amount' => (string) ($aggregate['unbilled_received_amount'] ?? '0.00'),
                 'paid_amount' => (string) ($aggregate['paid_amount'] ?? '0.00'),
                 'outstanding_amount' => (string) ($aggregate['outstanding_amount'] ?? '0.00'),
                 'overdue_amount' => (string) ($aggregate['overdue_amount'] ?? '0.00'),
@@ -685,6 +689,8 @@ class PurchaseApiController extends ApiController
                 $paid = bccomp((string) $row['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $row['paid_amount'];
                 $row['paid_amount'] = $paid;
                 $row['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
+                $row['unbilled_received_amount'] = bccomp((string) $row['received_amount'], $invoiced, 2) > 0
+                    ? bcsub((string) $row['received_amount'], $invoiced, 2) : '0.00';
                 $row['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
                     ? (bccomp((string) $row['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
                     : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
