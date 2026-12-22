@@ -750,9 +750,11 @@ class PurchaseApiController extends ApiController
                 "SELECT COUNT(*) AS total_orders,
                         COALESCE(SUM(m.received_amount), 0) AS received_amount,
                         COALESCE(SUM(m.invoiced_amount), 0) AS invoiced_amount,
-                        COALESCE(SUM(GREATEST(m.received_amount - m.invoiced_amount, 0)), 0) AS unbilled_received_amount,
+                        COALESCE(SUM(m.return_credit_amount), 0) AS return_credit_amount,
+                        COALESCE(SUM(m.uninvoiced_return_amount), 0) AS uninvoiced_return_amount,
+                        COALESCE(SUM(GREATEST(m.received_amount - m.invoiced_amount - m.uninvoiced_return_amount, 0)), 0) AS unbilled_received_amount,
                         COALESCE(SUM(m.paid_amount), 0) AS paid_amount,
-                        COALESCE(SUM(GREATEST(m.invoiced_amount - m.paid_amount, 0)), 0) AS outstanding_amount,
+                        COALESCE(SUM(GREATEST(m.invoiced_amount - m.paid_amount - m.return_credit_amount, 0)), 0) AS outstanding_amount,
                         COALESCE(SUM(m.overdue_amount), 0) AS overdue_amount
                  FROM ({$baseSql}) m",
                 $params
@@ -761,6 +763,8 @@ class PurchaseApiController extends ApiController
                 'total_orders' => (int) ($aggregate['total_orders'] ?? 0),
                 'received_amount' => (string) ($aggregate['received_amount'] ?? '0.00'),
                 'invoiced_amount' => (string) ($aggregate['invoiced_amount'] ?? '0.00'),
+                'return_credit_amount' => (string) ($aggregate['return_credit_amount'] ?? '0.00'),
+                'uninvoiced_return_amount' => (string) ($aggregate['uninvoiced_return_amount'] ?? '0.00'),
                 'unbilled_received_amount' => (string) ($aggregate['unbilled_received_amount'] ?? '0.00'),
                 'paid_amount' => (string) ($aggregate['paid_amount'] ?? '0.00'),
                 'outstanding_amount' => (string) ($aggregate['outstanding_amount'] ?? '0.00'),
