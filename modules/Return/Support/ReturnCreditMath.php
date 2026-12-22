@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Return\\Support;
+namespace Modules\Return\Support;
 
 use RuntimeException;
 
