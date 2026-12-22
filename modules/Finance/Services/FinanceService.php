@@ -1036,13 +1036,26 @@ class FinanceService
             }
 
             $total = $this->getSupplierPayableAmount($referenceId, $tenant);
-            $paidRow = $this->db->table('supplier_payments')
-                ->selectSum('amount', 'total_paid')
-                ->where('purchase_order_id', $referenceId)
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->get()
-                ->getRowArray();
+            // Supplier payments are normally allocated to invoices, not directly to PO.
+            // Count only allocations attached to posted invoices for this PO; unallocated
+            // advances must remain unapplied until an invoice allocation exists.
+            $paidRow = $this->db->query(
+                "SELECT COALESCE(SUM(spa.allocated_amount), 0) AS total_paid
+                 FROM supplier_payment_allocations spa
+                 INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
+                 INNER JOIN supplier_payments sp ON sp.id = spa.supplier_payment_id
+                 WHERE pi.purchase_order_id = ?
+                   AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                   AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                   AND spa.organization_id = ? AND spa.organization_unit_id = ?
+                   AND sp.organization_id = ? AND sp.organization_unit_id = ?",
+                [
+                    $referenceId,
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                ]
+            )->getRowArray();
 
             $paid = (float) ($paidRow['total_paid'] ?? 0);
 
