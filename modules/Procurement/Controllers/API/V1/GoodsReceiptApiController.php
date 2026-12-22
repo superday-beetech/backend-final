@@ -10,6 +10,7 @@ use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Inventory\Services\InventoryService;
+use Modules\Inventory\Services\Receipt\GoodsReceiptPostingService;
 use Modules\Procurement\Services\ProcurementService;
 use RuntimeException;
 use Throwable;
@@ -549,6 +550,32 @@ class GoodsReceiptApiController extends ApiController
             return $this->apiOk(null, 'Goods Receipt berhasil dihapus.');
         } catch (Throwable $e) {
             return $this->handleException($e, 'Terjadi kesalahan saat menghapus Goods Receipt.');
+        }
+    }
+
+    /**
+     * POST /goods-receipts/void/{id}
+     */
+    public function voidGoodsReceipt($id = null): ResponseInterface
+    {
+        $id = $this->validId($id);
+        if ($id === null) {
+            return $this->respondError('ID Goods Receipt tidak valid.', 400);
+        }
+        try {
+            $data = $this->getRequestData();
+            if ($data instanceof ResponseInterface) {
+                return $data;
+            }
+            $userId = $this->procurementService->currentUserId();
+            $result = (new GoodsReceiptPostingService())->voidGoodsReceipt(
+                $id,
+                (string) ($data['reason'] ?? ''),
+                $userId
+            );
+            return $this->apiOk($result, 'Goods Receipt berhasil dibatalkan dengan pembalikan stok dan jurnal.');
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal membatalkan Goods Receipt.');
         }
     }
 
