@@ -545,6 +545,16 @@ class PurchaseApiController extends ApiController
                            WHERE gr.purchase_order_id = po.id AND gr.organization_id = po.organization_id
                              AND gr.organization_unit_id = po.organization_unit_id AND gr.status = 'posted'
                              AND gr.deleted_at IS NULL), 0) AS received_amount,
+                       COALESCE((SELECT SUM(pri.uninvoiced_quantity_base * (gri.unit_cost / NULLIF(gri.conversion_factor, 0)))
+                           FROM purchase_return_items pri
+                           INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                           INNER JOIN goods_receipt_items gri ON gri.id = pri.goods_receipt_item_id
+                           INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                           WHERE gr.purchase_order_id = po.id AND pr.status = 'posted'
+                             AND pr.organization_id = po.organization_id
+                             AND pr.organization_unit_id = po.organization_unit_id
+                             AND gr.organization_id = po.organization_id
+                             AND gr.organization_unit_id = po.organization_unit_id), 0) AS uninvoiced_return_amount,
                        COALESCE((SELECT SUM(pii.total_amount)
                            FROM purchase_order_items poi
                            INNER JOIN purchase_invoice_items pii ON pii.purchase_order_item_id = poi.id
@@ -552,6 +562,15 @@ class PurchaseApiController extends ApiController
                            WHERE poi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
                              AND pi.organization_unit_id = po.organization_unit_id
                              AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS invoiced_amount,
+                       COALESCE((SELECT SUM(pra.credit_amount)
+                           FROM purchase_return_invoice_allocations pra
+                           INNER JOIN purchase_invoices pi ON pi.id = pra.purchase_invoice_id
+                           WHERE pi.purchase_order_id = po.id
+                             AND pi.organization_id = po.organization_id
+                             AND pi.organization_unit_id = po.organization_unit_id
+                             AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                             AND pra.organization_id = po.organization_id
+                             AND pra.organization_unit_id = po.organization_unit_id), 0) AS return_credit_amount,
                        COALESCE((SELECT SUM(
                            CASE WHEN pi.total_amount > 0 THEN
                              (SELECT COALESCE(SUM(spa.allocated_amount), 0)
@@ -567,12 +586,18 @@ class PurchaseApiController extends ApiController
                            WHERE poi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
                              AND pi.organization_unit_id = po.organization_unit_id
                              AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS paid_amount,
-                       COALESCE((SELECT SUM(GREATEST(pi.total_amount -
-                           (SELECT COALESCE(SUM(spa.allocated_amount), 0)
-                            FROM supplier_payment_allocations spa
-                            WHERE spa.purchase_invoice_id = pi.id
-                              AND spa.organization_id = pi.organization_id
-                              AND spa.organization_unit_id = pi.organization_unit_id), 0))
+                       COALESCE((SELECT SUM(GREATEST(pi.total_amount
+                           - (SELECT COALESCE(SUM(spa.allocated_amount), 0)
+                              FROM supplier_payment_allocations spa
+                              WHERE spa.purchase_invoice_id = pi.id
+                                AND spa.organization_id = pi.organization_id
+                                AND spa.organization_unit_id = pi.organization_unit_id
+                                AND spa.voided_at IS NULL)
+                           - (SELECT COALESCE(SUM(pra.credit_amount), 0)
+                              FROM purchase_return_invoice_allocations pra
+                              WHERE pra.purchase_invoice_id = pi.id
+                                AND pra.organization_id = pi.organization_id
+                                AND pra.organization_unit_id = pi.organization_unit_id), 0))
                            FROM purchase_invoices pi
                            WHERE pi.purchase_order_id = po.id AND pi.organization_id = po.organization_id
                              AND pi.organization_unit_id = po.organization_unit_id
@@ -607,11 +632,27 @@ class PurchaseApiController extends ApiController
                                 INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
                                 WHERE gri.purchase_order_item_id = poi.id AND gr.status = 'posted'
                                   AND gr.organization_id = ? AND gr.organization_unit_id = ? AND gr.deleted_at IS NULL), 0) AS received_amount,
+                            COALESCE((SELECT SUM(pri.uninvoiced_quantity_base * (gri.unit_cost / NULLIF(gri.conversion_factor, 0)))
+                                FROM purchase_return_items pri
+                                INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                                INNER JOIN goods_receipt_items gri ON gri.id = pri.goods_receipt_item_id
+                                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                WHERE gri.purchase_order_item_id = poi.id AND pr.status = 'posted'
+                                  AND pr.organization_id = ? AND pr.organization_unit_id = ?
+                                  AND gr.organization_id = ? AND gr.organization_unit_id = ?), 0) AS uninvoiced_return_amount,
                             COALESCE((SELECT SUM(pii.total_amount)
                                 FROM purchase_invoice_items pii
                                 INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
                                 WHERE pii.purchase_order_item_id = poi.id AND pi.organization_id = ?
                                   AND pi.organization_unit_id = ? AND pi.status = 'posted' AND pi.deleted_at IS NULL), 0) AS invoiced_amount,
+                            COALESCE((SELECT SUM(pra.credit_amount)
+                                FROM purchase_return_invoice_allocations pra
+                                INNER JOIN goods_receipt_items gri ON gri.id = pra.goods_receipt_item_id
+                                INNER JOIN purchase_invoices pi ON pi.id = pra.purchase_invoice_id
+                                WHERE gri.purchase_order_item_id = poi.id
+                                  AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                                  AND pi.status = 'posted' AND pi.deleted_at IS NULL
+                                  AND pra.organization_id = ? AND pra.organization_unit_id = ?), 0) AS return_credit_amount,
                             COALESCE((SELECT SUM(CASE WHEN pi.total_amount > 0 THEN
                                 (SELECT COALESCE(SUM(spa.allocated_amount), 0)
                                  FROM supplier_payment_allocations spa
@@ -633,30 +674,45 @@ class PurchaseApiController extends ApiController
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
                         $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
+                        $tenant['organization_id'], $tenant['organization_unit_id'],
                         $orderId,
                     ]
                 )->getResultArray();
 
                 foreach ($items as &$item) {
                     $invoiced = (string) $item['invoiced_amount'];
+                    $returnCredit = (string) $item['return_credit_amount'];
                     $paid = bccomp((string) $item['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $item['paid_amount'];
                     $item['paid_amount'] = $paid;
-                    $item['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
-                    $item['unbilled_received_amount'] = bccomp((string) $item['received_amount'], $invoiced, 2) > 0
-                        ? bcsub((string) $item['received_amount'], $invoiced, 2) : '0.00';
+                    $netInvoiced = bcsub($invoiced, $returnCredit, 2);
+                    if (bccomp($netInvoiced, '0.00', 2) < 0) {
+                        $netInvoiced = '0.00';
+                    }
+                    $item['outstanding_amount'] = bccomp($netInvoiced, $paid, 2) > 0 ? bcsub($netInvoiced, $paid, 2) : '0.00';
+                    $unbilled = bcsub(bcsub((string) $item['received_amount'], $invoiced, 2), (string) $item['uninvoiced_return_amount'], 2);
+                    $item['unbilled_received_amount'] = bccomp($unbilled, '0.00', 2) > 0 ? $unbilled : '0.00';
                     $item['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
                         ? (bccomp((string) $item['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
-                        : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
+                        : (bccomp($item['outstanding_amount'], '0.00', 2) <= 0 ? 'paid' : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : 'partial'));
                 }
                 unset($item);
                 $order['items'] = $items;
                 $orderPaid = bccomp((string) $order['paid_amount'], (string) $order['invoiced_amount'], 2) > 0
                     ? (string) $order['invoiced_amount'] : (string) $order['paid_amount'];
                 $order['paid_amount'] = $orderPaid;
-                $order['outstanding_amount'] = bccomp((string) $order['invoiced_amount'], $orderPaid, 2) > 0
-                    ? bcsub((string) $order['invoiced_amount'], $orderPaid, 2) : '0.00';
-                $order['unbilled_received_amount'] = bccomp((string) $order['received_amount'], (string) $order['invoiced_amount'], 2) > 0
-                    ? bcsub((string) $order['received_amount'], (string) $order['invoiced_amount'], 2) : '0.00';
+                $netInvoiced = bcsub((string) $order['invoiced_amount'], (string) $order['return_credit_amount'], 2);
+                if (bccomp($netInvoiced, '0.00', 2) < 0) {
+                    $netInvoiced = '0.00';
+                }
+                $order['outstanding_amount'] = bccomp($netInvoiced, $orderPaid, 2) > 0
+                    ? bcsub($netInvoiced, $orderPaid, 2) : '0.00';
+                $unbilled = bcsub(
+                    bcsub((string) $order['received_amount'], (string) $order['invoiced_amount'], 2),
+                    (string) $order['uninvoiced_return_amount'],
+                    2
+                );
+                $order['unbilled_received_amount'] = bccomp($unbilled, '0.00', 2) > 0 ? $unbilled : '0.00';
                 $order['payments'] = $this->db->query(
                     "SELECT sp.id, sp.payment_number, sp.payment_date, sp.payment_method,
                             sp.reference_number, pi.invoice_number, spa.allocated_amount, spa.allocation_date
@@ -712,14 +768,19 @@ class PurchaseApiController extends ApiController
             ];
             foreach ($rows as &$row) {
                 $invoiced = (string) $row['invoiced_amount'];
+                $returnCredit = (string) $row['return_credit_amount'];
                 $paid = bccomp((string) $row['paid_amount'], $invoiced, 2) > 0 ? $invoiced : (string) $row['paid_amount'];
                 $row['paid_amount'] = $paid;
-                $row['outstanding_amount'] = bccomp($invoiced, $paid, 2) > 0 ? bcsub($invoiced, $paid, 2) : '0.00';
-                $row['unbilled_received_amount'] = bccomp((string) $row['received_amount'], $invoiced, 2) > 0
-                    ? bcsub((string) $row['received_amount'], $invoiced, 2) : '0.00';
+                $netInvoiced = bcsub($invoiced, $returnCredit, 2);
+                if (bccomp($netInvoiced, '0.00', 2) < 0) {
+                    $netInvoiced = '0.00';
+                }
+                $row['outstanding_amount'] = bccomp($netInvoiced, $paid, 2) > 0 ? bcsub($netInvoiced, $paid, 2) : '0.00';
+                $unbilled = bcsub(bcsub((string) $row['received_amount'], $invoiced, 2), (string) $row['uninvoiced_return_amount'], 2);
+                $row['unbilled_received_amount'] = bccomp($unbilled, '0.00', 2) > 0 ? $unbilled : '0.00';
                 $row['payment_status'] = bccomp($invoiced, '0.00', 2) <= 0
                     ? (bccomp((string) $row['received_amount'], '0.00', 2) > 0 ? 'not_invoiced' : 'not_received')
-                    : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : (bccomp($paid, $invoiced, 2) >= 0 ? 'paid' : 'partial'));
+                    : (bccomp($row['outstanding_amount'], '0.00', 2) <= 0 ? 'paid' : (bccomp($paid, '0.00', 2) <= 0 ? 'unpaid' : 'partial'));
             }
             unset($row);
 
