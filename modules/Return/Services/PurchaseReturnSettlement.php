@@ -8,10 +8,8 @@ use Modules\\Return\\Support\\ReturnCreditMath as Money;
 use RuntimeException;
 
 /**
- * Settles a posted purchase return against GRNI and posted supplier invoices.
- *
- * The caller must already hold locks on all related invoice headers, the
- * source Goods Receipt header and the supplier row, in that order.
+ * Settles posted purchase returns against uninvoiced GRNI quantities and
+ * posted supplier invoices. Must run inside the caller's DB transaction.
  */
 final class PurchaseReturnSettlement
 {
@@ -30,14 +28,8 @@ final class PurchaseReturnSettlement
             throw new RuntimeException('Data settlement retur pembelian tidak lengkap.');
         }
 
-        $totals = [
-            'grni' => '0.00',
-            'payable' => '0.00',
-            'receivable' => '0.00',
-            'tax' => '0.00',
-        ];
+        $totals = ['grni' => '0.00', 'payable' => '0.00', 'receivable' => '0.00', 'tax' => '0.00'];
         $outstandingByInvoice = [];
-        $invoiceHeaders = [];
         $byReceiptItem = [];
 
         foreach ($rows as $row) {
@@ -91,16 +83,22 @@ final class PurchaseReturnSettlement
                 $freeUnbilled = '0.000';
             }
 
+            // Process each return line independently: the allocation table's
+            // unique key is (purchase_return_item_id, purchase_invoice_id).
             foreach ($returnRows as $returnRow) {
+                $returnItemId = (int) $returnRow['id'];
                 $returnQuantity = (string) $returnRow['quantity'];
                 $uninvoiced = Money::min($returnQuantity, $freeUnbilled, 3);
                 $freeUnbilled = bcsub($freeUnbilled, $uninvoiced, 3);
                 $invoicedQuantity = bcsub($returnQuantity, $uninvoiced, 3);
 
-                $grniValue = Money::prorate((string) $returnRow['value'], $uninvoiced, $returnQuantity);
-                $totals['grni'] = bcadd($totals['grni'], $grniValue, 2);
+                $totals['grni'] = bcadd(
+                    $totals['grni'],
+                    Money::prorate((string) $returnRow['value'], $uninvoiced, $returnQuantity),
+                    2
+                );
                 $this->db->table('purchase_return_items')
-                    ->where('id', (int) $returnRow['id'])
+                    ->where('id', $returnItemId)
                     ->update(['uninvoiced_quantity_base' => $uninvoiced]);
 
                 if (bccomp($invoicedQuantity, '0.000', 3) <= 0) {
@@ -116,7 +114,11 @@ final class PurchaseReturnSettlement
                             pira.quantity_base_allocated,
                             pi.total_amount AS invoice_total_amount,
                             pi.tax_amount AS invoice_header_tax,
-                            pi.other_charges AS invoice_other_charges
+                            pi.other_charges AS invoice_other_charges,
+                            (SELECT COALESCE(SUM(pii2.total_amount), 0)
+                               FROM purchase_invoice_items pii2
+                              WHERE pii2.purchase_invoice_id = pi.id
+                                AND pii2.voided_at IS NULL) AS invoice_line_totals
                        FROM purchase_invoice_receipt_allocations pira
                        INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
                        INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
@@ -134,6 +136,11 @@ final class PurchaseReturnSettlement
                     ]
                 )->getResultArray();
 
+                $groupedLines = [];
+                foreach ($invoiceLines as $line) {
+                    $groupedLines[(int) $line['purchase_invoice_id']][] = $line;
+                }
+
                 $usedRows = $this->db->query(
                     'SELECT purchase_invoice_id, COALESCE(SUM(quantity_base_allocated), 0) AS quantity_used
                        FROM purchase_return_invoice_allocations
@@ -148,112 +155,113 @@ final class PurchaseReturnSettlement
                     $usedByInvoice[(int) $usedRow['purchase_invoice_id']] = (string) $usedRow['quantity_used'];
                 }
 
-                $lineTotalsByInvoice = [];
-                $groupedLines = [];
-                $invoiceHeaders = [];
-                foreach ($invoiceLines as $line) {
-                    $invoiceId = (int) $line['purchase_invoice_id'];
-                    $lineTotalsByInvoice[$invoiceId] = bcadd(
-                        $lineTotalsByInvoice[$invoiceId] ?? '0.00',
-                        (string) $line['total_amount'],
-                        2
-                    );
-                    $invoiceHeaders[$invoiceId] = [
-                        'total_amount' => (string) $line['invoice_total_amount'],
-                        'tax_amount' => (string) $line['invoice_header_tax'],
-                        'other_charges' => (string) $line['invoice_other_charges'],
-                    ];
-                    $groupedLines[$invoiceId][] = $line;
-                }
-
                 foreach ($groupedLines as $invoiceId => $lines) {
                     if (bccomp($invoicedQuantity, '0.000', 3) <= 0) {
                         break;
                     }
 
+                    $invoiceQuantity = '0.000';
+                    $invoiceCredit = '0.00';
+                    $invoiceTax = '0.00';
                     $alreadyUsed = $usedByInvoice[$invoiceId] ?? '0.000';
+
                     foreach ($lines as $line) {
                         if (bccomp($invoicedQuantity, '0.000', 3) <= 0) {
                             break;
                         }
 
-                        $lineAllocated = (string) $line['quantity_base_allocated'];
-                        $usedOnLine = Money::min($alreadyUsed, $lineAllocated, 3);
+                        $allocated = (string) $line['quantity_base_allocated'];
+                        $usedOnLine = Money::min($alreadyUsed, $allocated, 3);
                         $alreadyUsed = bcsub($alreadyUsed, $usedOnLine, 3);
-                        $lineAvailable = bcsub($lineAllocated, $usedOnLine, 3);
-                        if (bccomp($lineAvailable, '0.000', 3) <= 0) {
+                        $available = bcsub($allocated, $usedOnLine, 3);
+                        if (bccomp($available, '0.000', 3) <= 0) {
                             continue;
                         }
 
-                        $quantity = Money::min($invoicedQuantity, $lineAvailable, 3);
-                        $value = Money::credit(
+                        $quantity = Money::min($invoicedQuantity, $available, 3);
+                        $credit = Money::credit(
                             [
                                 'quantity_base' => (string) $line['quantity_base'],
                                 'total_amount' => (string) $line['total_amount'],
                                 'tax_amount' => (string) $line['tax_amount'],
                             ],
-                            $invoiceHeaders[$invoiceId],
-                            $lineTotalsByInvoice[$invoiceId],
+                            [
+                                'total_amount' => (string) $line['invoice_total_amount'],
+                                'tax_amount' => (string) $line['invoice_header_tax'],
+                                'other_charges' => (string) $line['invoice_other_charges'],
+                            ],
+                            (string) $line['invoice_line_totals'],
                             $quantity
                         );
 
-                        if (!isset($outstandingByInvoice[$invoiceId])) {
-                            $balance = $this->db->query(
-                                "SELECT GREATEST(
-                                    pi.total_amount
-                                    - (SELECT COALESCE(SUM(spa.allocated_amount), 0)
-                                         FROM supplier_payment_allocations spa
-                                        WHERE spa.purchase_invoice_id = pi.id
-                                          AND spa.organization_id = ? AND spa.organization_unit_id = ?
-                                          AND spa.voided_at IS NULL)
-                                    - (SELECT COALESCE(SUM(pra.credit_amount), 0)
-                                         FROM purchase_return_invoice_allocations pra
-                                        WHERE pra.purchase_invoice_id = pi.id
-                                          AND pra.organization_id = ? AND pra.organization_unit_id = ?),
-                                    0) AS outstanding_amount
-                                   FROM purchase_invoices pi
-                                  WHERE pi.id = ? AND pi.organization_id = ? AND pi.organization_unit_id = ?",
-                                [
-                                    $tenant['organization_id'], $tenant['organization_unit_id'],
-                                    $tenant['organization_id'], $tenant['organization_unit_id'],
-                                    $invoiceId, $tenant['organization_id'], $tenant['organization_unit_id'],
-                                ]
-                            )->getRowArray();
-                            if (!$balance) {
-                                throw new RuntimeException('Invoice supplier tidak ditemukan saat menghitung kredit retur.');
-                            }
-                            $outstandingByInvoice[$invoiceId] = (string) $balance['outstanding_amount'];
-                        }
-
-                        $applied = Money::min($value['credit'], $outstandingByInvoice[$invoiceId], 2);
-                        $outstandingByInvoice[$invoiceId] = bcsub($outstandingByInvoice[$invoiceId], $applied, 2);
-                        $totals['payable'] = bcadd($totals['payable'], $applied, 2);
-                        $totals['receivable'] = bcadd(
-                            $totals['receivable'],
-                            bcsub($value['credit'], $applied, 2),
-                            2
-                        );
-                        $totals['tax'] = bcadd($totals['tax'], $value['tax'], 2);
-
-                        $this->db->table('purchase_return_invoice_allocations')->insert([
-                            'purchase_return_item_id' => (int) $returnRow['id'],
-                            'goods_receipt_item_id' => $receiptItemId,
-                            'purchase_invoice_id' => $invoiceId,
-                            'quantity_base_allocated' => $quantity,
-                            'credit_amount' => $value['credit'],
-                            'organization_id' => $tenant['organization_id'],
-                            'organization_unit_id' => $tenant['organization_unit_id'],
-                            'created_at' => date('Y-m-d H:i:s'),
-                        ]);
-
+                        $invoiceQuantity = bcadd($invoiceQuantity, $quantity, 3);
+                        $invoiceCredit = bcadd($invoiceCredit, $credit['credit'], 2);
+                        $invoiceTax = bcadd($invoiceTax, $credit['tax'], 2);
                         $invoicedQuantity = bcsub($invoicedQuantity, $quantity, 3);
-                        $usedByInvoice[$invoiceId] = bcadd($usedByInvoice[$invoiceId] ?? '0.000', $quantity, 3);
                     }
+
+                    if (bccomp($invoiceQuantity, '0.000', 3) <= 0) {
+                        continue;
+                    }
+
+                    if (!isset($outstandingByInvoice[$invoiceId])) {
+                        $balance = $this->db->query(
+                            "SELECT GREATEST(
+                                pi.total_amount
+                                - (SELECT COALESCE(SUM(spa.allocated_amount), 0)
+                                     FROM supplier_payment_allocations spa
+                                    WHERE spa.purchase_invoice_id = pi.id
+                                      AND spa.organization_id = ? AND spa.organization_unit_id = ?
+                                      AND spa.voided_at IS NULL)
+                                - (SELECT COALESCE(SUM(pra.credit_amount), 0)
+                                     FROM purchase_return_invoice_allocations pra
+                                    WHERE pra.purchase_invoice_id = pi.id
+                                      AND pra.organization_id = ? AND pra.organization_unit_id = ?),
+                                0) AS outstanding_amount
+                               FROM purchase_invoices pi
+                              WHERE pi.id = ? AND pi.organization_id = ? AND pi.organization_unit_id = ?",
+                            [
+                                $tenant['organization_id'], $tenant['organization_unit_id'],
+                                $tenant['organization_id'], $tenant['organization_unit_id'],
+                                $invoiceId, $tenant['organization_id'], $tenant['organization_unit_id'],
+                            ]
+                        )->getRowArray();
+                        if (!$balance) {
+                            throw new RuntimeException('Invoice supplier tidak ditemukan saat menghitung kredit retur.');
+                        }
+                        $outstandingByInvoice[$invoiceId] = (string) $balance['outstanding_amount'];
+                    }
+
+                    $applied = Money::min($invoiceCredit, $outstandingByInvoice[$invoiceId], 2);
+                    $outstandingByInvoice[$invoiceId] = bcsub($outstandingByInvoice[$invoiceId], $applied, 2);
+                    $totals['payable'] = bcadd($totals['payable'], $applied, 2);
+                    $totals['receivable'] = bcadd(
+                        $totals['receivable'],
+                        bcsub($invoiceCredit, $applied, 2),
+                        2
+                    );
+                    $totals['tax'] = bcadd($totals['tax'], $invoiceTax, 2);
+
+                    $this->db->table('purchase_return_invoice_allocations')->insert([
+                        'purchase_return_item_id' => $returnItemId,
+                        'goods_receipt_item_id' => $receiptItemId,
+                        'purchase_invoice_id' => $invoiceId,
+                        'quantity_base_allocated' => $invoiceQuantity,
+                        'credit_amount' => $invoiceCredit,
+                        'organization_id' => $tenant['organization_id'],
+                        'organization_unit_id' => $tenant['organization_unit_id'],
+                        'created_at' => date('Y-m-d H:i:s'),
+                    ]);
+                    $usedByInvoice[$invoiceId] = bcadd(
+                        $usedByInvoice[$invoiceId] ?? '0.000',
+                        $invoiceQuantity,
+                        3
+                    );
                 }
 
                 if (bccomp($invoicedQuantity, '0.000', 3) > 0) {
                     throw new RuntimeException(
-                        'Sebagian barang retur masih dialokasikan ke invoice draft/verified atau alokasi invoice tidak konsisten. Posting atau void invoice tersebut terlebih dahulu.'
+                        'Sebagian barang retur masih terkait invoice draft/verified atau alokasi invoice tidak konsisten. Posting atau void invoice tersebut terlebih dahulu.'
                     );
                 }
             }
