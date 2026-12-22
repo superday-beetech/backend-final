@@ -370,6 +370,55 @@ final class AccountingJournalIntegrationTest extends TestCase
         ));
     }
 
+    public function testNonStockPurchaseInvoiceMigrationSupportsExpenseLinesWithoutProductUnit(): void
+    {
+        self::$db->query('DROP TABLE IF EXISTS purchase_invoice_items');
+        self::$db->query('DROP TABLE IF EXISTS purchase_invoices');
+        self::$db->query("CREATE TABLE purchase_invoices (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            source_type ENUM('purchase_order','direct') NOT NULL DEFAULT 'purchase_order'
+        ) ENGINE=InnoDB");
+        self::$db->query("CREATE TABLE purchase_invoice_items (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            purchase_invoice_id BIGINT UNSIGNED NOT NULL,
+            product_id BIGINT UNSIGNED NOT NULL,
+            unit_id BIGINT UNSIGNED NOT NULL
+        ) ENGINE=InnoDB");
+
+        self::runMigration(
+            '2026-12-22-000001_AddNonStockPurchaseInvoiceLines.php',
+            'Modules\\Core\\Database\\Migrations\\AddNonStockPurchaseInvoiceLines'
+        );
+
+        self::$db->table('purchase_invoices')->insert(['source_type' => 'expense']);
+        $invoiceId = (int) self::$db->insertID();
+        self::$db->table('purchase_invoice_items')->insert([
+            'purchase_invoice_id' => $invoiceId,
+            'line_type' => 'expense',
+            'account_id' => 6100,
+            'description' => 'Biaya internet',
+            'product_id' => null,
+            'unit_id' => null,
+        ]);
+        self::$db->table('purchase_invoice_items')->insert([
+            'purchase_invoice_id' => $invoiceId,
+            'line_type' => 'inventory',
+            'account_id' => null,
+            'product_id' => 25,
+            'unit_id' => 3,
+        ]);
+
+        self::assertSame(2, self::$db->table('purchase_invoice_items')->where('purchase_invoice_id', $invoiceId)->countAllResults());
+        $this->assertDatabaseFailure(fn () => self::$db->table('purchase_invoice_items')->insert([
+            'purchase_invoice_id' => $invoiceId,
+            'line_type' => 'expense',
+            'account_id' => null,
+            'description' => 'Invalid expense',
+            'product_id' => null,
+            'unit_id' => null,
+        ]));
+    }
+
     public function testConcurrentPostingOfTheSameSourceReturnsOneJournal(): void
     {
         if (!function_exists('proc_open')) {
