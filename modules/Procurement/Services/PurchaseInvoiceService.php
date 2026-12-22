@@ -262,6 +262,32 @@ final class PurchaseInvoiceService
                 if ($productId < 1 || $unitId < 1) {
                     throw DomainException::validation('Produk dan satuan item wajib diisi.');
                 }
+                if (($line['receipt_allocations'] ?? []) === []) {
+                    $product = $this->db->query(
+                        "SELECT p.id, p.organization_id, p.unit_id
+                         FROM products p
+                         WHERE p.id = ? AND (p.organization_id IS NULL OR p.organization_id = ?)
+                           AND p.is_active = 1 AND p.deleted_at IS NULL
+                         FOR UPDATE",
+                        [$productId, $tenant['organization_id']]
+                    )->getRowArray();
+                    if (!$product) {
+                        throw DomainException::validation('Produk invoice tidak aktif atau tidak tersedia pada organisasi aktif.');
+                    }
+                    $productUnit = $this->db->query(
+                        "SELECT conversion_factor FROM product_units
+                         WHERE product_id = ? AND unit_id = ? AND is_active = 1
+                         FOR UPDATE",
+                        [$productId, $unitId]
+                    )->getRowArray();
+                    if (!$productUnit && (int) $product['unit_id'] !== $unitId) {
+                        throw DomainException::validation('Satuan invoice tidak terdaftar pada produk yang dipilih.');
+                    }
+                    $expectedFactor = (string) ($productUnit['conversion_factor'] ?? '1.000000');
+                    if (bccomp($factor, $expectedFactor, 6) !== 0) {
+                        throw DomainException::validation('Faktor konversi invoice tidak sesuai dengan master satuan produk.');
+                    }
+                }
                 $baseQty = bcmul($qty, $factor, 9);
                 $baseQty = bcadd($baseQty, '0', 3);
                 $lineGross = bcmul($qty, $unitPrice, 6);
