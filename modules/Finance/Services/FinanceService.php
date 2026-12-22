@@ -565,6 +565,72 @@ class FinanceService
     }
 
     /**
+     * Void an unallocated supplier advance with an immutable journal reversal
+     * and an opposite cash transaction. Allocated payments must be unallocated
+     * through a dedicated allocation-reversal workflow first.
+     */
+    public function voidSupplierPayment(int $paymentId, string $reason, int $userId): void
+    {
+        $reason = trim($reason);
+        if ($paymentId < 1 || $reason === '') {
+            throw new RuntimeException('ID pembayaran dan alasan pembatalan wajib diisi.');
+        }
+        $tenant = $this->currentTenant();
+        $this->db->transBegin();
+        try {
+            $payment = $this->db->query(
+                'SELECT * FROM supplier_payments
+                 WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+                 FOR UPDATE',
+                [$paymentId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$payment) {
+                throw new RuntimeException('Pembayaran supplier tidak ditemukan pada unit aktif.');
+            }
+            if (($payment['status'] ?? 'posted') !== 'posted') {
+                throw new RuntimeException('Pembayaran supplier sudah dibatalkan.');
+            }
+            $allocations = (int) $this->db->table('supplier_payment_allocations')
+                ->where('supplier_payment_id', $paymentId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->countAllResults();
+            if ($allocations > 0) {
+                throw new RuntimeException('Pembayaran yang sudah dialokasikan ke invoice tidak dapat dibatalkan. Lepaskan alokasi melalui proses pembalikan alokasi terlebih dahulu.');
+            }
+
+            (new AccountingService($this->db))->reverseSupplierPayment(
+                $paymentId,
+                (string) $payment['payment_number'],
+                $userId,
+                $tenant
+            );
+            $this->createCashTransaction([
+                'transaction_number' => 'CASH-VOID-SP-' . $paymentId,
+                'transaction_date' => date('Y-m-d'),
+                'transaction_type' => 'in',
+                'reference_type' => 'supplier_payment_void',
+                'reference_id' => $paymentId,
+                'description' => 'Pembalikan pembayaran supplier ' . $payment['payment_number'] . ': ' . $reason,
+                'amount' => (string) $payment['amount'],
+                'payment_method' => (string) $payment['payment_method'],
+                'created_by' => $userId,
+            ]);
+            $this->db->table('supplier_payments')->where('id', $paymentId)->update([
+                'status' => 'void',
+                'void_reason' => $reason,
+                'voided_by' => $userId,
+                'voided_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $this->completeTransaction();
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    /**
      * Pembayaran dari pelanggan.
      *
      * distribution_order_id boleh null untuk pembayaran umum pelanggan.
