@@ -1270,26 +1270,26 @@ class FinanceService
         int $purchaseOrderId,
         array $tenant
     ): float {
-        // Posted invoices become AP; return credits reduce those invoices.
-        // Unbilled received quantity remains GRNI and must exclude only the
-        // uninvoiced portion of posted returns (not invoiced return quantity).
+        // Posted invoices become AP; cap each invoice's credit-adjusted amount
+        // at zero so an excess supplier credit cannot offset another invoice.
+        // Remaining uninvoiced receipt quantity is still recognized as GRNI.
         $row = $this->db->query(
             "SELECT
                 (
-                    SELECT COALESCE(SUM(pi.total_amount), 0)
+                    SELECT COALESCE(SUM(GREATEST(
+                        pi.total_amount
+                        - (
+                            SELECT COALESCE(SUM(pra.credit_amount), 0)
+                            FROM purchase_return_invoice_allocations pra
+                            WHERE pra.purchase_invoice_id = pi.id
+                              AND pra.organization_id = ? AND pra.organization_unit_id = ?
+                        ),
+                        0
+                    )), 0)
                     FROM purchase_invoices pi
                     WHERE pi.purchase_order_id = ?
                       AND pi.organization_id = ? AND pi.organization_unit_id = ?
                       AND pi.status = 'posted' AND pi.deleted_at IS NULL
-                )
-                - (
-                    SELECT COALESCE(SUM(pra.credit_amount), 0)
-                    FROM purchase_return_invoice_allocations pra
-                    INNER JOIN purchase_invoices pi ON pi.id = pra.purchase_invoice_id
-                    WHERE pi.purchase_order_id = ?
-                      AND pi.organization_id = ? AND pi.organization_unit_id = ?
-                      AND pi.status = 'posted' AND pi.deleted_at IS NULL
-                      AND pra.organization_id = ? AND pra.organization_unit_id = ?
                 )
                 + (
                     SELECT COALESCE(SUM(
@@ -1324,9 +1324,8 @@ class FinanceService
                       AND gr.deleted_at IS NULL
                 ) AS payable_amount",
             [
-                $purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id'],
-                $purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id'],
                 $tenant['organization_id'], $tenant['organization_unit_id'],
+                $purchaseOrderId, $tenant['organization_id'], $tenant['organization_unit_id'],
                 $tenant['organization_id'], $tenant['organization_unit_id'],
                 $tenant['organization_id'], $tenant['organization_unit_id'],
                 $tenant['organization_id'], $tenant['organization_unit_id'],
