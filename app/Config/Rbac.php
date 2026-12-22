@@ -95,6 +95,15 @@ class Rbac extends BaseConfig
         'POST api/v1/sales/sales-api/*/hold'         => 'sales.sales-api.hold',
         'POST api/v1/sales/sales-api/resume/*'       => 'sales.sales-api.hold',
         'POST api/v1/sales/sales-api/*/cancel'       => 'sales.sales-api.cancel',
+
+        // Procurement approvals and irreversible accounting/inventory transitions
+        // must never inherit the generic POST -> create permission.
+        'POST api/v1/procurement/purchase-api/approve/*' => 'procurement.purchase-api.approve',
+        'POST api/v1/procurement/goods-receipt-api/post-goods-receipt/*' => 'procurement.goods-receipt-api.post',
+        'POST api/v1/procurement/purchase-invoice-api/verify/*' => 'procurement.purchase-invoice-api.verify',
+        'POST api/v1/procurement/purchase-invoice-api/post/*' => 'procurement.purchase-invoice-api.post',
+        'POST api/v1/procurement/purchase-invoice-api/void/*' => 'procurement.purchase-invoice-api.void',
+
         // POST settings: ErpApiController adalah route statis (filter rbac),
         // bukan DynamicRouter, sehingga registry tidak dipakai.
         'POST api/v1/erp/settings' => 'backend.settings.update',
