@@ -104,6 +104,7 @@ class Rbac extends BaseConfig
         'POST api/v1/procurement/purchase-invoice-api/verify/*' => 'procurement.purchase-invoice-api.verify',
         'POST api/v1/procurement/purchase-invoice-api/post/*' => 'procurement.purchase-invoice-api.post',
         'POST api/v1/procurement/purchase-invoice-api/void/*' => 'procurement.purchase-invoice-api.void',
+        'POST api/v1/finance/void-supplier-payments/*' => 'finance.supplier_payments.void',
 
         // POST settings: ErpApiController adalah route statis (filter rbac),
         // bukan DynamicRouter, sehingga registry tidak dipakai.
