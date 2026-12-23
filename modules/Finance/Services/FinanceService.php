@@ -102,6 +102,9 @@ class FinanceService
                 ->where('idempotency_key', $idempotencyKey)
                 ->get()->getRowArray();
             if ($existingPayment) {
+                if (($existingPayment['status'] ?? 'posted') !== 'posted') {
+                    throw new RuntimeException('Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.');
+                }
                 $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
                     && bccomp((string) $existingPayment['amount'], $amount, 2) === 0
                     && (string) $existingPayment['payment_date'] === (string) $data['payment_date']
@@ -262,6 +265,9 @@ class FinanceService
                     ->where('idempotency_key', $idempotencyKey)
                     ->get()->getRowArray();
                 if ($existingPayment) {
+                    if (($existingPayment['status'] ?? 'posted') !== 'posted') {
+                        throw new RuntimeException('Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.');
+                    }
                     $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
                         && bccomp((string) $existingPayment['amount'], $paymentAmount, 2) === 0
                         && (string) $existingPayment['payment_date'] === $paymentDate
