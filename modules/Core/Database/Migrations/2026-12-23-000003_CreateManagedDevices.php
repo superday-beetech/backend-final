@@ -17,6 +17,7 @@ final class CreateManagedDevices extends Migration
             organization_id BIGINT UNSIGNED NOT NULL,
             unit_id BIGINT UNSIGNED NOT NULL,
             device_key_hash CHAR(64) NOT NULL,
+            device_token_hash CHAR(64) NOT NULL,
             device_name VARCHAR(120) NOT NULL,
             device_type VARCHAR(24) NOT NULL DEFAULT 'workstation',
             platform VARCHAR(120) DEFAULT NULL,
