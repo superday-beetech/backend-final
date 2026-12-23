@@ -33,6 +33,7 @@ $routes->post('notifications/read-all', $notificationController . 'markAllRead')
  
  // Managed devices: enrollment and heartbeat are authenticated; admin operations use RBAC.
 $deviceController = '\\Modules\\Core\\Controllers\\API\\V1\\DeviceManagementController::';
+$routes->get('device-management/current', $deviceController . 'current');
 $routes->post('device-management/register', $deviceController . 'register');
 $routes->post('device-management/heartbeat', $deviceController . 'heartbeat');
 $routes->get('device-management', $deviceController . 'index');
