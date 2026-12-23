@@ -16,7 +16,7 @@ require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000004_AddMan
 $migration = new Modules\Core\Database\Migrations\CreateManagedDevices();
 $migration->up();
 $migration->up();
-$tokenMigration = new Modules\\Core\\Database\\Migrations\\AddManagedDeviceToken();
+$tokenMigration = new Modules\Core\Database\Migrations\AddManagedDeviceToken();
 $tokenMigration->up();
 $tokenMigration->up();
 
