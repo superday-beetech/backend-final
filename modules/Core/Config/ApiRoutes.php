@@ -37,6 +37,7 @@ $routes->get('device-management/current', $deviceController . 'current');
 $routes->post('device-management/register', $deviceController . 'register');
 $routes->post('device-management/heartbeat', $deviceController . 'heartbeat');
 $routes->get('device-management', $deviceController . 'index');
+$routes->get('device-management/(:num)/events', $deviceController . 'events/$1');
 $routes->put('device-management/(:num)/status', $deviceController . 'changeStatus/$1');
 
 // Per-terminal printer configuration (organization + active unit are resolved server-side).
