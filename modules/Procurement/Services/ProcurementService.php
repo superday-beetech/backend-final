@@ -585,6 +585,28 @@ class ProcurementService
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->get()->getRowArray();
             $activeRound = (int) ($roundRow['current_round'] ?? 0);
+            if ($activeRound < 1) {
+                // Backward compatibility for pending POs created before workflow
+                // snapshots existed: preserve their former one-click approval.
+                $now = date('Y-m-d H:i:s');
+                $inserted = $this->db->table('purchase_order_workflow_steps')->insert([
+                    'purchase_order_id' => $orderId,
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'workflow_config_id' => null,
+                    'workflow_round' => 1,
+                    'step_order' => 1,
+                    'step_key' => 'final_approve',
+                    'step_label' => 'Persetujuan Akhir (Legacy)',
+                    'status' => 'waiting',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                if ($inserted === false) {
+                    throw new RuntimeException('Gagal menyiapkan tahap persetujuan untuk PO lama.');
+                }
+                $activeRound = 1;
+            }
             $current = $activeRound > 0
                 ? $this->db->query(
                     "SELECT * FROM purchase_order_workflow_steps
