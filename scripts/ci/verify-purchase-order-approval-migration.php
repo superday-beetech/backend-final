@@ -30,7 +30,7 @@ $foreignKeyMigration = new Modules\Core\Database\Migrations\AddPurchaseOrderAppr
 $foreignKeyMigration->up();
 $foreignKeyMigration->up();
 
-$workflowMigration = new Modules\Core\Database\Migrations\CreatePurchaseOrderWorkflowSteps();
+$workflowMigration = new \\Modules\\Core\\Database\\Migrations\\CreatePurchaseOrderWorkflowSteps();
 $workflowMigration->up();
 $workflowMigration->up();
 
