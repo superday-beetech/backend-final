@@ -580,6 +580,10 @@ class ProcurementService
                 throw DomainException::conflict('Hanya Purchase Order berstatus menunggu persetujuan yang dapat ditolak.');
             }
 
+            if ($this->enforceSeparateApprover && (int) ($order['created_by'] ?? 0) === $userId) {
+                throw DomainException::conflict('Pembuat Purchase Order tidak dapat menolak PO-nya sendiri.');
+            }
+
             $this->lockItems($orderId);
             $updated = $this->purchaseOrderModel->update($orderId, [
                 'status' => 'rejected',
