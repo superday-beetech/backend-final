@@ -17,7 +17,7 @@ $migration->up();
 $migration->up();
 
 $apps = Config\Database::connect('apps');
-foreach (['organization_id', 'unit_id', 'device_key_hash', 'status', 'capabilities', 'network', 'last_seen_at'] as $field) {
+foreach (['organization_id', 'unit_id', 'device_key_hash', 'device_token_hash', 'status', 'capabilities', 'network', 'last_seen_at'] as $field) {
     if (!$apps->fieldExists($field, 'managed_devices')) throw new RuntimeException('managed_devices.' . $field . ' missing.');
 }
 foreach (['device_id', 'event_type', 'from_status', 'to_status', 'actor_id'] as $field) {
@@ -32,7 +32,7 @@ $keyHash = hash('sha256', '98765432-9876-4876-9876-987654321001');
 $now = date('Y-m-d H:i:s');
 $apps->table('managed_devices')->insert([
     'organization_id' => $organizationId, 'unit_id' => $unitId, 'device_key_hash' => $keyHash,
-    'device_name' => 'CI Managed Terminal', 'device_type' => 'cashier', 'status' => 'pending',
+    'device_token_hash' => hash('sha256', 'ci-managed-device-token'), 'device_name' => 'CI Managed Terminal', 'device_type' => 'cashier', 'status' => 'pending',
     'capabilities' => json_encode(['camera' => true]), 'network' => json_encode(['online' => true]),
     'last_seen_at' => $now, 'created_at' => $now, 'updated_at' => $now,
 ]);
