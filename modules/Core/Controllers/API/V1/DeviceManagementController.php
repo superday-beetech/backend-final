@@ -233,6 +233,52 @@ final class DeviceManagementController extends ApiController
         }
     }
 
+    public function updateDeviceIdentity(int $id): ResponseInterface
+    {
+        $db = null;
+        $transactionActive = false;
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $data = $this->getRequestData();
+            if (!is_array($data) || array_diff(array_keys($data), ['device_name']) !== []) {
+                throw new InvalidArgumentException('Payload identitas perangkat tidak valid.');
+            }
+            $name = trim((string) ($data['device_name'] ?? ''));
+            if ($name === '' || mb_strlen($name) > 120) {
+                throw new InvalidArgumentException('Nama perangkat wajib diisi (maksimal 120 karakter).');
+            }
+            $db = Database::connect('apps');
+            if (!$db->transBegin()) throw new \RuntimeException('Transaksi nama perangkat gagal dimulai.');
+            $transactionActive = true;
+            $row = $db->query('SELECT device_name FROM managed_devices WHERE id = ? AND organization_id = ? AND unit_id = ? FOR UPDATE', [$id, $scope['organization_id'], $scope['unit_id']])->getRowArray();
+            if (!$row) {
+                $db->transRollback();
+                $transactionActive = false;
+                return $this->apiFail('Perangkat tidak ditemukan.', 404);
+            }
+            $previous = (string) $row['device_name'];
+            if ($previous !== $name) {
+                $db->table('managed_devices')->where('id', $id)->update(['device_name' => $name]);
+                $db->table('managed_device_events')->insert([
+                    'device_id' => $id, 'organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id'],
+                    'actor_id' => $scope['user_id'], 'event_type' => 'device_name_changed',
+                    'metadata' => json_encode(['from' => $previous, 'to' => $name], JSON_THROW_ON_ERROR),
+                ]);
+            }
+            if ($db->transStatus() === false || !$db->transCommit()) throw new \RuntimeException('Nama perangkat gagal disimpan bersama audit trail.');
+            $transactionActive = false;
+            return $this->apiOk(['id' => $id, 'device_name' => $name], 'Nama perangkat berhasil diperbarui.');
+        } catch (InvalidArgumentException $e) {
+            if ($db !== null && $transactionActive) $db->transRollback();
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            if ($db !== null && $transactionActive) $db->transRollback();
+            log_message('error', '[DeviceManagementController::updateDeviceIdentity] ' . $e->getMessage());
+            return $this->apiFail('Gagal memperbarui nama perangkat.', 500);
+        }
+    }
+
     public function updateNetworkAssignment(int $id): ResponseInterface
     {
         $db = null;
