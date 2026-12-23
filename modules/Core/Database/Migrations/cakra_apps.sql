@@ -4963,6 +4963,59 @@ ALTER TABLE `supplier_payments`
 ALTER TABLE `supplier_payment_allocations`
   ADD CONSTRAINT `fk_spa_purchase_invoice` FOREIGN KEY (`purchase_invoice_id`) REFERENCES `purchase_invoices` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_spa_supplier_payment` FOREIGN KEY (`supplier_payment_id`) REFERENCES `supplier_payments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+
+--
+-- Table structure for table `managed_devices`
+--
+
+CREATE TABLE `managed_devices` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `organization_id` bigint unsigned NOT NULL,
+  `unit_id` bigint unsigned NOT NULL,
+  `device_key_hash` char(64) NOT NULL,
+  `device_name` varchar(120) NOT NULL,
+  `device_type` varchar(24) NOT NULL DEFAULT 'workstation',
+  `platform` varchar(120) DEFAULT NULL,
+  `browser` varchar(120) DEFAULT NULL,
+  `status` varchar(24) NOT NULL DEFAULT 'pending',
+  `capabilities` json DEFAULT NULL,
+  `network` json DEFAULT NULL,
+  `last_seen_at` datetime DEFAULT NULL,
+  `approved_by` bigint unsigned DEFAULT NULL,
+  `approved_at` datetime DEFAULT NULL,
+  `blocked_by` bigint unsigned DEFAULT NULL,
+  `blocked_at` datetime DEFAULT NULL,
+  `status_reason` varchar(255) DEFAULT NULL,
+  `created_by` bigint unsigned DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_managed_device_key` (`organization_id`,`unit_id`,`device_key_hash`),
+  KEY `idx_managed_device_status` (`organization_id`,`unit_id`,`status`),
+  KEY `idx_managed_device_seen` (`organization_id`,`unit_id`,`last_seen_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Table structure for table `managed_device_events`
+--
+
+CREATE TABLE `managed_device_events` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `device_id` bigint unsigned NOT NULL,
+  `organization_id` bigint unsigned NOT NULL,
+  `unit_id` bigint unsigned NOT NULL,
+  `actor_id` bigint unsigned DEFAULT NULL,
+  `event_type` varchar(40) NOT NULL,
+  `from_status` varchar(24) DEFAULT NULL,
+  `to_status` varchar(24) DEFAULT NULL,
+  `reason` varchar(255) DEFAULT NULL,
+  `metadata` json DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_managed_device_event_scope` (`organization_id`,`unit_id`,`device_id`,`created_at`),
+  KEY `idx_managed_device_event_type` (`organization_id`,`unit_id`,`event_type`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
