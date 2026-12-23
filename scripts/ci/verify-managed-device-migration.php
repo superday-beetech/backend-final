@@ -20,7 +20,7 @@ $migration->up();
 $tokenMigration = new Modules\Core\Database\Migrations\AddManagedDeviceToken();
 $tokenMigration->up();
 $tokenMigration->up();
-$networkMigration = new Modules\\Core\\Database\\Migrations\\AddManagedDeviceNetworkAssignments();
+$networkMigration = new Modules\Core\Database\Migrations\AddManagedDeviceNetworkAssignments();
 $networkMigration->up();
 
 $apps = Config\Database::connect('apps');
