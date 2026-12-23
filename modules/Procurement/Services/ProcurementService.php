@@ -490,7 +490,11 @@ class ProcurementService
             // number of approve/review/final_approve steps in steps_json.
             $definitions = $config
                 ? json_decode((string) $config['steps_json'], true)
-                : [['key' => 'final_approve', 'label' => 'Persetujuan Akhir']];
+                : [
+                    ['key' => 'approve', 'label' => 'Persetujuan Awal'],
+                    ['key' => 'review', 'label' => 'Review'],
+                    ['key' => 'final_approve', 'label' => 'Persetujuan Akhir'],
+                ];
 
             if (!is_array($definitions) || count($definitions) < 1 || count($definitions) > 20) {
                 throw DomainException::conflict('Konfigurasi alur persetujuan PO tidak valid (1–20 tahap).');
