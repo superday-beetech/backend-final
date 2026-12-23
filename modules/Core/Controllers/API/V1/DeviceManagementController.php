@@ -105,6 +105,25 @@ final class DeviceManagementController extends ApiController
         }
     }
 
+    public function current(): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $hash = $this->keyHash($this->request->getGet('device_key'));
+            $row = Database::connect('apps')->table('managed_devices')
+                ->where('organization_id', $scope['organization_id'])
+                ->where('unit_id', $scope['unit_id'])
+                ->where('device_key_hash', $hash)->get()->getRowArray();
+            return $this->apiOk($row ? $this->present($row) : null, $row ? 'Status perangkat dimuat.' : 'Perangkat belum terdaftar.');
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[DeviceManagementController::current] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat status perangkat.', 500);
+        }
+    }
+
     public function index(): ResponseInterface
     {
         try {
