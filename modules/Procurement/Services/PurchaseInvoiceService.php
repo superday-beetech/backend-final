@@ -1027,12 +1027,18 @@ final class PurchaseInvoiceService
                 throw DomainException::conflict('Supplier pembayaran tidak sama dengan supplier invoice.');
             }
             $paymentUsed = $this->db->query(
-                'SELECT COALESCE(SUM(allocated_amount),0) AS total FROM supplier_payment_allocations WHERE supplier_payment_id = ? AND voided_at IS NULL',
-                [$paymentId]
+                'SELECT COALESCE(SUM(allocated_amount),0) AS total
+                 FROM supplier_payment_allocations
+                 WHERE supplier_payment_id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND voided_at IS NULL',
+                [$paymentId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $invoiceUsed = $this->db->query(
-                'SELECT COALESCE(SUM(allocated_amount),0) AS total FROM supplier_payment_allocations WHERE purchase_invoice_id = ?',
-                [$invoiceId]
+                'SELECT COALESCE(SUM(allocated_amount),0) AS total
+                 FROM supplier_payment_allocations
+                 WHERE purchase_invoice_id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND voided_at IS NULL',
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $paymentRemaining = bcsub((string) $payment['amount'], (string) $paymentUsed['total'], 2);
             $returnCreditRow = $this->db->table('purchase_return_invoice_allocations')
