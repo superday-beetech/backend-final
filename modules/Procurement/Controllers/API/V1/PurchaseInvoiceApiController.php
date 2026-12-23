@@ -76,6 +76,24 @@ final class PurchaseInvoiceApiController extends ApiController
     }
 
     /** GET /purchase-invoice/{id} */
+    /** GET /purchase-invoice/receipt-invoices/{receiptId} */
+    public function receiptInvoices($receiptId = null)
+    {
+        $receiptId = $this->validId($receiptId);
+        if ($receiptId === null) {
+            return $this->apiFail('ID Goods Receipt tidak valid.', 400);
+        }
+        try {
+            $search = trim((string) ($this->request->getGet('search') ?? ''));
+            return $this->apiOk(
+                $this->service->invoicesForReceipt($receiptId, $search),
+                'Daftar invoice supplier yang terhubung ke Goods Receipt berhasil dimuat.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal mengambil invoice supplier terkait Goods Receipt.');
+        }
+    }
+
     public function show($id = null)
     {
         $id = $this->validId($id);
