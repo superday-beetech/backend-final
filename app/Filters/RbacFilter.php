@@ -132,7 +132,7 @@ final class RbacFilter implements FilterInterface
         $path   = $this->normalizePath((string) $request->getPath(), $cfg);
         /* $routed = service('router')->controllerName();
 
-        if (is_string($routed) && is_subclass_of(ltrim($routed, '\'), \App\Libraries\DynamicRouterBase::class)) {
+        if (is_string($routed) && is_subclass_of(ltrim($routed, '\\'), \App\Libraries\DynamicRouterBase::class)) {
             return null; // keputusan sepenuhnya di AccessChecker (registry, fail-closed)
         }
         if ($path === null) {
