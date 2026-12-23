@@ -1412,9 +1412,13 @@ final class PurchaseInvoiceService
         $lines = $this->db->query(
             'SELECT pii.id, pii.quantity_base, COALESCE(SUM(pira.quantity_base_allocated),0) AS allocated
              FROM purchase_invoice_items pii
-             LEFT JOIN purchase_invoice_receipt_allocations pira ON pira.purchase_invoice_item_id = pii.id
-             WHERE pii.purchase_invoice_id = ? GROUP BY pii.id, pii.quantity_base',
-            [$invoiceId]
+             LEFT JOIN purchase_invoice_receipt_allocations pira
+               ON pira.purchase_invoice_item_id = pii.id
+              AND pira.organization_id = ?
+              AND pira.organization_unit_id = ?
+             WHERE pii.purchase_invoice_id = ?
+             GROUP BY pii.id, pii.quantity_base',
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $invoiceId]
         )->getResultArray();
         if ($lines === []) {
             throw DomainException::conflict('Invoice tidak memiliki detail.');
@@ -1427,11 +1431,24 @@ final class PurchaseInvoiceService
         $invalid = $this->db->query(
             "SELECT COUNT(*) AS total FROM purchase_invoice_receipt_allocations pira
              INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+             INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
              INNER JOIN goods_receipt_items gri ON gri.id = pira.goods_receipt_item_id
              INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
-             WHERE pii.purchase_invoice_id = ? AND (gr.status <> 'posted'
-               OR gr.organization_id <> ? OR gr.organization_unit_id <> ?)",
-            [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+             WHERE pii.purchase_invoice_id = ?
+               AND pira.organization_id = ?
+               AND pira.organization_unit_id = ?
+               AND (gr.status <> 'posted'
+                 OR gr.organization_id <> ?
+                 OR gr.organization_unit_id <> ?
+                 OR gr.supplier_id <> pi.supplier_id
+                 OR (pi.purchase_order_id IS NOT NULL AND gr.purchase_order_id <> pi.purchase_order_id))",
+            [
+                $invoiceId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+            ]
         )->getRowArray();
         if ((int) ($invalid['total'] ?? 0) > 0) {
             throw DomainException::conflict('Semua Goods Receipt invoice harus posted dan berada pada tenant aktif.');
@@ -1448,7 +1465,12 @@ final class PurchaseInvoiceService
                  INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
                  INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
                  WHERE pira.goods_receipt_item_id = ?
-                   AND pi.status <> 'void' AND pi.deleted_at IS NULL)
+                   AND pira.organization_id = ?
+                   AND pira.organization_unit_id = ?
+                   AND pi.organization_id = ?
+                   AND pi.organization_unit_id = ?
+                   AND pi.status <> 'void'
+                   AND pi.deleted_at IS NULL)
                 + COALESCE((
                     SELECT SUM(COALESCE(pri.uninvoiced_quantity_base, 0))
                     FROM purchase_return_items pri
@@ -1458,7 +1480,16 @@ final class PurchaseInvoiceService
                       AND pr.organization_id = ?
                       AND pr.organization_unit_id = ?
                 ),0) AS total",
-            [$grItemId, $grItemId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            [
+                $grItemId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $grItemId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+            ]
         )->getRowArray();
         $remaining = bcsub($receiptQty, (string) ($used['total'] ?? '0'), 3);
         if (bccomp($requested, $remaining, 3) > 0) {
