@@ -112,6 +112,8 @@ class Rbac extends BaseConfig
         'POST api/v1/erp/settings' => 'backend.settings.update',
 
         // Device enrollment/heartbeat require an authenticated user; management actions remain permission-controlled.
+        'GET api/v1/core/device-management/current'  => '@authenticated',
+        'HEAD api/v1/core/device-management/current' => '@authenticated',
         'POST api/v1/core/device-management/register'  => '@authenticated',
         'POST api/v1/core/device-management/heartbeat' => '@authenticated',
 
