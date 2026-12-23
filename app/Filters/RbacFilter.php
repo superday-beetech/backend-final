@@ -358,7 +358,7 @@ final class RbacFilter implements FilterInterface
         }
 
         // Karakter kontrol, '%' (sisa encoding / double-encoding), dan backslash.
-        if (preg_match('/[\x00-\x1F\x7F%\\]/', $raw) === 1) {
+        if (preg_match('/[\x00-\x1F\x7F%\\\\]/', $raw) === 1) {
             return null;
         }
 
