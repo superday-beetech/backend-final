@@ -40,6 +40,7 @@ $routes->get('device-management', $deviceController . 'index');
 $routes->get('device-management/(:num)/events', $deviceController . 'events/$1');
 $routes->put('device-management/(:num)/status', $deviceController . 'changeStatus/$1');
 $routes->put('device-management/(:num)/network', $deviceController . 'updateNetworkAssignment/$1');
+$routes->put('device-management/(:num)/identity', $deviceController . 'updateDeviceIdentity/$1');
 
 // Per-terminal printer configuration (organization + active unit are resolved server-side).
 $printerDeviceController = '\\Modules\\Core\\Controllers\\API\\V1\\PrinterDevicesController::';
