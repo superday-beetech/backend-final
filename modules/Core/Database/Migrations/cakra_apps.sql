@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 23, 2026 at 09:15 PM
+-- Generation Time: Dec 23, 2026 at 09:58 PM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -302,7 +302,8 @@ INSERT INTO `cash_transactions` (`id`, `transaction_number`, `transaction_date`,
 (18, 'CT-CABMAJ-20261221-000002', '2026-12-21 00:03:20', 'in', 'sale', 42, 'Pembayaran POS POS-CABMAJ-20261221-000002', 1233.99, 'cash', 1, '2026-12-21 00:03:20', 2, 3, 2),
 (19, 'CASH-SP-CABMAJ-20261222-000001', '2026-12-22 00:00:00', 'out', 'supplier_payment', 1, 'Pembayaran supplier: KIMIA FARMA', 5600.00, 'transfer', 1, '2026-12-22 17:46:35', 2, 3, NULL),
 (20, 'CASH-SP-CABMAJ-20261222-000002', '2026-12-22 00:00:00', 'out', 'supplier_payment', 2, 'Pembayaran supplier: KIMIA FARMA', 700.00, 'transfer', 1, '2026-12-22 22:20:18', 2, 3, NULL),
-(21, 'CASH-SP-CABMAJ-20261223-000001', '2026-12-23 00:00:00', 'out', 'supplier_payment', 3, 'Pembayaran supplier: PT Angkasa', 500.00, 'cash', 1, '2026-12-23 11:44:45', 2, 3, NULL);
+(21, 'CASH-SP-CABMAJ-20261223-000001', '2026-12-23 00:00:00', 'out', 'supplier_payment', 3, 'Pembayaran supplier: PT Angkasa', 500.00, 'cash', 1, '2026-12-23 11:44:45', 2, 3, NULL),
+(22, 'CASH-SP-CABMAJ-20261224-000001', '2026-12-24 00:00:00', 'out', 'supplier_payment', 4, 'Pembayaran supplier: PT Angkasa', 3600.00, 'cash', 1, '2026-12-24 04:57:56', 2, 3, NULL);
 
 -- --------------------------------------------------------
 
@@ -892,7 +893,7 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 ('purchase_invoice', '20261213', 2, 3, '', 2, '2026-12-13 11:00:50', '2026-12-13 11:00:50'),
 ('purchase_invoice', '20261222', 2, 3, '', 5, '2026-12-22 16:36:48', '2026-12-22 22:20:50'),
 ('purchase_invoice', '20261223', 2, 3, '', 2, '2026-12-23 20:25:04', '2026-12-23 20:25:04'),
-('purchase_invoice', '20261224', 2, 3, '', 2, '2026-12-24 03:56:21', '2026-12-24 03:56:21'),
+('purchase_invoice', '20261224', 2, 3, '', 3, '2026-12-24 03:56:21', '2026-12-24 04:29:23'),
 ('purchase_order', '20261213', 2, 3, '', 4, '2026-12-13 05:48:02', '2026-12-13 05:48:02'),
 ('purchase_order', '20261219', 2, 3, '', 2, '2026-12-19 16:56:35', '2026-12-19 16:56:35'),
 ('purchase_order', '20261222', 2, 3, '', 2, '2026-12-22 11:56:03', '2026-12-22 11:56:03'),
@@ -908,7 +909,8 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 ('sales', '20261220', 2, 3, '', 8, '2026-12-20 14:16:12', '2026-12-20 23:35:04'),
 ('sales', '20261221', 2, 3, '', 5, '2026-12-21 00:02:14', '2026-12-21 14:22:52'),
 ('supplier_payment', '20261222', 2, 3, '', 3, '2026-12-22 17:46:35', '2026-12-22 22:20:18'),
-('supplier_payment', '20261223', 2, 3, '', 2, '2026-12-23 11:44:45', '2026-12-23 11:44:45');
+('supplier_payment', '20261223', 2, 3, '', 2, '2026-12-23 11:44:45', '2026-12-23 11:44:45'),
+('supplier_payment', '20261224', 2, 3, '', 2, '2026-12-24 04:57:56', '2026-12-24 04:57:56');
 
 -- --------------------------------------------------------
 
@@ -1438,7 +1440,10 @@ INSERT INTO `journal_entries` (`id`, `organization_id`, `organization_unit_id`, 
 (20, 2, 3, 'JRN-202612-00000020', '2026-12-22', 1, 'Penerimaan barang GR-CABMAJ-20261222-000002', 'goods_receipt', 20, 'GR-CABMAJ-20261222-000002', 'goods_receipt_post', 'posted', 1000.00, 1000.00, NULL, '2026-12-23 21:19:19', 1, '2026-12-23 21:19:19', 1),
 (21, 2, 3, 'JRN-202612-00000021', '2026-12-24', 1, 'Penerimaan barang GR-CABMAJ-20261224-000001', 'goods_receipt', 25, 'GR-CABMAJ-20261224-000001', 'goods_receipt_post', 'posted', 2250.00, 2250.00, NULL, '2026-12-24 00:23:40', 1, '2026-12-24 00:23:40', 1),
 (22, 2, 3, 'JRN-202612-00000022', '2026-12-24', 1, 'Penerimaan barang GR-CABMAJ-20261224-000002', 'goods_receipt', 26, 'GR-CABMAJ-20261224-000002', 'goods_receipt_post', 'posted', 1350.00, 1350.00, NULL, '2026-12-24 00:28:42', 1, '2026-12-24 00:28:42', 1),
-(23, 2, 3, 'JRN-202612-00000023', '2026-12-24', 1, 'Penerimaan barang GR-CABMAJ-20261224-000003', 'goods_receipt', 27, 'GR-CABMAJ-20261224-000003', 'goods_receipt_post', 'posted', 4950.00, 4950.00, NULL, '2026-12-24 01:28:03', 1, '2026-12-24 01:28:03', 1);
+(23, 2, 3, 'JRN-202612-00000023', '2026-12-24', 1, 'Penerimaan barang GR-CABMAJ-20261224-000003', 'goods_receipt', 27, 'GR-CABMAJ-20261224-000003', 'goods_receipt_post', 'posted', 4950.00, 4950.00, NULL, '2026-12-24 01:28:03', 1, '2026-12-24 01:28:03', 1),
+(24, 2, 3, 'JRN-202612-00000024', '2026-12-24', 1, 'Pengakuan invoice pembelian PI-CABMAJ-20261224-000002', 'purchase_invoice', 12, 'PI-CABMAJ-20261224-000002', 'purchase_invoice_post', 'posted', 2250.00, 2250.00, NULL, '2026-12-24 04:52:29', 1, '2026-12-24 04:52:29', 1),
+(25, 2, 3, 'JRN-202612-00000025', '2026-12-24', 1, 'Pengakuan invoice pembelian PI-CABMAJ-20261224-000001', 'purchase_invoice', 9, 'PI-CABMAJ-20261224-000001', 'purchase_invoice_post', 'posted', 1350.00, 1350.00, NULL, '2026-12-24 04:56:20', 1, '2026-12-24 04:56:20', 1),
+(26, 2, 3, 'JRN-202612-00000026', '2026-12-24', 1, 'Pembayaran supplier SP-CABMAJ-20261224-000001', 'supplier_payment', 4, 'SP-CABMAJ-20261224-000001', 'supplier_payment_post', 'posted', 3600.00, 3600.00, NULL, '2026-12-24 04:57:56', 1, '2026-12-24 04:57:56', 1);
 
 --
 -- Triggers `journal_entries`
@@ -1628,7 +1633,13 @@ INSERT INTO `journal_lines` (`id`, `journal_entry_id`, `organization_id`, `organ
 (61, 22, 2, 3, 1, 4, 'Penerimaan persediaan', 1350.00, 0.00, NULL, NULL, '2026-12-24 00:28:42'),
 (62, 22, 2, 3, 2, 7, 'Akrual barang diterima belum ditagih', 0.00, 1350.00, NULL, NULL, '2026-12-24 00:28:42'),
 (63, 23, 2, 3, 1, 4, 'Penerimaan persediaan', 4950.00, 0.00, NULL, NULL, '2026-12-24 01:28:03'),
-(64, 23, 2, 3, 2, 7, 'Akrual barang diterima belum ditagih', 0.00, 4950.00, NULL, NULL, '2026-12-24 01:28:03');
+(64, 23, 2, 3, 2, 7, 'Akrual barang diterima belum ditagih', 0.00, 4950.00, NULL, NULL, '2026-12-24 01:28:03'),
+(65, 24, 2, 3, 1, 7, 'Penyelesaian akrual Goods Receipt', 2250.00, 0.00, NULL, NULL, '2026-12-24 04:52:29'),
+(66, 24, 2, 3, 2, 6, 'Utang supplier PI-CABMAJ-20261224-000002', 0.00, 2250.00, 'supplier', 4, '2026-12-24 04:52:29'),
+(67, 25, 2, 3, 1, 7, 'Penyelesaian akrual Goods Receipt', 1350.00, 0.00, NULL, NULL, '2026-12-24 04:56:20'),
+(68, 25, 2, 3, 2, 6, 'Utang supplier PI-CABMAJ-20261224-000001', 0.00, 1350.00, 'supplier', 4, '2026-12-24 04:56:20'),
+(69, 26, 2, 3, 1, 6, 'Pelunasan utang supplier', 3600.00, 0.00, 'supplier', 4, '2026-12-24 04:57:56'),
+(70, 26, 2, 3, 2, 1, 'Pengeluaran kas/bank metode cash', 0.00, 3600.00, NULL, NULL, '2026-12-24 04:57:56');
 
 --
 -- Triggers `journal_lines`
@@ -2546,8 +2557,9 @@ INSERT INTO `purchase_invoices` (`id`, `invoice_number`, `supplier_invoice_numbe
 (5, 'PI-CABMAJ-20261222-000002', NULL, 3, 'purchase_order', 8, '2026-12-22', NULL, 4900.00, 0.00, 0.00, 0.00, 4900.00, 'pending', NULL, NULL, 'draft', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261211-000002', NULL, 1, 1, NULL, NULL, 2, 3, '2026-12-22 17:46:59', '2026-12-22 17:46:59', NULL, NULL),
 (6, 'PI-CABMAJ-20261222-000003', NULL, 3, 'purchase_order', 8, '2026-12-22', NULL, 700.00, 0.00, 0.00, 0.00, 700.00, 'verified', 1, '2026-12-22 17:47:34', 'posted', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261213-000001', NULL, 1, 1, 1, '2026-12-22 22:20:03', 2, 3, '2026-12-22 17:47:21', '2026-12-22 22:20:03', NULL, NULL),
 (7, 'PI-CABMAJ-20261222-000004', NULL, 4, 'purchase_order', 13, '2026-12-22', NULL, 500.00, 0.00, 0.00, 0.00, 500.00, 'pending', NULL, NULL, 'void', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261222-000003', 'rusak', 1, 1, NULL, NULL, 2, 3, '2026-12-22 22:20:50', '2026-12-22 22:21:52', NULL, NULL),
-(8, 'PI-CABMAJ-20261223-000001', NULL, 4, 'purchase_order', 13, '2026-12-23', NULL, 900.00, 0.00, 0.00, 0.00, 900.00, 'pending', NULL, NULL, 'draft', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261223-000001', NULL, 1, 1, NULL, NULL, 2, 3, '2026-12-23 20:25:04', '2026-12-23 20:25:04', NULL, NULL),
-(9, 'PI-CABMAJ-20261224-000001', 'PI-CABMAJ-20261223-000001', 4, 'purchase_order', 13, '2026-12-24', NULL, 1350.00, 0.00, 0.00, 0.00, 1350.00, 'pending', NULL, NULL, 'draft', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261224-000002', NULL, 1, 1, NULL, NULL, 2, 3, '2026-12-24 03:56:21', '2026-12-24 03:56:21', NULL, NULL);
+(8, 'PI-CABMAJ-20261223-000001', NULL, 4, 'purchase_order', 13, '2026-12-23', NULL, 900.00, 0.00, 0.00, 0.00, 900.00, 'pending', NULL, NULL, 'void', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261223-000001', 'monyet', 1, 1, NULL, NULL, 2, 3, '2026-12-23 20:25:04', '2026-12-24 04:39:17', NULL, NULL),
+(9, 'PI-CABMAJ-20261224-000001', 'PI-CABMAJ-20261223-000001', 4, 'purchase_order', 13, '2026-12-24', NULL, 1350.00, 0.00, 0.00, 0.00, 1350.00, 'verified', 1, '2026-12-24 04:38:41', 'posted', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261224-000002', NULL, 1, 1, 1, '2026-12-24 04:56:20', 2, 3, '2026-12-24 03:56:21', '2026-12-24 04:56:20', NULL, NULL),
+(12, 'PI-CABMAJ-20261224-000002', 'PI-CABMAJ-20261222-000001', 4, 'purchase_order', 13, '2026-12-24', NULL, 2250.00, 0.00, 0.00, 0.00, 2250.00, 'verified', 1, '2026-12-24 04:38:37', 'posted', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261224-000001', NULL, 1, 1, 1, '2026-12-24 04:52:29', 2, 3, '2026-12-24 04:29:23', '2026-12-24 04:52:29', NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -2589,7 +2601,8 @@ INSERT INTO `purchase_invoice_items` (`id`, `purchase_invoice_id`, `line_type`, 
 (6, 6, 'inventory', 30, 19, 3, NULL, NULL, 1.000000, 1.000000, 700.00, 0.00, 0.00, 700.00, 700.00, NULL, '2026-12-22 17:47:21', '2026-12-22 17:47:21'),
 (7, 7, 'inventory', 35, 12, 3, NULL, NULL, 1.000000, 1.000000, 500.00, 0.00, 0.00, 500.00, 500.00, NULL, '2026-12-22 22:20:50', '2026-12-22 22:20:50'),
 (8, 8, 'inventory', 35, 12, 3, NULL, NULL, 2.000000, 1.000000, 450.00, 0.00, 0.00, 900.00, 900.00, NULL, '2026-12-23 20:25:04', '2026-12-23 20:25:04'),
-(9, 9, 'inventory', 35, 12, 3, NULL, NULL, 3.000000, 1.000000, 450.00, 0.00, 0.00, 1350.00, 1350.00, NULL, '2026-12-24 03:56:21', '2026-12-24 03:56:21');
+(9, 9, 'inventory', 35, 12, 3, NULL, NULL, 3.000000, 1.000000, 450.00, 0.00, 0.00, 1350.00, 1350.00, NULL, '2026-12-24 03:56:21', '2026-12-24 03:56:21'),
+(10, 12, 'inventory', 35, 12, 3, NULL, NULL, 5.000000, 1.000000, 450.00, 0.00, 0.00, 2250.00, 2250.00, NULL, '2026-12-24 04:29:23', '2026-12-24 04:29:23');
 
 -- --------------------------------------------------------
 
@@ -2621,7 +2634,8 @@ INSERT INTO `purchase_invoice_receipt_allocations` (`id`, `purchase_invoice_item
 (6, 6, 33, 1.000, 1, 2, 3, '2026-12-22 17:47:21', '2026-12-22 17:47:21'),
 (7, 7, 39, 1.000, 1, 2, 3, '2026-12-22 22:20:50', '2026-12-22 22:20:50'),
 (8, 8, 41, 2.000, 1, 2, 3, '2026-12-23 20:25:04', '2026-12-23 20:25:04'),
-(9, 9, 44, 3.000, 1, 2, 3, '2026-12-24 03:56:21', '2026-12-24 03:56:21');
+(9, 9, 44, 3.000, 1, 2, 3, '2026-12-24 03:56:21', '2026-12-24 03:56:21'),
+(10, 10, 43, 5.000, 1, 2, 3, '2026-12-24 04:29:23', '2026-12-24 04:29:23');
 
 -- --------------------------------------------------------
 
@@ -3352,7 +3366,8 @@ CREATE TABLE `supplier_payments` (
 INSERT INTO `supplier_payments` (`id`, `payment_number`, `idempotency_key`, `supplier_id`, `purchase_order_id`, `payment_date`, `amount`, `status`, `void_reason`, `voided_by`, `voided_at`, `payment_method`, `reference_number`, `notes`, `created_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`) VALUES
 (1, 'SP-CABMAJ-20261222-000001', NULL, 3, NULL, '2026-12-22', 5600.00, 'posted', NULL, NULL, NULL, 'transfer', NULL, NULL, 1, NULL, NULL, 2, 3),
 (2, 'SP-CABMAJ-20261222-000002', NULL, 3, NULL, '2026-12-22', 700.00, 'posted', NULL, NULL, NULL, 'transfer', '123', 'sas', 1, NULL, NULL, 2, 3),
-(3, 'SP-CABMAJ-20261223-000001', NULL, 4, NULL, '2026-12-23', 500.00, 'posted', NULL, NULL, NULL, 'cash', '11111111111', 'tessssssssssssssss', 1, NULL, NULL, 2, 3);
+(3, 'SP-CABMAJ-20261223-000001', NULL, 4, NULL, '2026-12-23', 500.00, 'posted', NULL, NULL, NULL, 'cash', '11111111111', 'tessssssssssssssss', 1, NULL, NULL, 2, 3),
+(4, 'SP-CABMAJ-20261224-000001', '187ef228-040e-4c57-bc95-045317063a98', 4, NULL, '2026-12-24', 3600.00, 'posted', NULL, NULL, NULL, 'cash', 'uiuiu', 'monyet', 1, NULL, NULL, 2, 3);
 
 -- --------------------------------------------------------
 
@@ -3384,7 +3399,9 @@ CREATE TABLE `supplier_payment_allocations` (
 INSERT INTO `supplier_payment_allocations` (`id`, `supplier_payment_id`, `purchase_invoice_id`, `allocated_amount`, `allocation_date`, `notes`, `created_by`, `organization_id`, `organization_unit_id`, `created_at`, `updated_at`, `voided_at`, `voided_by`, `void_reason`) VALUES
 (1, 1, 2, 5600.00, '2026-12-22', NULL, 1, 2, 3, '2026-12-22 17:46:35', '2026-12-22 17:46:35', NULL, NULL, NULL),
 (2, 2, 6, 700.00, '2026-12-22', 'sas', 1, 2, 3, '2026-12-22 22:20:18', '2026-12-22 22:20:18', NULL, NULL, NULL),
-(3, 3, 4, 500.00, '2026-12-23', 'tessssssssssssssss', 1, 2, 3, '2026-12-23 11:44:45', '2026-12-23 11:44:45', NULL, NULL, NULL);
+(3, 3, 4, 500.00, '2026-12-23', 'tessssssssssssssss', 1, 2, 3, '2026-12-23 11:44:45', '2026-12-23 11:44:45', NULL, NULL, NULL),
+(4, 4, 9, 1350.00, '2026-12-24', 'monyet', 1, 2, 3, '2026-12-24 04:57:56', '2026-12-24 04:57:56', NULL, NULL, NULL),
+(5, 4, 12, 2250.00, '2026-12-24', 'monyet', 1, 2, 3, '2026-12-24 04:57:56', '2026-12-24 04:57:56', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -4314,13 +4331,13 @@ ALTER TABLE `units`
 -- AUTO_INCREMENT for table `accounting_account_mappings`
 --
 ALTER TABLE `accounting_account_mappings`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1395;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1533;
 
 --
 -- AUTO_INCREMENT for table `accounting_periods`
 --
 ALTER TABLE `accounting_periods`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=24;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=27;
 
 --
 -- AUTO_INCREMENT for table `account_types`
@@ -4368,7 +4385,7 @@ ALTER TABLE `category_types`
 -- AUTO_INCREMENT for table `chart_of_accounts`
 --
 ALTER TABLE `chart_of_accounts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1263;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1383;
 
 --
 -- AUTO_INCREMENT for table `customers`
@@ -4506,13 +4523,13 @@ ALTER TABLE `inventory_transfer_item_layers`
 -- AUTO_INCREMENT for table `journal_entries`
 --
 ALTER TABLE `journal_entries`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=24;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=27;
 
 --
 -- AUTO_INCREMENT for table `journal_lines`
 --
 ALTER TABLE `journal_lines`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=65;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=71;
 
 --
 -- AUTO_INCREMENT for table `managed_devices`
@@ -4644,7 +4661,7 @@ ALTER TABLE `product_units`
 -- AUTO_INCREMENT for table `purchase_invoices`
 --
 ALTER TABLE `purchase_invoices`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
 
 --
 -- AUTO_INCREMENT for table `purchase_invoice_items`
@@ -4656,7 +4673,7 @@ ALTER TABLE `purchase_invoice_items`
 -- AUTO_INCREMENT for table `purchase_invoice_receipt_allocations`
 --
 ALTER TABLE `purchase_invoice_receipt_allocations`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
 -- AUTO_INCREMENT for table `purchase_orders`
@@ -4800,13 +4817,13 @@ ALTER TABLE `suppliers`
 -- AUTO_INCREMENT for table `supplier_payments`
 --
 ALTER TABLE `supplier_payments`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `supplier_payment_allocations`
 --
 ALTER TABLE `supplier_payment_allocations`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- AUTO_INCREMENT for table `units`
