@@ -1096,22 +1096,40 @@ class FinanceService
             // Count only allocations attached to posted invoices for this PO; unallocated
             // advances must remain unapplied until an invoice allocation exists.
             $paidRow = $this->db->query(
-                "SELECT COALESCE(SUM(spa.allocated_amount), 0) AS total_paid
-                 FROM supplier_payment_allocations spa
-                 INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
-                 INNER JOIN supplier_payments sp ON sp.id = spa.supplier_payment_id
+                "SELECT COALESCE(SUM(LEAST(
+                    COALESCE(payment_totals.paid_amount, 0),
+                    GREATEST(pi.total_amount - COALESCE(return_totals.credit_amount, 0), 0)
+                 )), 0) AS total_paid
+                 FROM purchase_invoices pi
+                 LEFT JOIN (
+                    SELECT spa.purchase_invoice_id, SUM(spa.allocated_amount) AS paid_amount
+                    FROM supplier_payment_allocations spa
+                    INNER JOIN supplier_payments sp
+                        ON sp.id = spa.supplier_payment_id
+                       AND sp.organization_id = spa.organization_id
+                       AND sp.organization_unit_id = spa.organization_unit_id
+                    WHERE spa.organization_id = ? AND spa.organization_unit_id = ?
+                      AND spa.voided_at IS NULL AND sp.status = 'posted'
+                    GROUP BY spa.purchase_invoice_id
+                 ) payment_totals ON payment_totals.purchase_invoice_id = pi.id
+                 LEFT JOIN (
+                    SELECT pra.purchase_invoice_id, SUM(pra.credit_amount) AS credit_amount
+                    FROM purchase_return_invoice_allocations pra
+                    INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
+                    INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                       AND pr.organization_id = pra.organization_id
+                       AND pr.organization_unit_id = pra.organization_unit_id
+                    WHERE pra.organization_id = ? AND pra.organization_unit_id = ?
+                      AND pr.status = 'posted'
+                    GROUP BY pra.purchase_invoice_id
+                 ) return_totals ON return_totals.purchase_invoice_id = pi.id
                  WHERE pi.purchase_order_id = ?
                    AND pi.organization_id = ? AND pi.organization_unit_id = ?
-                   AND pi.status = 'posted' AND pi.deleted_at IS NULL
-                   AND spa.organization_id = ? AND spa.organization_unit_id = ?
-                   AND spa.voided_at IS NULL
-                   AND sp.organization_id = ? AND sp.organization_unit_id = ?
-                   AND sp.status = 'posted'",
+                   AND pi.status = 'posted' AND pi.deleted_at IS NULL",
                 [
-                    $referenceId,
                     $tenant['organization_id'], $tenant['organization_unit_id'],
                     $tenant['organization_id'], $tenant['organization_unit_id'],
-                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $referenceId, $tenant['organization_id'], $tenant['organization_unit_id'],
                 ]
             )->getRowArray();
 
