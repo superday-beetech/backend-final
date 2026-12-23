@@ -235,6 +235,8 @@ final class DeviceManagementController extends ApiController
 
     public function updateNetworkAssignment(int $id): ResponseInterface
     {
+        $db = null;
+        $transactionActive = false;
         try {
             $scope = $this->scope();
             if ($scope instanceof ResponseInterface) return $scope;
@@ -252,22 +254,43 @@ final class DeviceManagementController extends ApiController
                 $ip = null;
             }
             $db = Database::connect('apps');
+            if (!$db->transBegin()) throw new \\RuntimeException('Transaksi pemetaan IP gagal dimulai.');
+            $transactionActive = true;
             $row = $db->query('SELECT id, assigned_ip FROM managed_devices WHERE id = ? AND organization_id = ? AND unit_id = ? FOR UPDATE', [$id, $scope['organization_id'], $scope['unit_id']])->getRowArray();
-            if (!$row) return $this->apiFail('Perangkat tidak ditemukan.', 404);
+            if (!$row) {
+                $db->transRollback();
+                $transactionActive = false;
+                return $this->apiFail('Perangkat tidak ditemukan.', 404);
+            }
+            if ($ip !== null) {
+                $duplicate = $db->table('managed_devices')->select('id')
+                    ->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])
+                    ->where('assigned_ip', $ip)->where('id !=', $id)->get()->getRowArray();
+                if ($duplicate) {
+                    $db->transRollback();
+                    $transactionActive = false;
+                    return $this->apiFail('IP tersebut sudah ditetapkan ke perangkat lain dalam unit ini.', 409);
+                }
+            }
             $previous = $row['assigned_ip'];
-            $db->table('managed_devices')->where('id', $id)->update(['assigned_ip' => $ip]);
-            if ($db->transStatus() === false) return $this->apiFail('Pemetaan IP gagal disimpan.', 500);
             if ($previous !== $ip) {
+                $db->table('managed_devices')->where('id', $id)->update(['assigned_ip' => $ip]);
                 $db->table('managed_device_events')->insert([
                     'device_id' => $id, 'organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id'],
                     'actor_id' => $scope['user_id'], 'event_type' => 'ip_assignment_changed',
                     'metadata' => json_encode(['from' => $previous, 'to' => $ip], JSON_THROW_ON_ERROR),
                 ]);
             }
+            if ($db->transStatus() === false || !$db->transCommit()) {
+                throw new \\RuntimeException('Pemetaan IP atau audit trail gagal disimpan.');
+            }
+            $transactionActive = false;
             return $this->apiOk(['id' => $id, 'assigned_ip' => $ip], 'Pemetaan IP berhasil diperbarui.');
         } catch (InvalidArgumentException $e) {
+            if ($db !== null && $transactionActive) $db->transRollback();
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
+            if ($db !== null && $transactionActive) $db->transRollback();
             log_message('error', '[DeviceManagementController::updateNetworkAssignment] ' . $e->getMessage());
             return $this->apiFail('Gagal memperbarui pemetaan IP.', 500);
         }
