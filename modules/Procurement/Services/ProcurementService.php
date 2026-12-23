@@ -457,7 +457,50 @@ class ProcurementService
     }
 
     /**
-     * Transisi draft -> approved. PO harus punya item.
+     * Ajukan PO untuk persetujuan. PO draft dan rejected dapat diajukan.
+     */
+    public function submitPurchaseOrder(int $orderId, int $userId): bool
+    {
+        $tenant = $this->currentTenant();
+
+        return $this->transactional(function () use ($orderId, $userId, $tenant): bool {
+            $order = $this->lockOrder($orderId, $tenant);
+            $fromStatus = (string) ($order['status'] ?? '');
+
+            if (!in_array($fromStatus, ['draft', 'rejected'], true)) {
+                throw DomainException::conflict('Hanya PO draft atau ditolak yang dapat diajukan untuk persetujuan.');
+            }
+
+            if ($this->lockItems($orderId) === []) {
+                throw DomainException::conflict('Purchase Order tidak memiliki item dan tidak dapat diajukan.');
+            }
+
+            $this->assertNoReceipt($orderId, $tenant, 'diajukan ulang');
+
+            $updated = $this->purchaseOrderModel->update($orderId, [
+                'status' => 'pending',
+                'updated_by' => $userId,
+            ]);
+            if ($updated === false) {
+                $this->failWrite('Gagal mengajukan Purchase Order untuk persetujuan.');
+            }
+
+            $this->recordPurchaseOrderApprovalEvent(
+                $orderId,
+                $tenant,
+                $fromStatus === 'rejected' ? 'resubmitted' : 'submitted',
+                $fromStatus,
+                'pending',
+                $userId,
+                null
+            );
+
+            return true;
+        });
+    }
+
+    /**
+     * Transisi pending -> approved. Pembuat PO tidak boleh menyetujui PO sendiri.
      */
     public function approvePurchaseOrder(int $orderId, int $userId): bool
     {
@@ -466,14 +509,12 @@ class ProcurementService
         $orderNumber = '';
 
         $approved = $this->transactional(function () use (
-            $orderId,
-            $tenant,
-            $userId,
-            &$recipientUserId,
-            &$orderNumber
+            $orderId, $tenant, $userId, &$recipientUserId, &$orderNumber
         ): bool {
             $order = $this->lockOrder($orderId, $tenant);
-            $this->assertDraft($order, 'disetujui');
+            if (($order['status'] ?? null) !== 'pending') {
+                throw DomainException::conflict('Hanya Purchase Order berstatus menunggu persetujuan yang dapat disetujui.');
+            }
 
             if ($this->enforceSeparateApprover && (int) ($order['created_by'] ?? 0) === $userId) {
                 throw DomainException::conflict('Pembuat Purchase Order tidak dapat menyetujui PO-nya sendiri.');
@@ -484,21 +525,20 @@ class ProcurementService
             }
 
             $updated = $this->purchaseOrderModel->update($orderId, [
-                'status'     => 'approved',
+                'status' => 'approved',
                 'updated_by' => $userId,
             ]);
-
             if ($updated === false) {
                 $this->failWrite('Gagal menyetujui Purchase Order.');
             }
 
+            $this->recordPurchaseOrderApprovalEvent($orderId, $tenant, 'approved', 'pending', 'approved', $userId, null);
             $recipientUserId = (int) ($order['created_by'] ?? 0);
             $orderNumber = (string) ($order['order_number'] ?? $order['po_number'] ?? $orderId);
 
             return true;
         });
 
-        // Notification delivery must never roll back a successfully approved PO.
         if ($approved && $recipientUserId > 0 && $recipientUserId !== $userId) {
             try {
                 (new NotificationService())->createForUser([
@@ -524,6 +564,66 @@ class ProcurementService
     }
 
     /**
+     * Tolak PO pending dengan alasan wajib untuk jejak audit.
+     */
+    public function rejectPurchaseOrder(int $orderId, string $reason, int $userId): bool
+    {
+        $reason = trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw DomainException::validation('Alasan penolakan Purchase Order wajib diisi (maksimal 500 karakter).');
+        }
+
+        $tenant = $this->currentTenant();
+        return $this->transactional(function () use ($orderId, $reason, $userId, $tenant): bool {
+            $order = $this->lockOrder($orderId, $tenant);
+            if (($order['status'] ?? null) !== 'pending') {
+                throw DomainException::conflict('Hanya Purchase Order berstatus menunggu persetujuan yang dapat ditolak.');
+            }
+
+            $this->lockItems($orderId);
+            $updated = $this->purchaseOrderModel->update($orderId, [
+                'status' => 'rejected',
+                'updated_by' => $userId,
+            ]);
+            if ($updated === false) {
+                $this->failWrite('Gagal menolak Purchase Order.');
+            }
+
+            $this->recordPurchaseOrderApprovalEvent($orderId, $tenant, 'rejected', 'pending', 'rejected', $userId, $reason);
+            return true;
+        });
+    }
+
+    /**
+     * Simpan ledger status persetujuan di transaksi yang sama dengan perubahan PO.
+     */
+    private function recordPurchaseOrderApprovalEvent(
+        int $orderId,
+        array $tenant,
+        string $eventType,
+        string $fromStatus,
+        string $toStatus,
+        int $actorId,
+        ?string $reason
+    ): void {
+        $inserted = $this->db->table('purchase_order_approval_events')->insert([
+            'purchase_order_id' => $orderId,
+            'organization_id' => $tenant['organization_id'],
+            'organization_unit_id' => $tenant['organization_unit_id'],
+            'event_type' => $eventType,
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+            'actor_id' => $actorId,
+            'reason' => $reason,
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        if ($inserted === false) {
+            throw new RuntimeException('Gagal menyimpan riwayat persetujuan Purchase Order.');
+        }
+    }
+
+    /**
      * Close the unreceived remainder of an approved/partially received PO.
      * Posted GR history is retained; draft GR reservations must be released first.
      */
@@ -537,7 +637,7 @@ class ProcurementService
 
         return $this->transactional(function () use ($orderId, $reason, $userId, $tenant): bool {
             $order = $this->lockOrder($orderId, $tenant);
-            if (!in_array((string) ($order['status'] ?? ''), ['draft', 'approved', 'ordered', 'partial'], true)) {
+            if (!in_array((string) ($order['status'] ?? ''), ['draft', 'pending', 'rejected', 'approved', 'ordered', 'partial'], true)) {
                 throw DomainException::conflict('Purchase Order ini sudah selesai atau dibatalkan.');
             }
             $this->lockItems($orderId);
