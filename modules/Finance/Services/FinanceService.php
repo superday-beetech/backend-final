@@ -481,13 +481,36 @@ class FinanceService
             throw new RuntimeException('Alokasi pembayaran invoice tidak ditemukan setelah transaksi berhasil.');
         }
 
+        $invoice = $this->db->table('purchase_invoices')
+            ->select('total_amount')
+            ->where('id', $invoiceId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()->getRowArray();
+        $paid = $this->db->table('supplier_payment_allocations')
+            ->selectSum('allocated_amount', 'total')
+            ->where('purchase_invoice_id', $invoiceId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('voided_at', null)->get()->getRowArray();
+        $credits = $this->db->table('purchase_return_invoice_allocations')
+            ->selectSum('credit_amount', 'total')
+            ->where('purchase_invoice_id', $invoiceId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()->getRowArray();
+        $outstanding = bcsub(
+            bcsub((string) ($invoice['total_amount'] ?? '0.00'), (string) ($paid['total'] ?? '0.00'), 2),
+            (string) ($credits['total'] ?? '0.00'), 2
+        );
+
         return [
             'payment_id' => (int) $result['payment_id'],
             'payment_number' => (string) $result['payment_number'],
             'allocation_id' => (int) $allocation['id'],
             'invoice_id' => $invoiceId,
             'allocated_amount' => (string) $allocation['allocated_amount'],
-            'outstanding_amount' => $this->getOutstanding('purchase_invoice', $invoiceId)['outstanding_amount'] ?? null,
+            'outstanding_amount' => bccomp($outstanding, '0.00', 2) > 0 ? $outstanding : '0.00',
         ];
     }
 
