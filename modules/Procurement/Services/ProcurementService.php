@@ -650,10 +650,25 @@ class ProcurementService
                 ->get()->getRowArray();
 
             if ($next) {
-                $this->db->table('purchase_order_workflow_steps')
+                $promoted = $this->db->table('purchase_order_workflow_steps')
                     ->where('id', (int) $next['id'])
+                    ->where('purchase_order_id', $orderId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('workflow_round', (int) $current['workflow_round'])
                     ->where('status', 'queued')
                     ->update(['status' => 'waiting', 'updated_at' => $now]);
+
+                // A workflow must never advance its PO header while the next
+                // step remains queued. Treat a lost/competing transition as a
+                // conflict so the whole transaction (including this approval)
+                // is rolled back instead of leaving an unprocessable PO.
+                if ($promoted === false || $this->db->affectedRows() !== 1) {
+                    throw DomainException::conflict(
+                        'Tahap persetujuan berikutnya berubah secara bersamaan. Muat ulang data PO.'
+                    );
+                }
+
                 $toStatus = 'pending';
             } else {
                 $toStatus = 'approved';
