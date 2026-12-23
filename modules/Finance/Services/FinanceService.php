@@ -258,48 +258,21 @@ class FinanceService
 
         $this->db->transBegin();
         try {
-            if ($idempotencyKey !== '') {
-                $existingPayment = $this->db->table('supplier_payments')
-                    ->where('organization_id', $tenant['organization_id'])
-                    ->where('organization_unit_id', $tenant['organization_unit_id'])
-                    ->where('idempotency_key', $idempotencyKey)
-                    ->get()->getRowArray();
-                if ($existingPayment) {
-                    if (($existingPayment['status'] ?? 'posted') !== 'posted') {
-                        throw new RuntimeException('Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.');
-                    }
-                    $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
-                        && bccomp((string) $existingPayment['amount'], $paymentAmount, 2) === 0
-                        && (string) $existingPayment['payment_date'] === $paymentDate
-                        && (string) $existingPayment['payment_method'] === $paymentMethod
-                        && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''));
-                    if (!$samePayload) {
-                        throw new RuntimeException('Kunci idempotensi sudah digunakan untuk pembayaran supplier yang berbeda.');
-                    }
-                    $existingAllocations = $this->db->table('supplier_payment_allocations')
-                        ->where('supplier_payment_id', (int) $existingPayment['id'])
-                        ->where('organization_id', $tenant['organization_id'])
-                        ->where('organization_unit_id', $tenant['organization_unit_id'])
-                        ->orderBy('purchase_invoice_id')->get()->getResultArray();
-                    if (count($existingAllocations) !== count($normalized)) {
-                        throw new RuntimeException('Kunci idempotensi sudah digunakan dengan susunan alokasi invoice yang berbeda.');
-                    }
-                    foreach ($existingAllocations as $existingAllocation) {
-                        $expected = $normalized[(int) $existingAllocation['purchase_invoice_id']] ?? null;
-                        if ($expected === null || bccomp((string) $existingAllocation['allocated_amount'], $expected, 2) !== 0) {
-                            throw new RuntimeException('Kunci idempotensi sudah digunakan dengan nominal alokasi yang berbeda.');
-                        }
-                    }
-                    $this->completeTransaction();
-                    return [
-                        'payment_id' => (int) $existingPayment['id'],
-                        'payment_number' => (string) $existingPayment['payment_number'],
-                        'amount' => $paymentAmount,
-                        'allocated_amount' => $allocatedTotal,
-                        'advance_amount' => $advanceAmount,
-                        'allocations' => $existingAllocations,
-                    ];
-                }
+            $existingPayment = $this->findIdempotentSupplierPayment(
+                $tenant,
+                $idempotencyKey,
+                $supplierId,
+                $paymentAmount,
+                $paymentDate,
+                $paymentMethod,
+                trim((string) ($data['reference_number'] ?? '')),
+                $normalized,
+                $allocatedTotal,
+                $advanceAmount
+            );
+            if ($existingPayment !== null) {
+                $this->completeTransaction();
+                return $existingPayment;
             }
             $allocationRows = [];
             foreach ($normalized as $invoiceId => $amount) {
@@ -452,8 +425,104 @@ class FinanceService
             ];
         } catch (Throwable $e) {
             $this->db->transRollback();
+
+            // A concurrent request can win the unique idempotency-key insert
+            // after this transaction's initial snapshot read. Re-read only
+            // after rollback so a committed winner can be returned safely.
+            $replayedPayment = $this->findIdempotentSupplierPayment(
+                $tenant,
+                $idempotencyKey,
+                $supplierId,
+                $paymentAmount,
+                $paymentDate,
+                $paymentMethod,
+                trim((string) ($data['reference_number'] ?? '')),
+                $normalized,
+                $allocatedTotal,
+                $advanceAmount
+            );
+            if ($replayedPayment !== null) {
+                return $replayedPayment;
+            }
+
             throw $e;
         }
+    }
+
+    /**
+     * Resolve an existing supplier payment for an idempotent request.
+     * Returns null when no committed payment owns this key.
+     */
+    private function findIdempotentSupplierPayment(
+        array $tenant,
+        string $idempotencyKey,
+        int $supplierId,
+        string $paymentAmount,
+        string $paymentDate,
+        string $paymentMethod,
+        string $referenceNumber,
+        array $normalized,
+        string $allocatedTotal,
+        string $advanceAmount
+    ): ?array {
+        $existingPayment = $this->db->table('supplier_payments')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('idempotency_key', $idempotencyKey)
+            ->get()->getRowArray();
+
+        if (!$existingPayment) {
+            return null;
+        }
+        if (($existingPayment['status'] ?? 'posted') !== 'posted') {
+            throw new RuntimeException(
+                'Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.'
+            );
+        }
+
+        $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
+            && bccomp((string) $existingPayment['amount'], $paymentAmount, 2) === 0
+            && (string) $existingPayment['payment_date'] === $paymentDate
+            && (string) $existingPayment['payment_method'] === $paymentMethod
+            && (string) ($existingPayment['reference_number'] ?? '') === $referenceNumber;
+        if (!$samePayload) {
+            throw new RuntimeException(
+                'Kunci idempotensi sudah digunakan untuk pembayaran supplier yang berbeda.'
+            );
+        }
+
+        $existingAllocations = $this->db->table('supplier_payment_allocations')
+            ->where('supplier_payment_id', (int) $existingPayment['id'])
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->orderBy('purchase_invoice_id')
+            ->get()->getResultArray();
+
+        if (count($existingAllocations) !== count($normalized)) {
+            throw new RuntimeException(
+                'Kunci idempotensi sudah digunakan dengan susunan alokasi invoice yang berbeda.'
+            );
+        }
+        foreach ($existingAllocations as $existingAllocation) {
+            $expected = $normalized[(int) $existingAllocation['purchase_invoice_id']] ?? null;
+            if (
+                $expected === null
+                || bccomp((string) $existingAllocation['allocated_amount'], $expected, 2) !== 0
+            ) {
+                throw new RuntimeException(
+                    'Kunci idempotensi sudah digunakan dengan nominal alokasi yang berbeda.'
+                );
+            }
+        }
+
+        return [
+            'payment_id' => (int) $existingPayment['id'],
+            'payment_number' => (string) $existingPayment['payment_number'],
+            'amount' => $paymentAmount,
+            'allocated_amount' => $allocatedTotal,
+            'advance_amount' => $advanceAmount,
+            'allocations' => $existingAllocations,
+        ];
     }
 
 
