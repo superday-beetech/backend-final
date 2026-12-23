@@ -20,6 +20,7 @@ CodeIgniter\Boot::bootConsole($pathsConfig);
 
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000001_CreatePurchaseOrderApprovalEvents.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000002_AddPurchaseOrderApprovalOrderForeignKey.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000003_CreatePurchaseOrderWorkflowSteps.php';
 
 $migration = new Modules\Core\Database\Migrations\CreatePurchaseOrderApprovalEvents();
 $migration->up();
@@ -28,6 +29,10 @@ $migration->up();
 $foreignKeyMigration = new Modules\Core\Database\Migrations\AddPurchaseOrderApprovalOrderForeignKey();
 $foreignKeyMigration->up();
 $foreignKeyMigration->up();
+
+$workflowMigration = new Modules\\Core\\Database\\Migrations\\CreatePurchaseOrderWorkflowSteps();
+$workflowMigration->up();
+$workflowMigration->up();
 
 $apps = Config\Database::connect('apps');
 if (!$apps->tableExists('purchase_order_approval_events')) {
@@ -100,4 +105,62 @@ if (!$cancelEvent || $cancelEvent['event_type'] !== 'cancelled' || $cancelEvent[
 }
 $apps->table('purchase_order_approval_events')->where('id', $cancelEventId)->delete();
 
-echo "Purchase order approval migrations, idempotency, foreign key, and cancellation audit ledger verified on MySQL.\n";
+if (!$apps->tableExists('purchase_order_workflow_configs') || !$apps->tableExists('purchase_order_workflow_steps')) {
+    throw new RuntimeException('Configurable purchase order workflow tables were not created.');
+}
+foreach (['workflow_round', 'step_order', 'step_key', 'step_label', 'status', 'actor_id', 'acted_at', 'reason'] as $field) {
+    if (!$apps->fieldExists($field, 'purchase_order_workflow_steps')) {
+        throw new RuntimeException("Missing purchase_order_workflow_steps.{$field}.");
+    }
+}
+$configJson = json_encode([
+    ['key' => 'approve', 'label' => 'Persetujuan Awal'],
+    ['key' => 'review', 'label' => 'Review'],
+    ['key' => 'final_approve', 'label' => 'Persetujuan Akhir'],
+], JSON_THROW_ON_ERROR);
+$apps->table('purchase_order_workflow_configs')->insert([
+    'organization_id' => (int) $order['organization_id'],
+    'organization_unit_id' => (int) $order['organization_unit_id'],
+    'workflow_name' => 'CI sequential workflow',
+    'steps_json' => $configJson,
+    'is_active' => 1,
+    'created_at' => date('Y-m-d H:i:s'),
+    'updated_at' => date('Y-m-d H:i:s'),
+]);
+$configId = (int) $apps->insertID();
+$config = $apps->table('purchase_order_workflow_configs')->where('id', $configId)->get()->getRowArray();
+if (!$config || count(json_decode((string) $config['steps_json'], true, 512, JSON_THROW_ON_ERROR)) !== 3) {
+    throw new RuntimeException('Three-stage unit workflow configuration was not persisted.');
+}
+$workflowIds = [];
+foreach ([
+    ['approve', 'Persetujuan Awal', 'waiting'],
+    ['review', 'Review', 'queued'],
+    ['final_approve', 'Persetujuan Akhir', 'queued'],
+] as $index => $step) {
+    $apps->table('purchase_order_workflow_steps')->insert([
+        'purchase_order_id' => (int) $order['id'],
+        'organization_id' => (int) $order['organization_id'],
+        'organization_unit_id' => (int) $order['organization_unit_id'],
+        'workflow_config_id' => $configId,
+        'workflow_round' => 900,
+        'step_order' => $index + 1,
+        'step_key' => $step[0],
+        'step_label' => $step[1],
+        'status' => $step[2],
+        'created_at' => date('Y-m-d H:i:s'),
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+    $workflowIds[] = (int) $apps->insertID();
+}
+$persistedSteps = $apps->table('purchase_order_workflow_steps')
+    ->where('purchase_order_id', (int) $order['id'])
+    ->where('workflow_round', 900)
+    ->orderBy('step_order', 'ASC')->get()->getResultArray();
+if (count($persistedSteps) !== 3 || $persistedSteps[0]['status'] !== 'waiting' || $persistedSteps[1]['status'] !== 'queued' || $persistedSteps[2]['step_key'] !== 'final_approve') {
+    throw new RuntimeException('Sequential workflow snapshot was not persisted in the required order.');
+}
+$apps->table('purchase_order_workflow_steps')->whereIn('id', $workflowIds)->delete();
+$apps->table('purchase_order_workflow_configs')->where('id', $configId)->delete();
+
+echo "Purchase order approval audit and configurable sequential workflow migrations, idempotency, foreign key, and three-stage snapshot verified on MySQL.\n";
