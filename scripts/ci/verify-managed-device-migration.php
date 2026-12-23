@@ -6,17 +6,17 @@ define('FCPATH', dirname(__DIR__, 2) . DIRECTORY_SEPARATOR);
 chdir(FCPATH);
 defined('SUPPORTPATH') || define('SUPPORTPATH', FCPATH . 'tests' . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR);
 require FCPATH . 'app/Config/Paths.php';
-$pathsConfig = new Config\\Paths();
+$pathsConfig = new Config\Paths();
 require $pathsConfig->systemDirectory . '/Boot.php';
 if (!defined('ENVIRONMENT')) define('ENVIRONMENT', 'testing');
-CodeIgniter\\Boot::bootConsole($pathsConfig);
+CodeIgniter\Boot::bootConsole($pathsConfig);
 
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000003_CreateManagedDevices.php';
-$migration = new Modules\\Core\\Database\\Migrations\\CreateManagedDevices();
+$migration = new Modules\Core\Database\Migrations\CreateManagedDevices();
 $migration->up();
 $migration->up();
 
-$apps = Config\\Database::connect('apps');
+$apps = Config\Database::connect('apps');
 foreach (['organization_id', 'unit_id', 'device_key_hash', 'status', 'capabilities', 'network', 'last_seen_at'] as $field) {
     if (!$apps->fieldExists($field, 'managed_devices')) throw new RuntimeException('managed_devices.' . $field . ' missing.');
 }
