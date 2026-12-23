@@ -103,6 +103,9 @@ jobs:
       - name: Verify terminal printer configuration migration and stale-write protection
         run: php scripts/ci/verify-printer-device-migration.php
 
+      - name: Verify managed device registry and audit migration
+        run: php scripts/ci/verify-managed-device-migration.php
+
       - name: Verify purchase return settlement migration and ledger preservation
         run: php scripts/ci/verify-purchase-return-settlement-migration.php
 
