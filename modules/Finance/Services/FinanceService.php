@@ -96,25 +96,26 @@ class FinanceService
 
         $this->db->transBegin();
         try {
-            $existingPayment = $this->db->table('supplier_payments')
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->where('idempotency_key', $idempotencyKey)
-                ->get()->getRowArray();
-            if ($existingPayment) {
-                if (($existingPayment['status'] ?? 'posted') !== 'posted') {
-                    throw new RuntimeException('Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.');
-                }
-                $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
-                    && bccomp((string) $existingPayment['amount'], $amount, 2) === 0
-                    && (string) $existingPayment['payment_date'] === (string) $data['payment_date']
-                    && (string) $existingPayment['payment_method'] === trim((string) $data['payment_method'])
-                    && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''));
-                if (!$samePayload) {
-                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload pembayaran yang berbeda.');
-                }
+            $paymentDate = (string) $data['payment_date'];
+            $paymentMethod = trim((string) $data['payment_method']);
+            $referenceNumber = trim((string) ($data['reference_number'] ?? ''));
+            $paymentNotes = trim((string) ($data['notes'] ?? ''));
+            $existingPayment = $this->findIdempotentSupplierPayment(
+                $tenant,
+                $idempotencyKey,
+                $supplierId,
+                $amount,
+                $paymentDate,
+                $paymentMethod,
+                $referenceNumber,
+                $paymentNotes,
+                [],
+                '0.00',
+                $amount
+            );
+            if ($existingPayment !== null) {
                 $this->completeTransaction();
-                return (int) $existingPayment['id'];
+                return (int) $existingPayment['payment_id'];
             }
 
             $supplier = $this->db->table('suppliers')
@@ -184,6 +185,24 @@ class FinanceService
             return $paymentId;
         } catch (Throwable $e) {
             $this->db->transRollback();
+
+            $replayedPayment = $this->findIdempotentSupplierPayment(
+                $tenant,
+                $idempotencyKey,
+                $supplierId,
+                $amount,
+                (string) $data['payment_date'],
+                trim((string) $data['payment_method']),
+                trim((string) ($data['reference_number'] ?? '')),
+                trim((string) ($data['notes'] ?? '')),
+                [],
+                '0.00',
+                $amount
+            );
+            if ($replayedPayment !== null) {
+                return (int) $replayedPayment['payment_id'];
+            }
+
             throw $e;
         }
     }
