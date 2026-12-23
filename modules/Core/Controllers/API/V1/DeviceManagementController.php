@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Controllers\\API\\V1;
+namespace Modules\Core\Controllers\API\V1;
 
-use App\\Core\\ApiController;
-use CodeIgniter\\HTTP\\ResponseInterface;
-use Config\\Database;
+use App\Core\ApiController;
+use CodeIgniter\HTTP\ResponseInterface;
+use Config\Database;
 use InvalidArgumentException;
-use Modules\\Core\\Services\\OrganizationContextService;
+use Modules\Core\Services\OrganizationContextService;
 use Throwable;
 
 final class DeviceManagementController extends ApiController
@@ -68,7 +68,7 @@ final class DeviceManagementController extends ApiController
                 [$scope['organization_id'], $scope['unit_id'], $hash, $name, $type, mb_substr((string) ($data['platform'] ?? ''), 0, 120), mb_substr((string) ($data['browser'] ?? ''), 0, 120), json_encode($capabilities, JSON_THROW_ON_ERROR), json_encode($network, JSON_THROW_ON_ERROR), $now, $scope['user_id'], $now, $now]
             );
             $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->get()->getRowArray();
-            if (!$row) throw new \\RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
+            if (!$row) throw new \RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
             return $this->apiOk($this->present($row), 'Perangkat terdaftar dan menunggu persetujuan admin.');
         } catch (InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
@@ -135,7 +135,7 @@ final class DeviceManagementController extends ApiController
             if (!is_string($status) || !in_array($status, self::STATUSES, true)) throw new InvalidArgumentException('Status perangkat tidak valid.');
             if (mb_strlen($reason) > 255) throw new InvalidArgumentException('Alasan maksimal 255 karakter.');
             $db = Database::connect('apps');
-            if (!$db->transBegin()) throw new \\RuntimeException('Transaksi status perangkat gagal dimulai.');
+            if (!$db->transBegin()) throw new \RuntimeException('Transaksi status perangkat gagal dimulai.');
             $active = true;
             $row = $db->query('SELECT * FROM managed_devices WHERE id = ? AND organization_id = ? AND unit_id = ? FOR UPDATE', [$id, $scope['organization_id'], $scope['unit_id']])->getRowArray();
             if (!$row) { $db->transRollback(); $active = false; return $this->apiFail('Perangkat tidak ditemukan.', 404); }
@@ -156,7 +156,7 @@ final class DeviceManagementController extends ApiController
                     'to_status' => $status, 'reason' => $reason !== '' ? $reason : null,
                 ]);
             }
-            if ($db->transStatus() === false || !$db->transCommit()) throw new \\RuntimeException('Perubahan status perangkat gagal disimpan.');
+            if ($db->transStatus() === false || !$db->transCommit()) throw new \RuntimeException('Perubahan status perangkat gagal disimpan.');
             $active = false;
             return $this->apiOk(['id' => $id, 'status' => $status], 'Status perangkat berhasil diperbarui.');
         } catch (InvalidArgumentException $e) {
