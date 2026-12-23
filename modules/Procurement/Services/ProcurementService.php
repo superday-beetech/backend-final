@@ -696,6 +696,27 @@ class ProcurementService
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->get()->getRowArray();
             $activeRound = (int) ($roundRow['current_round'] ?? 0);
+            if ($activeRound < 1) {
+                // Keep legacy pending POs rejectable after workflow rollout.
+                $now = date('Y-m-d H:i:s');
+                $inserted = $this->db->table('purchase_order_workflow_steps')->insert([
+                    'purchase_order_id' => $orderId,
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'workflow_config_id' => null,
+                    'workflow_round' => 1,
+                    'step_order' => 1,
+                    'step_key' => 'final_approve',
+                    'step_label' => 'Persetujuan Akhir (Legacy)',
+                    'status' => 'waiting',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                if ($inserted === false) {
+                    throw new RuntimeException('Gagal menyiapkan tahap persetujuan untuk PO lama.');
+                }
+                $activeRound = 1;
+            }
             $current = $activeRound > 0
                 ? $this->db->query(
                     "SELECT * FROM purchase_order_workflow_steps
@@ -710,13 +731,16 @@ class ProcurementService
             }
 
             $now = date('Y-m-d H:i:s');
-            $this->db->table('purchase_order_workflow_steps')
+            $stepUpdate = $this->db->table('purchase_order_workflow_steps')
                 ->where('id', (int) $current['id'])
                 ->where('status', 'waiting')
                 ->update([
                     'status' => 'rejected', 'actor_id' => $userId,
                     'acted_at' => $now, 'reason' => $reason, 'updated_at' => $now,
                 ]);
+            if ($stepUpdate === false || $this->db->affectedRows() !== 1) {
+                throw DomainException::conflict('Tahap persetujuan sudah diproses oleh pengguna lain. Muat ulang data PO.');
+            }
             $this->db->table('purchase_order_workflow_steps')
                 ->where('purchase_order_id', $orderId)
                 ->where('organization_id', $tenant['organization_id'])
