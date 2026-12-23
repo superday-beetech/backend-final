@@ -625,6 +625,9 @@ class ProcurementService
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan. Ajukan ulang PO atau periksa konfigurasi workflow.');
             }
+            $this->assertWorkflowActorIsNew(
+                $orderId, (int) $current['workflow_round'], $userId, $tenant
+            );
 
             $now = date('Y-m-d H:i:s');
             $stepUpdate = $this->db->table('purchase_order_workflow_steps')
@@ -734,6 +737,9 @@ class ProcurementService
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan.');
             }
+            $this->assertWorkflowActorIsNew(
+                $orderId, (int) $current['workflow_round'], $userId, $tenant
+            );
 
             $now = date('Y-m-d H:i:s');
             $stepUpdate = $this->db->table('purchase_order_workflow_steps')
@@ -765,6 +771,33 @@ class ProcurementService
             );
             return true;
         });
+    }
+
+    /**
+     * Each sequential approval stage must be completed by a different staff
+     * member. RBAC may later narrow who can act, but it must not collapse the
+     * maker/checker/reviewer separation in the business workflow.
+     */
+    private function assertWorkflowActorIsNew(
+        int $orderId,
+        int $workflowRound,
+        int $userId,
+        array $tenant
+    ): void {
+        $priorAction = $this->db->table('purchase_order_workflow_steps')
+            ->select('id')
+            ->where('purchase_order_id', $orderId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('workflow_round', $workflowRound)
+            ->where('actor_id', $userId)
+            ->whereIn('status', ['approved', 'rejected'])
+            ->limit(1)->get()->getRowArray();
+        if ($priorAction) {
+            throw DomainException::conflict(
+                'Staf yang sama tidak dapat memproses lebih dari satu tahap pada workflow PO yang sama.'
+            );
+        }
     }
 
     /**
