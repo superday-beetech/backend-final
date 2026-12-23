@@ -1225,10 +1225,47 @@ final class PurchaseInvoiceService
         $total = (string) ($invoice['total'] ?? '0.00');
         $allocated = (string) ($paid['total'] ?? '0.00');
         $credit = (string) ($returns['total'] ?? '0.00');
-        $outstanding = bcsub(bcsub($total, $allocated, 2), $credit, 2);
-        if (bccomp($outstanding, '0', 2) < 0) {
-            $outstanding = '0.00';
-        }
+
+        // Calculate outstanding per invoice so an over-credit or overpayment
+        // on one invoice cannot silently offset another invoice's debt.
+        $outstandingRow = $this->db->query(
+            "SELECT COALESCE(SUM(GREATEST(
+                pi.total_amount - COALESCE(payment_totals.paid_amount, 0)
+                    - COALESCE(return_totals.credit_amount, 0),
+                0
+             )), 0) AS outstanding
+             FROM purchase_invoices pi
+             LEFT JOIN (
+                SELECT spa.purchase_invoice_id, SUM(spa.allocated_amount) AS paid_amount
+                FROM supplier_payment_allocations spa
+                INNER JOIN supplier_payments sp
+                    ON sp.id = spa.supplier_payment_id
+                   AND sp.organization_id = spa.organization_id
+                   AND sp.organization_unit_id = spa.organization_unit_id
+                WHERE spa.organization_id = ? AND spa.organization_unit_id = ?
+                  AND spa.voided_at IS NULL AND sp.status = 'posted'
+                GROUP BY spa.purchase_invoice_id
+             ) payment_totals ON payment_totals.purchase_invoice_id = pi.id
+             LEFT JOIN (
+                SELECT pra.purchase_invoice_id, SUM(pra.credit_amount) AS credit_amount
+                FROM purchase_return_invoice_allocations pra
+                INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
+                INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                   AND pr.organization_id = pra.organization_id
+                   AND pr.organization_unit_id = pra.organization_unit_id
+                WHERE pra.organization_id = ? AND pra.organization_unit_id = ?
+                  AND pr.status = 'posted'
+                GROUP BY pra.purchase_invoice_id
+             ) return_totals ON return_totals.purchase_invoice_id = pi.id
+             WHERE pi.supplier_id = ? AND pi.organization_id = ? AND pi.organization_unit_id = ?
+               AND pi.status = 'posted' AND pi.deleted_at IS NULL",
+            [
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $tenant['organization_id'], $tenant['organization_unit_id'],
+                $supplierId, $tenant['organization_id'], $tenant['organization_unit_id'],
+            ]
+        )->getRowArray();
+        $outstanding = (string) ($outstandingRow['outstanding'] ?? '0.00');
         return [
             'supplier_id' => $supplierId,
             'supplier_name' => $supplier['name'],
