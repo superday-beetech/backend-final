@@ -69,6 +69,7 @@ echo "Target databases: cakra + cakra_apps\n";
 echo "Applying generic inventory transfer and ledger migrations...\n";
 
 (new Modules\Core\Database\Migrations\AddNonStockPurchaseInvoiceLines())->up();
+(new Modules\Core\Database\Migrations\AddNonStockPurchaseInvoiceLines())->up(); // Verify canonical and repeat-run idempotence.
 (new Modules\Core\Database\Migrations\ExpandReceiptCostPrecision())->up();
 (new Modules\Core\Database\Migrations\ExpandPurchaseInvoiceQuantityPrecision())->up();
 (new Modules\Core\Database\Migrations\CreatePurchaseReturnInvoiceCredits())->up();
