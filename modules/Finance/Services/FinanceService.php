@@ -266,6 +266,7 @@ class FinanceService
                 $paymentDate,
                 $paymentMethod,
                 trim((string) ($data['reference_number'] ?? '')),
+                trim((string) ($data['notes'] ?? '')),
                 $normalized,
                 $allocatedTotal,
                 $advanceAmount
@@ -437,6 +438,7 @@ class FinanceService
                 $paymentDate,
                 $paymentMethod,
                 trim((string) ($data['reference_number'] ?? '')),
+                trim((string) ($data['notes'] ?? '')),
                 $normalized,
                 $allocatedTotal,
                 $advanceAmount
@@ -461,6 +463,7 @@ class FinanceService
         string $paymentDate,
         string $paymentMethod,
         string $referenceNumber,
+        string $notes,
         array $normalized,
         string $allocatedTotal,
         string $advanceAmount
@@ -484,7 +487,8 @@ class FinanceService
             && bccomp((string) $existingPayment['amount'], $paymentAmount, 2) === 0
             && (string) $existingPayment['payment_date'] === $paymentDate
             && (string) $existingPayment['payment_method'] === $paymentMethod
-            && (string) ($existingPayment['reference_number'] ?? '') === $referenceNumber;
+            && (string) ($existingPayment['reference_number'] ?? '') === $referenceNumber
+            && trim((string) ($existingPayment['notes'] ?? '')) === $notes;
         if (!$samePayload) {
             throw new RuntimeException(
                 'Kunci idempotensi sudah digunakan untuk pembayaran supplier yang berbeda.'
