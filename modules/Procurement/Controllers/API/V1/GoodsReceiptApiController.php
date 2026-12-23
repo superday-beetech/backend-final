@@ -341,6 +341,22 @@ class GoodsReceiptApiController extends ApiController
                       WHERE gri.goods_receipt_id = gr.id) AS item_count',
                     false
                 )
+                ->select(
+                    "(SELECT GROUP_CONCAT(
+                        CONCAT(unit_totals.total_qty, ' ', COALESCE(NULLIF(u.abbreviation, ''), u.name, 'unit'))
+                        ORDER BY COALESCE(u.abbreviation, u.name)
+                        SEPARATOR ' · '
+                    )
+                    FROM (
+                        SELECT gri.unit_id, SUM(gri.quantity_received) AS total_qty
+                        FROM goods_receipt_items gri
+                        WHERE gri.goods_receipt_id = gr.id
+                        GROUP BY gri.unit_id
+                    ) unit_totals
+                    LEFT JOIN units u ON u.id = unit_totals.unit_id
+                    ) AS quantity_summary",
+                    false
+                )
                 ->join(
                     'purchase_orders po',
                     'po.id = gr.purchase_order_id
