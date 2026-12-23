@@ -502,9 +502,10 @@ class ProcurementService
 
             $allowedKeys = ['approve', 'review', 'final_approve'];
             $roundRow = $this->db->query(
-                'SELECT COALESCE(MAX(workflow_round), 0) AS current_round
+                'SELECT workflow_round AS current_round
                  FROM purchase_order_workflow_steps
-                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ? FOR UPDATE',
+                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
+                 ORDER BY workflow_round DESC LIMIT 1 FOR UPDATE',
                 [$orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $round = (int) ($roundRow['current_round'] ?? 0) + 1;
