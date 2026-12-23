@@ -69,6 +69,15 @@ final class DeviceManagementController extends ApiController
             );
             $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->get()->getRowArray();
             if (!$row) throw new \RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
+            $db->table('managed_device_events')->insert([
+                'device_id' => (int) $row['id'],
+                'organization_id' => $scope['organization_id'],
+                'unit_id' => $scope['unit_id'],
+                'actor_id' => $scope['user_id'],
+                'event_type' => 'registration_requested',
+                'to_status' => (string) $row['status'],
+                'metadata' => json_encode(['platform' => $data['platform'] ?? null, 'browser' => $data['browser'] ?? null], JSON_THROW_ON_ERROR),
+            ]);
             return $this->apiOk($this->present($row), 'Perangkat terdaftar dan menunggu persetujuan admin.');
         } catch (InvalidArgumentException $e) {
             return $this->apiFail($e->getMessage(), 422);
