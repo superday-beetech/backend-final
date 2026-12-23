@@ -54,7 +54,7 @@ class PurchaseApiController extends ApiController
      * Header + item PO, dibatasi tenant. Dipakai bersama oleh detail/create/update/approve
      * agar bentuk response konsisten.
      */
-    private function loadOrderDetail(int $id, array $tenant): ?array
+    private function loadOrderDetail(int $id, array $tenant, bool $includeApprovalEvents = false): ?array
     {
         $order = $this->db->table('purchase_orders po')
             ->select([
@@ -159,14 +159,16 @@ class PurchaseApiController extends ApiController
             && $hasRemaining;
 
         $order['items'] = $items;
-        $order['approval_events'] = $this->db->table('purchase_order_approval_events')
-            ->where('purchase_order_id', $id)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->orderBy('created_at', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->get()
-            ->getResultArray();
+        if ($includeApprovalEvents) {
+            $order['approval_events'] = $this->db->table('purchase_order_approval_events')
+                ->where('purchase_order_id', $id)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->orderBy('created_at', 'ASC')
+                ->orderBy('id', 'ASC')
+                ->get()
+                ->getResultArray();
+        }
 
         return $order;
     }
@@ -331,7 +333,7 @@ class PurchaseApiController extends ApiController
         }
 
         try {
-            $order = $this->loadOrderDetail($id, $this->procurementService->currentTenant());
+            $order = $this->loadOrderDetail($id, $this->procurementService->currentTenant(), true);
 
             if ($order === null) {
                 return $this->respondError('Purchase Order tidak ditemukan.', 404);
@@ -379,7 +381,7 @@ class PurchaseApiController extends ApiController
             $orderId = $this->procurementService->createPurchaseOrder($data, $userId);
 
             return $this->apiOk(
-                $this->loadOrderDetail($orderId, $this->procurementService->currentTenant()),
+                $this->loadOrderDetail($orderId, $this->procurementService->currentTenant(), true),
                 'Purchase Order berhasil dibuat.',
                 201
             );
