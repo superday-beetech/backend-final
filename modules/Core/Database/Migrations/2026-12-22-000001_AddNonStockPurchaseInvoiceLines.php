@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 /**
  * Adds an explicitly non-stock purchase invoice mode.
@@ -95,7 +95,7 @@ final class AddNonStockPurchaseInvoiceLines extends Migration
         $expenseRows = (int) $apps->table('purchase_invoices')
             ->where('source_type', 'expense')->countAllResults();
         if ($expenseRows > 0) {
-            throw new \\RuntimeException('Tidak dapat rollback: masih ada invoice biaya non-persediaan.');
+            throw new \RuntimeException('Tidak dapat rollback: masih ada invoice biaya non-persediaan.');
         }
 
         $apps->query("DROP TRIGGER IF EXISTS trg_purchase_invoice_item_guard_insert");
