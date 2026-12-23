@@ -4973,6 +4973,7 @@ CREATE TABLE `managed_devices` (
   `organization_id` bigint unsigned NOT NULL,
   `unit_id` bigint unsigned NOT NULL,
   `device_key_hash` char(64) NOT NULL,
+  `device_token_hash` char(64) NOT NULL,
   `device_name` varchar(120) NOT NULL,
   `device_type` varchar(24) NOT NULL DEFAULT 'workstation',
   `platform` varchar(120) DEFAULT NULL,
