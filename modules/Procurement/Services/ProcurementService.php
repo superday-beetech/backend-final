@@ -900,6 +900,24 @@ class ProcurementService
                 throw DomainException::conflict('Hapus atau selesaikan seluruh draft Goods Receipt sebelum membatalkan sisa Purchase Order.');
             }
 
+            // Close every outstanding approval step in the same transaction.
+            // Otherwise a cancelled pending PO would still display an actionable
+            // "waiting" step in its approval history.
+            $closedSteps = $this->db->table('purchase_order_workflow_steps')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->whereIn('status', ['waiting', 'queued'])
+                ->update([
+                    'status' => 'skipped',
+                    'reason' => $reason,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+
+            if ($closedSteps === false) {
+                throw new RuntimeException('Gagal menutup tahap workflow Purchase Order.');
+            }
+
             $existingNotes = trim((string) ($order['notes'] ?? ''));
             $cancelNote = '[DIBATALKAN] ' . $reason;
             $notes = $existingNotes === '' ? $cancelNote : $existingNotes . PHP_EOL . $cancelNote;
