@@ -1197,8 +1197,13 @@ class FinanceService
                         - (
                             SELECT COALESCE(SUM(pra.credit_amount), 0)
                             FROM purchase_return_invoice_allocations pra
+                            INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
+                            INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                              AND pr.organization_id = pra.organization_id
+                              AND pr.organization_unit_id = pra.organization_unit_id
                             WHERE pra.purchase_invoice_id = pi.id
                               AND pra.organization_id = ? AND pra.organization_unit_id = ?
+                              AND pr.status = 'posted'
                         ),
                         0
                     )), 0)
