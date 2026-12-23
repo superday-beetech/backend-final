@@ -16,7 +16,7 @@ final class AddManagedDeviceNetworkAssignments extends Migration
             ADD COLUMN current_ip VARCHAR(45) DEFAULT NULL AFTER network,
             ADD COLUMN assigned_ip VARCHAR(45) DEFAULT NULL AFTER current_ip,
             ADD COLUMN ip_last_seen_at DATETIME DEFAULT NULL AFTER assigned_ip,
-            ADD KEY idx_managed_device_assigned_ip (organization_id, unit_id, assigned_ip),
+            ADD UNIQUE KEY uq_managed_device_assigned_ip (organization_id, unit_id, assigned_ip),
             ADD KEY idx_managed_device_current_ip (organization_id, unit_id, current_ip)");
     }
 
