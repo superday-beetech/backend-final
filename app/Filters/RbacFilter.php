@@ -132,7 +132,7 @@ final class RbacFilter implements FilterInterface
         $path   = $this->normalizePath((string) $request->getPath(), $cfg);
         /* $routed = service('router')->controllerName();
 
-        if (is_string($routed) && is_subclass_of(ltrim($routed, '\\'), \App\Libraries\DynamicRouterBase::class)) {
+        if (is_string($routed) && is_subclass_of(ltrim($routed, '\'), \App\Libraries\DynamicRouterBase::class)) {
             return null; // keputusan sepenuhnya di AccessChecker (registry, fail-closed)
         }
         if ($path === null) {
@@ -146,7 +146,7 @@ final class RbacFilter implements FilterInterface
 
         $routed = service('router')->controllerName();
 
-        if (is_string($routed) && is_subclass_of(ltrim($routed, '\\'), \App\Libraries\DynamicRouterBase::class)) {
+        if (is_string($routed) && is_subclass_of(ltrim($routed, '\'), \App\Libraries\DynamicRouterBase::class)) {
             return null; // keputusan sepenuhnya di AccessChecker (registry, fail-closed)
         }
 
@@ -249,7 +249,7 @@ final class RbacFilter implements FilterInterface
             $unitId = (int) ($context['unit']['id'] ?? 0);
             if ($organizationId < 1 || $unitId < 1) return 'device_scope_unavailable';
 
-            $row = \\Config\\Database::connect('apps')->table('managed_devices')
+            $row = \Config\Database::connect('apps')->table('managed_devices')
                 ->select('status')
                 ->where('organization_id', $organizationId)
                 ->where('unit_id', $unitId)
@@ -358,7 +358,7 @@ final class RbacFilter implements FilterInterface
         }
 
         // Karakter kontrol, '%' (sisa encoding / double-encoding), dan backslash.
-        if (preg_match('/[\x00-\x1F\x7F%\\\\]/', $raw) === 1) {
+        if (preg_match('/[\x00-\x1F\x7F%\\]/', $raw) === 1) {
             return null;
         }
 
