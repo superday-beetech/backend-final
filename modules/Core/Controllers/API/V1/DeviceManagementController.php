@@ -155,6 +155,32 @@ final class DeviceManagementController extends ApiController
         }
     }
 
+    public function events(int $id): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $rows = Database::connect('apps')->table('managed_device_events')
+                ->where('device_id', $id)
+                ->where('organization_id', $scope['organization_id'])
+                ->where('unit_id', $scope['unit_id'])
+                ->orderBy('created_at', 'DESC')->orderBy('id', 'DESC')
+                ->get(50)->getResultArray();
+            return $this->apiOk(['items' => array_map(static fn (array $row): array => [
+                'id' => (int) $row['id'],
+                'event_type' => (string) $row['event_type'],
+                'from_status' => $row['from_status'],
+                'to_status' => $row['to_status'],
+                'reason' => $row['reason'],
+                'actor_id' => $row['actor_id'] !== null ? (int) $row['actor_id'] : null,
+                'created_at' => $row['created_at'],
+            ], $rows)], 'Aktivitas perangkat berhasil dimuat.');
+        } catch (Throwable $e) {
+            log_message('error', '[DeviceManagementController::events] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat aktivitas perangkat.', 500);
+        }
+    }
+
     public function changeStatus(int $id): ResponseInterface
     {
         $db = null;
