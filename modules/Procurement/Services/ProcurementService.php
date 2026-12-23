@@ -38,9 +38,6 @@ class ProcurementService
     private const COST_SCALE  = 2;
     private const MONEY_SCALE = 2;
 
-    /** Aktifkan jika pembuat PO tidak boleh meng-approve PO-nya sendiri. */
-    protected bool $enforceSeparateApprover = true;
-
     protected $db;
 
     protected SupplierModel $supplierModel;
@@ -486,13 +483,13 @@ class ProcurementService
                 ->orderBy('id', 'DESC')
                 ->get()->getRowArray();
 
-            // Safe legacy default: one final approval step. Units can add any
-            // number of approve/review/final_approve steps in steps_json.
+            // A unit without an explicit workflow uses the single-operator
+            // path: one final approval action. Multi-staff organizations can
+            // configure multiple sequential steps; those retain maker/checker
+            // separation and distinct actors.
             $definitions = $config
                 ? json_decode((string) $config['steps_json'], true)
                 : [
-                    ['key' => 'approve', 'label' => 'Persetujuan Awal'],
-                    ['key' => 'review', 'label' => 'Review'],
                     ['key' => 'final_approve', 'label' => 'Persetujuan Akhir'],
                 ];
 
@@ -576,9 +573,6 @@ class ProcurementService
             if (($order['status'] ?? null) !== 'pending') {
                 throw DomainException::conflict('Hanya PO yang sedang menunggu persetujuan dapat diproses.');
             }
-            if ($this->enforceSeparateApprover && (int) ($order['created_by'] ?? 0) === $userId) {
-                throw DomainException::conflict('Pembuat Purchase Order tidak dapat menyetujui PO-nya sendiri.');
-            }
             if ($this->lockItems($orderId) === []) {
                 throw DomainException::conflict('Purchase Order tidak memiliki item.');
             }
@@ -612,6 +606,9 @@ class ProcurementService
                 }
                 $activeRound = 1;
             }
+            $this->assertMakerCheckerForMultiStepWorkflow(
+                $orderId, $activeRound, $userId, $order, $tenant
+            );
             $current = $activeRound > 0
                 ? $this->db->query(
                     "SELECT * FROM purchase_order_workflow_steps
@@ -693,9 +690,6 @@ class ProcurementService
             if (($order['status'] ?? null) !== 'pending') {
                 throw DomainException::conflict('Hanya PO yang sedang menunggu persetujuan dapat ditolak.');
             }
-            if ($this->enforceSeparateApprover && (int) ($order['created_by'] ?? 0) === $userId) {
-                throw DomainException::conflict('Pembuat Purchase Order tidak dapat menolak PO-nya sendiri.');
-            }
 
             $roundRow = $this->db->table('purchase_order_workflow_steps')
                 ->selectMax('workflow_round', 'current_round')
@@ -725,6 +719,9 @@ class ProcurementService
                 }
                 $activeRound = 1;
             }
+            $this->assertMakerCheckerForMultiStepWorkflow(
+                $orderId, $activeRound, $userId, $order, $tenant
+            );
             $current = $activeRound > 0
                 ? $this->db->query(
                     "SELECT * FROM purchase_order_workflow_steps
@@ -771,6 +768,35 @@ class ProcurementService
             );
             return true;
         });
+    }
+
+    /**
+     * One-step workflows are intentionally usable by a single operator.
+     * Maker/checker separation is enforced only when the unit has configured
+     * more than one approval stage.
+     *
+     * @param array<string, mixed> $order
+     * @param array{organization_id:int, organization_unit_id:int} $tenant
+     */
+    private function assertMakerCheckerForMultiStepWorkflow(
+        int $orderId,
+        int $workflowRound,
+        int $userId,
+        array $order,
+        array $tenant
+    ): void {
+        $stepCount = (int) $this->db->table('purchase_order_workflow_steps')
+            ->where('purchase_order_id', $orderId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('workflow_round', $workflowRound)
+            ->countAllResults();
+
+        if ($stepCount > 1 && (int) ($order['created_by'] ?? 0) === $userId) {
+            throw DomainException::conflict(
+                'Pembuat Purchase Order tidak dapat memproses persetujuan pada workflow multi-tahap.'
+            );
+        }
     }
 
     /**
