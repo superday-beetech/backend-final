@@ -69,6 +69,9 @@ jobs:
           mysql --host=127.0.0.1 --user=root cakra -e "CREATE TABLE tbl_settings (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, organization_id BIGINT UNSIGNED NULL, unit_id BIGINT UNSIGNED NULL, input_type VARCHAR(30) NOT NULL, options TEXT NULL, show_editor VARCHAR(10) NULL, label VARCHAR(191) NULL, value TEXT NULL, class VARCHAR(191) NULL, validation TEXT NULL, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME NULL, type VARCHAR(50) NULL, deleted TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;"
           sed -i "s/'hostname'     => 'localhost'/'hostname'     => '127.0.0.1'/g" app/Config/Database.php
 
+      - name: Verify managed device registry and audit migration
+        run: php scripts/ci/verify-managed-device-migration.php
+
       - name: Verify Purchase Order approval migration and audit ledger
         run: php scripts/ci/verify-purchase-order-approval-migration.php
 
@@ -102,9 +105,6 @@ jobs:
 
       - name: Verify terminal printer configuration migration and stale-write protection
         run: php scripts/ci/verify-printer-device-migration.php
-
-      - name: Verify managed device registry and audit migration
-        run: php scripts/ci/verify-managed-device-migration.php
 
       - name: Verify purchase return settlement migration and ledger preservation
         run: php scripts/ci/verify-purchase-return-settlement-migration.php
