@@ -53,6 +53,16 @@ final class CreatePurchaseOrderWorkflowSteps extends Migration
             $this->forge->addKey(['purchase_order_id', 'status', 'step_order'], false, false, 'idx_po_workflow_step_current');
             $this->forge->createTable('purchase_order_workflow_steps', true);
         }
+
+        $workflowTable = $this->db->query('SHOW CREATE TABLE purchase_order_workflow_steps')->getRowArray();
+        if (!str_contains((string) ($workflowTable['Create Table'] ?? ''), 'fk_po_workflow_step_order')) {
+            $this->db->query(
+                'ALTER TABLE purchase_order_workflow_steps
+                 ADD CONSTRAINT fk_po_workflow_step_order
+                 FOREIGN KEY (purchase_order_id) REFERENCES purchase_orders(id)
+                 ON DELETE RESTRICT ON UPDATE CASCADE'
+            );
+        }
     }
 
     public function down(): void
