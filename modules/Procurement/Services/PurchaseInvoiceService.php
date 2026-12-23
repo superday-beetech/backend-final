@@ -1172,26 +1172,56 @@ final class PurchaseInvoiceService
         if (!$supplier) {
             throw DomainException::notFound('Supplier tidak ditemukan.');
         }
+
         $invoice = $this->db->query(
-            "SELECT COALESCE(SUM(total_amount),0) AS total FROM purchase_invoices
+            "SELECT COALESCE(SUM(total_amount),0) AS total
+             FROM purchase_invoices
              WHERE supplier_id = ? AND organization_id = ? AND organization_unit_id = ?
                AND status = 'posted' AND deleted_at IS NULL",
             [$supplierId, $tenant['organization_id'], $tenant['organization_unit_id']]
         )->getRowArray();
+
+        // Only active allocations from posted payments reduce supplier AP.
         $paid = $this->db->query(
-            'SELECT COALESCE(SUM(spa.allocated_amount),0) AS total
+            "SELECT COALESCE(SUM(spa.allocated_amount),0) AS total
              FROM supplier_payment_allocations spa
-             INNER JOIN purchase_invoices pi ON pi.id = spa.purchase_invoice_id
-             WHERE pi.supplier_id = ? AND spa.organization_id = ? AND spa.organization_unit_id = ? AND pi.status = \'posted\'',
+             INNER JOIN supplier_payments sp
+                ON sp.id = spa.supplier_payment_id
+               AND sp.organization_id = spa.organization_id
+               AND sp.organization_unit_id = spa.organization_unit_id
+             INNER JOIN purchase_invoices pi
+                ON pi.id = spa.purchase_invoice_id
+               AND pi.organization_id = spa.organization_id
+               AND pi.organization_unit_id = spa.organization_unit_id
+             WHERE pi.supplier_id = ?
+               AND spa.organization_id = ? AND spa.organization_unit_id = ?
+               AND spa.voided_at IS NULL
+               AND sp.status = 'posted'
+               AND pi.status = 'posted' AND pi.deleted_at IS NULL",
             [$supplierId, $tenant['organization_id'], $tenant['organization_unit_id']]
         )->getRowArray();
+
+        // Return credits reduce AP only after the credit is posted and linked
+        // to a posted supplier invoice; unallocated/approved returns do not.
         $returns = $this->db->query(
-            "SELECT COALESCE(SUM(pr.total_amount),0) AS total
-             FROM purchase_returns pr
-             WHERE pr.supplier_id = ? AND pr.organization_id = ? AND pr.organization_unit_id = ?
-               AND pr.status IN ('approved','posted')",
+            "SELECT COALESCE(SUM(pra.credit_amount),0) AS total
+             FROM purchase_return_invoice_allocations pra
+             INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
+             INNER JOIN purchase_returns pr
+                ON pr.id = pri.purchase_return_id
+               AND pr.organization_id = pra.organization_id
+               AND pr.organization_unit_id = pra.organization_unit_id
+             INNER JOIN purchase_invoices pi
+                ON pi.id = pra.purchase_invoice_id
+               AND pi.organization_id = pra.organization_id
+               AND pi.organization_unit_id = pra.organization_unit_id
+             WHERE pr.supplier_id = ?
+               AND pra.organization_id = ? AND pra.organization_unit_id = ?
+               AND pr.status = 'posted'
+               AND pi.status = 'posted' AND pi.deleted_at IS NULL",
             [$supplierId, $tenant['organization_id'], $tenant['organization_unit_id']]
         )->getRowArray();
+
         $total = (string) ($invoice['total'] ?? '0.00');
         $allocated = (string) ($paid['total'] ?? '0.00');
         $credit = (string) ($returns['total'] ?? '0.00');
@@ -1200,9 +1230,12 @@ final class PurchaseInvoiceService
             $outstanding = '0.00';
         }
         return [
-            'supplier_id' => $supplierId, 'supplier_name' => $supplier['name'],
-            'posted_invoice_total' => $total, 'allocated_payment_total' => $allocated,
-            'approved_return_credit_total' => $credit, 'outstanding_amount' => $outstanding,
+            'supplier_id' => $supplierId,
+            'supplier_name' => $supplier['name'],
+            'posted_invoice_total' => $total,
+            'allocated_payment_total' => $allocated,
+            'approved_return_credit_total' => $credit,
+            'outstanding_amount' => $outstanding,
         ];
     }
 
