@@ -3234,8 +3234,8 @@ final class AccountingService
             'SELECT COUNT(*) AS journal_count,
                     COALESCE(SUM(je.total_debit), 0) AS header_debit,
                     COALESCE(SUM(je.total_credit), 0) AS header_credit,
-                    COALESCE(SUM(COALESCE(lines.line_debit, 0)), 0) AS line_debit,
-                    COALESCE(SUM(COALESCE(lines.line_credit, 0)), 0) AS line_credit
+                    COALESCE(SUM(COALESCE(journal_line_totals.line_debit, 0)), 0) AS line_debit,
+                    COALESCE(SUM(COALESCE(journal_line_totals.line_credit, 0)), 0) AS line_credit
              FROM journal_entries je
              LEFT JOIN (
                  SELECT journal_entry_id, organization_id, organization_unit_id,
@@ -3243,9 +3243,9 @@ final class AccountingService
                  FROM journal_lines
                  WHERE organization_id = ? AND organization_unit_id = ?
                  GROUP BY journal_entry_id, organization_id, organization_unit_id
-             ) lines ON lines.journal_entry_id = je.id
-                   AND lines.organization_id = je.organization_id
-                   AND lines.organization_unit_id = je.organization_unit_id
+             ) journal_line_totals ON journal_line_totals.journal_entry_id = je.id
+                   AND journal_line_totals.organization_id = je.organization_id
+                   AND journal_line_totals.organization_unit_id = je.organization_unit_id
              WHERE je.organization_id = ? AND je.organization_unit_id = ?
                AND je.status = "posted" AND je.journal_date BETWEEN ? AND ?',
             [
@@ -3259,8 +3259,8 @@ final class AccountingService
             'SELECT je.id, je.journal_number, je.journal_date, je.source_type,
                     je.source_id, je.total_debit AS header_debit,
                     je.total_credit AS header_credit,
-                    COALESCE(lines.line_debit, 0) AS line_debit,
-                    COALESCE(lines.line_credit, 0) AS line_credit
+                    COALESCE(journal_line_totals.line_debit, 0) AS line_debit,
+                    COALESCE(journal_line_totals.line_credit, 0) AS line_credit
              FROM journal_entries je
              LEFT JOIN (
                  SELECT journal_entry_id, organization_id, organization_unit_id,
@@ -3268,16 +3268,16 @@ final class AccountingService
                  FROM journal_lines
                  WHERE organization_id = ? AND organization_unit_id = ?
                  GROUP BY journal_entry_id, organization_id, organization_unit_id
-             ) lines ON lines.journal_entry_id = je.id
-                   AND lines.organization_id = je.organization_id
-                   AND lines.organization_unit_id = je.organization_unit_id
+             ) journal_line_totals ON journal_line_totals.journal_entry_id = je.id
+                   AND journal_line_totals.organization_id = je.organization_id
+                   AND journal_line_totals.organization_unit_id = je.organization_unit_id
              WHERE je.organization_id = ? AND je.organization_unit_id = ?
                AND je.status = "posted" AND je.journal_date BETWEEN ? AND ?
                AND (
                    ABS(je.total_debit - je.total_credit) > 0.005
-                   OR ABS(je.total_debit - COALESCE(lines.line_debit, 0)) > 0.005
-                   OR ABS(je.total_credit - COALESCE(lines.line_credit, 0)) > 0.005
-                   OR lines.journal_entry_id IS NULL
+                   OR ABS(je.total_debit - COALESCE(journal_line_totals.line_debit, 0)) > 0.005
+                   OR ABS(je.total_credit - COALESCE(journal_line_totals.line_credit, 0)) > 0.005
+                   OR journal_line_totals.journal_entry_id IS NULL
                )
              ORDER BY je.journal_date, je.id',
             [
