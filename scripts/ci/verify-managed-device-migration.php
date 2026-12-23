@@ -49,13 +49,14 @@ $assignedIpUnique = $apps->query('SHOW INDEX FROM managed_devices WHERE Key_name
 if (count($assignedIpUnique) !== 3) throw new RuntimeException('Assigned IP must be unique within an organization and unit.');
 $duplicateRejected = false;
 try {
-    $apps->table('managed_devices')->insert([
+    $duplicateInsert = $apps->table('managed_devices')->insert([
         'organization_id' => $organizationId, 'unit_id' => $unitId,
         'device_key_hash' => hash('sha256', '98765432-9876-4876-9876-987654321002'),
         'device_token_hash' => hash('sha256', 'ci-managed-device-token-2'),
         'device_name' => 'CI Duplicate IP Terminal', 'device_type' => 'cashier', 'status' => 'pending',
         'assigned_ip' => '192.0.2.10', 'created_at' => $now, 'updated_at' => $now,
     ]);
+    $duplicateRejected = $duplicateInsert === false;
 } catch (Throwable) {
     $duplicateRejected = true;
 }
