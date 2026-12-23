@@ -92,6 +92,7 @@ class InventoryQueryService
                 p.sku,
                 p.barcode,
                 p.name AS product_name,
+                u.abbreviation AS unit,
                 COALESCE(pis.tracking_method, 'lot') AS tracking_method,
                 COALESCE(pis.stock_managed, 1) AS stock_managed,
                 COALESCE(SUM(
@@ -135,6 +136,7 @@ class InventoryQueryService
                 'pis.product_id = p.id',
                 'left'
             )
+            ->join('units u', 'u.id = p.unit_id', 'left')
             ->join(
                 'product_batches pb',
                 'pb.id = ib.batch_id'
