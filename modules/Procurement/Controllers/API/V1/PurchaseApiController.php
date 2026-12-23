@@ -521,7 +521,10 @@ class PurchaseApiController extends ApiController
                 (string) ($data['reason'] ?? ''),
                 $userId
             );
-            return $this->apiOk(null, 'Sisa Purchase Order berhasil dibatalkan.');
+            return $this->apiOk(
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant(), true),
+                'Sisa Purchase Order berhasil dibatalkan.'
+            );
         } catch (Throwable $e) {
             return $this->handleException($e, 'Gagal membatalkan Purchase Order.');
         }
