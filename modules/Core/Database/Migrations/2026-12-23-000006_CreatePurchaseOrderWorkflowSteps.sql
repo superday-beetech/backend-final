@@ -1,5 +1,5 @@
 -- Run this script against the cakra_apps database.
--- Idempotent companion to 2026-12-23-000003_CreatePurchaseOrderWorkflowSteps.php.
+-- Idempotent companion to 2026-12-23-000006_CreatePurchaseOrderWorkflowSteps.php.
 
 CREATE TABLE IF NOT EXISTS purchase_order_workflow_configs (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
