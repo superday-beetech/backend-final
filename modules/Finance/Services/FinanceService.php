@@ -290,6 +290,18 @@ class FinanceService
                             throw new RuntimeException('Kunci idempotensi sudah digunakan dengan nominal alokasi yang berbeda.');
                         }
                     }
+                    $replayAllocations = [];
+                    foreach ($existingAllocations as $existingAllocation) {
+                        $replayAllocations[] = [
+                            'id' => (int) $existingAllocation['id'],
+                            'invoice_id' => (int) $existingAllocation['purchase_invoice_id'],
+                            'invoice_number' => null,
+                            'amount' => bcadd((string) $existingAllocation['allocated_amount'], '0', 2),
+                            // Outstanding is intentionally unknown for a replay:
+                            // later payments/returns may have changed it since the original request.
+                            'outstanding_after' => null,
+                        ];
+                    }
                     $this->completeTransaction();
                     return [
                         'payment_id' => (int) $existingPayment['id'],
@@ -297,7 +309,7 @@ class FinanceService
                         'amount' => $paymentAmount,
                         'allocated_amount' => $allocatedTotal,
                         'advance_amount' => $advanceAmount,
-                        'allocations' => $existingAllocations,
+                        'allocations' => $replayAllocations,
                     ];
                 }
             }
@@ -412,8 +424,8 @@ class FinanceService
             ]);
 
             $now = date('Y-m-d H:i:s');
-            foreach ($allocationRows as $allocation) {
-                $this->db->table('supplier_payment_allocations')->insert([
+            foreach ($allocationRows as &$allocation) {
+                $inserted = $this->db->table('supplier_payment_allocations')->insert([
                     'supplier_payment_id' => $paymentId,
                     'purchase_invoice_id' => $allocation['invoice_id'],
                     'allocated_amount' => $allocation['amount'],
@@ -427,7 +439,15 @@ class FinanceService
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
+                if (!$inserted) {
+                    throw new RuntimeException('Gagal menyimpan alokasi pembayaran supplier.');
+                }
+                $allocation['id'] = (int) $this->db->insertID();
+                if ($allocation['id'] < 1) {
+                    throw new RuntimeException('ID alokasi pembayaran supplier tidak valid setelah penyimpanan.');
+                }
             }
+            unset($allocation);
 
             (new AccountingService($this->db))->postSupplierPaymentSplit(
                 $paymentId,
@@ -473,50 +493,30 @@ class FinanceService
             $userId
         );
 
-        $tenant = $this->currentTenant();
-        $allocation = $this->db->table('supplier_payment_allocations')
-            ->where('supplier_payment_id', (int) $result['payment_id'])
-            ->where('purchase_invoice_id', $invoiceId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('voided_at', null)
-            ->orderBy('id', 'DESC')
-            ->get()->getRowArray();
-
-        if (!$allocation) {
-            throw new RuntimeException('Alokasi pembayaran invoice tidak ditemukan setelah transaksi berhasil.');
+        $matched = null;
+        foreach (($result['allocations'] ?? []) as $allocation) {
+            if ((int) ($allocation['invoice_id'] ?? 0) === $invoiceId) {
+                $matched = $allocation;
+                break;
+            }
         }
-
-        $invoice = $this->db->table('purchase_invoices')
-            ->select('total_amount')
-            ->where('id', $invoiceId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->get()->getRowArray();
-        $paid = $this->db->table('supplier_payment_allocations')
-            ->selectSum('allocated_amount', 'total')
-            ->where('purchase_invoice_id', $invoiceId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('voided_at', null)->get()->getRowArray();
-        $credits = $this->db->table('purchase_return_invoice_allocations')
-            ->selectSum('credit_amount', 'total')
-            ->where('purchase_invoice_id', $invoiceId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->get()->getRowArray();
-        $outstanding = bcsub(
-            bcsub((string) ($invoice['total_amount'] ?? '0.00'), (string) ($paid['total'] ?? '0.00'), 2),
-            (string) ($credits['total'] ?? '0.00'), 2
-        );
+        if ($matched === null) {
+            throw new RuntimeException('Alokasi pembayaran invoice tidak ditemukan pada hasil transaksi.');
+        }
 
         return [
             'payment_id' => (int) $result['payment_id'],
             'payment_number' => (string) $result['payment_number'],
-            'allocation_id' => (int) $allocation['id'],
+            'allocation_id' => (int) ($matched['id'] ?? 0),
             'invoice_id' => $invoiceId,
-            'allocated_amount' => (string) $allocation['allocated_amount'],
-            'outstanding_amount' => bccomp($outstanding, '0.00', 2) > 0 ? $outstanding : '0.00',
+            'allocated_amount' => (string) $matched['amount'],
+            // Null on idempotent replay: returning a stale historical outstanding
+            // would be misleading after subsequent payments or supplier returns.
+            'outstanding_amount' => $matched['outstanding_after'] === null
+                ? null
+                : (bccomp((string) $matched['outstanding_after'], '0.00', 2) > 0
+                    ? (string) $matched['outstanding_after']
+                    : '0.00'),
         ];
     }
 
@@ -558,17 +558,25 @@ class FinanceService
                     'void_reason' => $reason,
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
-            $this->createCashTransaction([
-                'transaction_number' => 'CASH-VOID-SP-' . $paymentId,
-                'transaction_date' => date('Y-m-d'),
-                'transaction_type' => 'in',
-                'reference_type' => 'supplier_payment_void',
-                'reference_id' => $paymentId,
-                'description' => 'Pembalikan pembayaran supplier ' . $payment['payment_number'] . ': ' . $reason,
-                'amount' => (string) $payment['amount'],
-                'payment_method' => (string) $payment['payment_method'],
-                'created_by' => $userId,
-            ]);
+            $existingVoidCash = $this->db->table('cash_transactions')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('reference_type', 'supplier_payment_void')
+                ->where('reference_id', $paymentId)
+                ->get()->getRowArray();
+            if (!$existingVoidCash) {
+                $this->createCashTransaction([
+                    'transaction_number' => $this->makeCashTransactionNumber('VOID-SP-' . $paymentId),
+                    'transaction_date' => date('Y-m-d'),
+                    'transaction_type' => 'in',
+                    'reference_type' => 'supplier_payment_void',
+                    'reference_id' => $paymentId,
+                    'description' => 'Pembalikan pembayaran supplier ' . $payment['payment_number'] . ': ' . $reason,
+                    'amount' => (string) $payment['amount'],
+                    'payment_method' => (string) $payment['payment_method'],
+                    'created_by' => $userId,
+                ]);
+            }
             $this->db->table('supplier_payments')->where('id', $paymentId)->update([
                 'status' => 'void',
                 'void_reason' => $reason,
