@@ -209,9 +209,10 @@ final class InventoryBalanceService
                AND product_id = ?
                AND batch_id <=> ?
                AND quantity_on_hand > 0
+               AND (expired_at IS NULL OR expired_at >= ?)
              ORDER BY {$orderBy}
              FOR UPDATE",
-            [$organizationId, $unitId, $locationId, $productId, $batchId]
+            [$organizationId, $unitId, $locationId, $productId, $batchId, date('Y-m-d')]
         )->getResultArray();
 
         if (empty($layers)) {
