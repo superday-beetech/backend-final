@@ -16,7 +16,7 @@ class ApiRouter extends DynamicRouterBase
     protected array $customActions = [
         'PrintTemplatesController' => ['render', 'renderPdf'],
         'PrintTemplates' => ['render', 'renderPdf'],
-        'PurchaseApiController' => ['approve'],
+        'PurchaseApiController' => ['approve', 'submit', 'reject'],
         'GoodsReceiptApiController' => ['post-goods-receipt'],
     ];
 }
