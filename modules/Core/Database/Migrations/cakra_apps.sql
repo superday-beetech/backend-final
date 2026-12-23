@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 23, 2026 at 04:48 AM
+-- Generation Time: Dec 23, 2026 at 05:17 AM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -2529,11 +2529,30 @@ CREATE TABLE `purchase_orders` (
 
 INSERT INTO `purchase_orders` (`id`, `order_number`, `supplier_id`, `purchase_mode`, `order_date`, `expected_date`, `status`, `subtotal`, `discount_amount`, `tax_amount`, `total_amount`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `deleted_at`, `deleted_by`) VALUES
 (8, 'PO-CABMAJ-20261211-000001', 3, 'delivery', '2026-12-11', '2026-12-11', 'partial', 70000.00, 0.00, 0.00, 70000.00, NULL, 1, 1, '2026-12-11 03:38:42', '2026-12-13 00:57:05', 2, 3, NULL, NULL),
-(9, 'PO-CABMAJ-20261213-000001', 3, 'delivery', '2026-12-13', '2026-12-14', 'approved', 1500.00, 0.00, 0.00, 1500.00, NULL, 1, 1, '2026-12-13 04:01:36', '2026-12-13 04:03:37', 2, 3, NULL, NULL),
+(9, 'PO-CABMAJ-20261213-000001', 3, 'delivery', '2026-12-13', '2026-12-14', 'cancelled', 1500.00, 0.00, 0.00, 1500.00, '[DIBATALKAN] coba saja', 1, 1, '2026-12-13 04:01:36', '2026-12-23 12:17:14', 2, 3, NULL, NULL),
 (10, 'PO-CABMAJ-20261213-000002', 3, 'delivery', '2026-12-13', '2026-12-13', 'approved', 16800.00, 0.00, 0.00, 16800.00, NULL, 1, 1, '2026-12-13 04:17:22', '2026-12-13 10:58:07', 2, 3, NULL, NULL),
 (11, 'PO-CABMAJ-20261213-000003', 2, 'delivery', '2026-12-13', '2026-12-18', 'partial', 4000.00, 0.00, 0.00, 4000.00, NULL, 1, 1, '2026-12-13 05:48:02', '2026-12-13 10:59:38', 2, 3, NULL, NULL),
 (12, 'PO-CABMAJ-20261219-000001', 2, 'delivery', '2026-12-19', '2026-12-20', 'approved', 9000.00, 0.00, 0.00, 9000.00, NULL, 1, 1, '2026-12-19 16:56:35', '2026-12-19 16:56:49', 2, 3, NULL, NULL),
 (13, 'PO-CABMAJ-20261222-000001', 4, 'delivery', '2026-12-22', '2026-12-22', 'partial', 50000.00, 5000.00, 0.00, 45000.00, 'Pembelian dengan diskon 10%', 1, 1, '2026-12-22 11:56:03', '2026-12-22 15:40:18', 2, 3, NULL, NULL);
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `purchase_order_approval_events`
+--
+
+CREATE TABLE `purchase_order_approval_events` (
+  `id` bigint UNSIGNED NOT NULL,
+  `purchase_order_id` bigint UNSIGNED NOT NULL,
+  `organization_id` bigint UNSIGNED NOT NULL,
+  `organization_unit_id` bigint UNSIGNED NOT NULL,
+  `event_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `from_status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actor_id` bigint UNSIGNED DEFAULT NULL,
+  `reason` text COLLATE utf8mb4_unicode_ci,
+  `created_at` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -3827,6 +3846,14 @@ ALTER TABLE `purchase_orders`
   ADD KEY `idx_po_deleted_at` (`deleted_at`);
 
 --
+-- Indexes for table `purchase_order_approval_events`
+--
+ALTER TABLE `purchase_order_approval_events`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_po_approval_tenant_order` (`organization_id`,`organization_unit_id`,`purchase_order_id`),
+  ADD KEY `idx_po_approval_timeline` (`purchase_order_id`,`created_at`,`id`);
+
+--
 -- Indexes for table `purchase_order_items`
 --
 ALTER TABLE `purchase_order_items`
@@ -4074,7 +4101,7 @@ ALTER TABLE `units`
 -- AUTO_INCREMENT for table `accounting_account_mappings`
 --
 ALTER TABLE `accounting_account_mappings`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1165;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1257;
 
 --
 -- AUTO_INCREMENT for table `accounting_periods`
@@ -4128,7 +4155,7 @@ ALTER TABLE `category_types`
 -- AUTO_INCREMENT for table `chart_of_accounts`
 --
 ALTER TABLE `chart_of_accounts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1063;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1143;
 
 --
 -- AUTO_INCREMENT for table `customers`
@@ -4411,6 +4438,12 @@ ALTER TABLE `purchase_invoice_receipt_allocations`
 --
 ALTER TABLE `purchase_orders`
   MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=14;
+
+--
+-- AUTO_INCREMENT for table `purchase_order_approval_events`
+--
+ALTER TABLE `purchase_order_approval_events`
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `purchase_order_items`
