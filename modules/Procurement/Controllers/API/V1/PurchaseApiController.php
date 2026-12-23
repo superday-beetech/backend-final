@@ -456,8 +456,8 @@ class PurchaseApiController extends ApiController
             $this->procurementService->approvePurchaseOrder($id, $userId);
 
             return $this->apiOk(
-                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
-                'Purchase Order berhasil disetujui.'
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant(), true),
+                'Tahap persetujuan Purchase Order berhasil diproses.'
             );
         } catch (Throwable $e) {
             return $this->handleException($e, 'Terjadi kesalahan saat menyetujui Purchase Order.');
@@ -479,7 +479,7 @@ class PurchaseApiController extends ApiController
             $userId = $this->procurementService->currentUserId();
             $this->procurementService->submitPurchaseOrder($id, $userId);
             return $this->apiOk(
-                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant(), true),
                 'Purchase Order berhasil diajukan untuk persetujuan.'
             );
         } catch (Throwable $e) {
@@ -509,7 +509,7 @@ class PurchaseApiController extends ApiController
                 $userId
             );
             return $this->apiOk(
-                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant(), true),
                 'Purchase Order berhasil ditolak.'
             );
         } catch (Throwable $e) {
