@@ -178,6 +178,13 @@ final class RbacFilter implements FilterInterface
             return $this->deny($request, $cfg, 'account_inactive', 403, $user);
         }
 
+        if ($isApi && str_starts_with($path, 'api/v1/sales/sales-api')) {
+            $deviceDenied = $this->authorizeManagedDevice($request, (int) $user->id);
+            if ($deviceDenied !== null) {
+                return $this->deny($request, $cfg, $deviceDenied, 403, $user);
+            }
+        }
+
         foreach ($cfg->bypassGroups as $group) {
             if ($user->inGroup((string) $group)) {
                 return null;
@@ -222,6 +229,39 @@ final class RbacFilter implements FilterInterface
         } */
 
         return $this->deny($request, $cfg, 'forbidden', 403, $user, implode('|', $permissions));
+    }
+
+    /**
+     * POS requests are accepted only from a device approved for the active organization/unit.
+     * The device key is an identifier, not a bearer credential; the authenticated session and RBAC
+     * remain mandatory. Missing, pending, blocked, revoked, or out-of-scope devices fail closed.
+     */
+    private function authorizeManagedDevice(IncomingRequest $request, int $userId): ?string
+    {
+        $deviceKey = trim($request->getHeaderLine('X-ACN-Device-Key'));
+        if (preg_match('/^[a-f0-9-]{32,64}$/i', $deviceKey) !== 1) {
+            return 'device_not_registered';
+        }
+
+        try {
+            $context = service('organizationContext')->getCurrentContext($userId);
+            $organizationId = (int) ($context['organization']['id'] ?? 0);
+            $unitId = (int) ($context['unit']['id'] ?? 0);
+            if ($organizationId < 1 || $unitId < 1) return 'device_scope_unavailable';
+
+            $row = \\Config\\Database::connect('apps')->table('managed_devices')
+                ->select('status')
+                ->where('organization_id', $organizationId)
+                ->where('unit_id', $unitId)
+                ->where('device_key_hash', hash('sha256', strtolower($deviceKey)))
+                ->get()->getRowArray();
+
+            if ($row === null) return 'device_not_registered';
+            return (string) $row['status'] === 'active' ? null : 'device_not_authorized';
+        } catch (Throwable $e) {
+            log_message('critical', '[RBAC device authorization] ' . $e->getMessage());
+            return 'device_authorization_unavailable';
+        }
     }
 
     /** Path -> nama permission, atau null bila tidak ada policy (=> deny). */
