@@ -1,0 +1,187 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\\Core\\Controllers\\API\\V1;
+
+use App\\Core\\ApiController;
+use CodeIgniter\\HTTP\\ResponseInterface;
+use Config\\Database;
+use InvalidArgumentException;
+use Modules\\Core\\Services\\OrganizationContextService;
+use Throwable;
+
+final class DeviceManagementController extends ApiController
+{
+    private const TYPES = ['server', 'cashier', 'workstation', 'mobile', 'tablet'];
+    private const STATUSES = ['active', 'restricted', 'blocked', 'revoked'];
+
+    private function scope(): array|ResponseInterface
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) return $this->apiFail('User tidak terautentikasi.', 401);
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+        $unitId = (int) ($context['unit']['id'] ?? 0);
+        if ($organizationId < 1 || $unitId < 1) return $this->apiFail('Pilih organisasi dan unit aktif terlebih dahulu.', 422);
+        return ['user_id' => $userId, 'organization_id' => $organizationId, 'unit_id' => $unitId];
+    }
+
+    private function keyHash(mixed $key): string
+    {
+        if (!is_string($key) || preg_match('/^[a-f0-9-]{32,64}$/i', $key) !== 1) {
+            throw new InvalidArgumentException('Identitas perangkat tidak valid.');
+        }
+        return hash('sha256', strtolower($key));
+    }
+
+    private function jsonArray(mixed $value, int $maxBytes = 12000): array
+    {
+        if (!is_array($value) || strlen((string) json_encode($value)) > $maxBytes) {
+            throw new InvalidArgumentException('Data kemampuan perangkat tidak valid atau terlalu besar.');
+        }
+        return $value;
+    }
+
+    public function register(): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $data = $this->getRequestData();
+            if (!is_array($data)) throw new InvalidArgumentException('Payload perangkat tidak valid.');
+            $allowed = ['device_key', 'device_name', 'device_type', 'platform', 'browser', 'capabilities', 'network'];
+            if (array_diff(array_keys($data), $allowed) !== []) throw new InvalidArgumentException('Payload memuat field yang tidak diizinkan.');
+            $hash = $this->keyHash($data['device_key'] ?? null);
+            $name = trim((string) ($data['device_name'] ?? ''));
+            $type = (string) ($data['device_type'] ?? 'workstation');
+            if ($name === '' || mb_strlen($name) > 120) throw new InvalidArgumentException('Nama perangkat wajib diisi (maksimal 120 karakter).');
+            if (!in_array($type, self::TYPES, true)) throw new InvalidArgumentException('Jenis perangkat tidak valid.');
+            $capabilities = $this->jsonArray($data['capabilities'] ?? []);
+            $network = $this->jsonArray($data['network'] ?? []);
+            $db = Database::connect('apps');
+            $now = date('Y-m-d H:i:s');
+            $db->query(
+                "INSERT INTO managed_devices (organization_id, unit_id, device_key_hash, device_name, device_type, platform, browser, status, capabilities, network, last_seen_at, created_by, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), device_name = VALUES(device_name), device_type = VALUES(device_type), platform = VALUES(platform), browser = VALUES(browser), capabilities = VALUES(capabilities), network = VALUES(network), last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)",
+                [$scope['organization_id'], $scope['unit_id'], $hash, $name, $type, mb_substr((string) ($data['platform'] ?? ''), 0, 120), mb_substr((string) ($data['browser'] ?? ''), 0, 120), json_encode($capabilities, JSON_THROW_ON_ERROR), json_encode($network, JSON_THROW_ON_ERROR), $now, $scope['user_id'], $now, $now]
+            );
+            $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->get()->getRowArray();
+            if (!$row) throw new \\RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
+            return $this->apiOk($this->present($row), 'Perangkat terdaftar dan menunggu persetujuan admin.');
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[DeviceManagementController::register] ' . $e->getMessage());
+            return $this->apiFail('Pendaftaran perangkat gagal.', 500);
+        }
+    }
+
+    public function heartbeat(): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $data = $this->getRequestData();
+            if (!is_array($data)) throw new InvalidArgumentException('Payload heartbeat tidak valid.');
+            $hash = $this->keyHash($data['device_key'] ?? null);
+            $capabilities = $this->jsonArray($data['capabilities'] ?? []);
+            $network = $this->jsonArray($data['network'] ?? []);
+            $db = Database::connect('apps');
+            $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->update([
+                'capabilities' => json_encode($capabilities, JSON_THROW_ON_ERROR),
+                'network' => json_encode($network, JSON_THROW_ON_ERROR),
+                'last_seen_at' => date('Y-m-d H:i:s'),
+            ]);
+            $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->get()->getRowArray();
+            if (!$row) return $this->apiFail('Perangkat belum terdaftar. Lakukan pendaftaran perangkat.', 404);
+            return $this->apiOk(['status' => $row['status'], 'device_id' => (int) $row['id'], 'last_seen_at' => $row['last_seen_at']], 'Heartbeat perangkat diterima.');
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[DeviceManagementController::heartbeat] ' . $e->getMessage());
+            return $this->apiFail('Heartbeat perangkat gagal.', 500);
+        }
+    }
+
+    public function index(): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $rows = Database::connect('apps')->table('managed_devices')
+                ->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])
+                ->orderBy('last_seen_at', 'DESC')->orderBy('id', 'DESC')->get(200)->getResultArray();
+            return $this->apiOk(['items' => array_map(fn (array $row): array => $this->present($row), $rows)], 'Daftar perangkat berhasil dimuat.');
+        } catch (Throwable $e) {
+            log_message('error', '[DeviceManagementController::index] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat daftar perangkat.', 500);
+        }
+    }
+
+    public function changeStatus(int $id): ResponseInterface
+    {
+        $db = null;
+        $active = false;
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $data = $this->getRequestData();
+            if (!is_array($data)) throw new InvalidArgumentException('Payload status tidak valid.');
+            if (array_diff(array_keys($data), ['status', 'reason']) !== []) throw new InvalidArgumentException('Payload memuat field yang tidak diizinkan.');
+            $status = $data['status'] ?? null;
+            $reason = trim((string) ($data['reason'] ?? ''));
+            if (!is_string($status) || !in_array($status, self::STATUSES, true)) throw new InvalidArgumentException('Status perangkat tidak valid.');
+            if (mb_strlen($reason) > 255) throw new InvalidArgumentException('Alasan maksimal 255 karakter.');
+            $db = Database::connect('apps');
+            if (!$db->transBegin()) throw new \\RuntimeException('Transaksi status perangkat gagal dimulai.');
+            $active = true;
+            $row = $db->query('SELECT * FROM managed_devices WHERE id = ? AND organization_id = ? AND unit_id = ? FOR UPDATE', [$id, $scope['organization_id'], $scope['unit_id']])->getRowArray();
+            if (!$row) { $db->transRollback(); $active = false; return $this->apiFail('Perangkat tidak ditemukan.', 404); }
+            $from = (string) $row['status'];
+            if ($from !== $status) {
+                $now = date('Y-m-d H:i:s');
+                $db->table('managed_devices')->where('id', $id)->update([
+                    'status' => $status,
+                    'approved_by' => $status === 'active' ? $scope['user_id'] : $row['approved_by'],
+                    'approved_at' => $status === 'active' ? $now : $row['approved_at'],
+                    'blocked_by' => in_array($status, ['blocked', 'revoked'], true) ? $scope['user_id'] : null,
+                    'blocked_at' => in_array($status, ['blocked', 'revoked'], true) ? $now : null,
+                    'status_reason' => $reason !== '' ? $reason : null,
+                ]);
+                $db->table('managed_device_events')->insert([
+                    'device_id' => $id, 'organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id'],
+                    'actor_id' => $scope['user_id'], 'event_type' => 'status_changed', 'from_status' => $from,
+                    'to_status' => $status, 'reason' => $reason !== '' ? $reason : null,
+                ]);
+            }
+            if ($db->transStatus() === false || !$db->transCommit()) throw new \\RuntimeException('Perubahan status perangkat gagal disimpan.');
+            $active = false;
+            return $this->apiOk(['id' => $id, 'status' => $status], 'Status perangkat berhasil diperbarui.');
+        } catch (InvalidArgumentException $e) {
+            if ($db !== null && $active) $db->transRollback();
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            if ($db !== null && $active) $db->transRollback();
+            log_message('error', '[DeviceManagementController::changeStatus] ' . $e->getMessage());
+            return $this->apiFail('Gagal mengubah status perangkat.', 500);
+        }
+    }
+
+    private function present(array $row): array
+    {
+        $decode = static function ($value): array {
+            $decoded = json_decode((string) ($value ?? ''), true);
+            return is_array($decoded) ? $decoded : [];
+        };
+        return [
+            'id' => (int) $row['id'], 'device_name' => (string) $row['device_name'],
+            'device_type' => (string) $row['device_type'], 'platform' => $row['platform'],
+            'browser' => $row['browser'], 'status' => (string) $row['status'],
+            'capabilities' => $decode($row['capabilities']), 'network' => $decode($row['network']),
+            'last_seen_at' => $row['last_seen_at'], 'status_reason' => $row['status_reason'],
+            'created_at' => $row['created_at'],
+        ];
+    }
+}
