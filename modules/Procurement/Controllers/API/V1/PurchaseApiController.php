@@ -419,8 +419,8 @@ class PurchaseApiController extends ApiController
     }
 
     /**
-     * POST /purchase-orders/{id}/approve   (sesuaikan dengan Routes.php)
-     * Transisi draft -> approved.
+     * POST /purchase-orders/{id}/approve
+     * Transisi pending -> approved setelah diajukan dan diperiksa approver.
      *
      * Pasang filter permission di route (mis. procurement.approve);
      * controller ini tidak mengecek permission sendiri.
