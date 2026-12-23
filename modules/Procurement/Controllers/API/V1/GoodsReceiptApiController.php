@@ -343,11 +343,27 @@ class GoodsReceiptApiController extends ApiController
                 )
                 ->select(
                     "(SELECT GROUP_CONCAT(
-                        CONCAT(unit_totals.total_qty, ' ', COALESCE(NULLIF(u.abbreviation, ''), u.name, 'unit'))
+                        CONCAT(
+                            (SELECT SUM(gri2.quantity_received)
+                             FROM goods_receipt_items gri2
+                             WHERE gri2.goods_receipt_id = gr.id
+                               AND gri2.unit_id = u.id),
+                            ' ',
+                            COALESCE(NULLIF(u.abbreviation, ''), u.name, 'unit')
+                        )
                         ORDER BY COALESCE(u.abbreviation, u.name)
                         SEPARATOR ' · '
                     )
-                    FROM (
+                    FROM units u
+                    WHERE EXISTS (
+                        SELECT 1
+                        FROM goods_receipt_items gri3
+                        WHERE gri3.goods_receipt_id = gr.id
+                          AND gri3.unit_id = u.id
+                    )
+                    ) AS quantity_summary",
+                    false
+                )                    FROM (
                         SELECT gri.unit_id, SUM(gri.quantity_received) AS total_qty
                         FROM goods_receipt_items gri
                         WHERE gri.goods_receipt_id = gr.id
