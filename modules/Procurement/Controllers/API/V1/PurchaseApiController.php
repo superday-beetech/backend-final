@@ -168,6 +168,25 @@ class PurchaseApiController extends ApiController
                 ->orderBy('id', 'ASC')
                 ->get()
                 ->getResultArray();
+
+            $currentRound = $this->db->table('purchase_order_workflow_steps')
+                ->selectMax('workflow_round', 'current_round')
+                ->where('purchase_order_id', $id)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->get()->getRowArray();
+            $round = (int) ($currentRound['current_round'] ?? 0);
+            $order['workflow_round'] = $round;
+            $order['workflow_steps'] = $round > 0
+                ? $this->db->table('purchase_order_workflow_steps')
+                    ->where('purchase_order_id', $id)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('workflow_round', $round)
+                    ->orderBy('step_order', 'ASC')
+                    ->get()->getResultArray()
+                : [];
+            $order['workflow_complete'] = ($order['status'] ?? null) === 'approved';
         }
 
         return $order;
