@@ -63,11 +63,12 @@ final class DeviceManagementController extends ApiController
             $network = $this->jsonArray($data['network'] ?? []);
             $db = Database::connect('apps');
             $now = date('Y-m-d H:i:s');
+            $clientIp = $this->clientIp();
             $db->query(
-                "INSERT INTO managed_devices (organization_id, unit_id, device_key_hash, device_token_hash, device_name, device_type, platform, browser, status, capabilities, network, last_seen_at, created_by, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), device_token_hash = VALUES(device_token_hash), device_name = VALUES(device_name), device_type = VALUES(device_type), platform = VALUES(platform), browser = VALUES(browser), capabilities = VALUES(capabilities), network = VALUES(network), last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)",
-                [$scope['organization_id'], $scope['unit_id'], $hash, $deviceTokenHash, $name, $type, mb_substr((string) ($data['platform'] ?? ''), 0, 120), mb_substr((string) ($data['browser'] ?? ''), 0, 120), json_encode($capabilities, JSON_THROW_ON_ERROR), json_encode($network, JSON_THROW_ON_ERROR), $now, $scope['user_id'], $now, $now]
+                "INSERT INTO managed_devices (organization_id, unit_id, device_key_hash, device_token_hash, device_name, device_type, platform, browser, status, capabilities, network, current_ip, ip_last_seen_at, last_seen_at, created_by, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), device_token_hash = VALUES(device_token_hash), device_name = VALUES(device_name), device_type = VALUES(device_type), platform = VALUES(platform), browser = VALUES(browser), capabilities = VALUES(capabilities), network = VALUES(network), current_ip = VALUES(current_ip), ip_last_seen_at = VALUES(ip_last_seen_at), last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)",
+                [$scope['organization_id'], $scope['unit_id'], $hash, $deviceTokenHash, $name, $type, mb_substr((string) ($data['platform'] ?? ''), 0, 120), mb_substr((string) ($data['browser'] ?? ''), 0, 120), json_encode($capabilities, JSON_THROW_ON_ERROR), json_encode($network, JSON_THROW_ON_ERROR), $clientIp, $now, $now, $scope['user_id'], $now, $now]
             );
             $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->get()->getRowArray();
             if (!$row) throw new \RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
@@ -108,6 +109,8 @@ final class DeviceManagementController extends ApiController
             $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->where('device_token_hash', $tokenHash)->update([
                 'capabilities' => json_encode($capabilities, JSON_THROW_ON_ERROR),
                 'network' => json_encode($network, JSON_THROW_ON_ERROR),
+                'current_ip' => $this->clientIp(),
+                'ip_last_seen_at' => date('Y-m-d H:i:s'),
                 'last_seen_at' => date('Y-m-d H:i:s'),
             ]);
             $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->where('device_token_hash', $tokenHash)->get()->getRowArray();
@@ -230,6 +233,88 @@ final class DeviceManagementController extends ApiController
         }
     }
 
+    public function updateNetworkAssignment(int $id): ResponseInterface
+    {
+        try {
+            $scope = $this->scope();
+            if ($scope instanceof ResponseInterface) return $scope;
+            $data = $this->getRequestData();
+            if (!is_array($data) || array_diff(array_keys($data), ['assigned_ip']) !== []) {
+                throw new InvalidArgumentException('Payload pemetaan IP tidak valid.');
+            }
+            $ip = $data['assigned_ip'] ?? null;
+            if ($ip !== null && $ip !== '') {
+                if (!is_string($ip) || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+                    throw new InvalidArgumentException('IP yang ditetapkan harus berupa alamat IPv4 atau IPv6 yang valid.');
+                }
+                $ip = trim($ip);
+            } else {
+                $ip = null;
+            }
+            $db = Database::connect('apps');
+            $row = $db->query('SELECT id, assigned_ip FROM managed_devices WHERE id = ? AND organization_id = ? AND unit_id = ? FOR UPDATE', [$id, $scope['organization_id'], $scope['unit_id']])->getRowArray();
+            if (!$row) return $this->apiFail('Perangkat tidak ditemukan.', 404);
+            $previous = $row['assigned_ip'];
+            $db->table('managed_devices')->where('id', $id)->update(['assigned_ip' => $ip]);
+            if ($db->transStatus() === false) return $this->apiFail('Pemetaan IP gagal disimpan.', 500);
+            if ($previous !== $ip) {
+                $db->table('managed_device_events')->insert([
+                    'device_id' => $id, 'organization_id' => $scope['organization_id'], 'unit_id' => $scope['unit_id'],
+                    'actor_id' => $scope['user_id'], 'event_type' => 'ip_assignment_changed',
+                    'metadata' => json_encode(['from' => $previous, 'to' => $ip], JSON_THROW_ON_ERROR),
+                ]);
+            }
+            return $this->apiOk(['id' => $id, 'assigned_ip' => $ip], 'Pemetaan IP berhasil diperbarui.');
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[DeviceManagementController::updateNetworkAssignment] ' . $e->getMessage());
+            return $this->apiFail('Gagal memperbarui pemetaan IP.', 500);
+        }
+    }
+
+    private function clientIp(): ?string
+    {
+        $ip = trim((string) $this->request->getIPAddress());
+        return $ip !== '' && filter_var($ip, FILTER_VALIDATE_IP) !== false ? $ip : null;
+    }
+
+    private function printerConfiguration(int $organizationId, int $unitId, string $deviceKeyHash): array
+    {
+        try {
+            $row = Database::connect('apps')->query(
+                'SELECT configuration, device_name, device_type, updated_at
+                   FROM printer_device_configurations
+                  WHERE organization_id = ? AND unit_id = ? AND SHA2(LOWER(device_key), 256) = ?
+                  LIMIT 1',
+                [$organizationId, $unitId, $deviceKeyHash]
+            )->getRowArray();
+            if (!$row) return ['registered' => false, 'profiles' => [], 'routes' => []];
+            $config = json_decode((string) $row['configuration'], true);
+            $config = is_array($config) ? $config : [];
+            $profiles = is_array($config['profiles'] ?? null) ? $config['profiles'] : [];
+            $routes = is_array($config['routes'] ?? null) ? $config['routes'] : [];
+            $mapped = [];
+            foreach (['receipt', 'label', 'invoice', 'report', 'document'] as $purpose) {
+                $profileId = $routes[$purpose] ?? '';
+                $profile = null;
+                foreach ($profiles as $candidate) {
+                    if (is_array($candidate) && ($candidate['id'] ?? null) === $profileId) { $profile = $candidate; break; }
+                }
+                $mapped[$purpose] = $profile ? [
+                    'profile_id' => $profileId,
+                    'profile_name' => (string) ($profile['name'] ?? ''),
+                    'printer_name' => (string) ($profile['deviceName'] ?? ''),
+                    'connection' => (string) ($profile['connection'] ?? ''),
+                ] : null;
+            }
+            return ['registered' => true, 'device_name' => (string) $row['device_name'], 'profiles_count' => count($profiles), 'routes' => $mapped, 'updated_at' => $row['updated_at']];
+        } catch (Throwable $e) {
+            log_message('warning', '[DeviceManagementController::printerConfiguration] ' . $e->getMessage());
+            return ['registered' => false, 'profiles' => [], 'routes' => [], 'error' => 'unavailable'];
+        }
+    }
+
     private function present(array $row): array
     {
         $decode = static function ($value): array {
@@ -241,6 +326,10 @@ final class DeviceManagementController extends ApiController
             'device_type' => (string) $row['device_type'], 'platform' => $row['platform'],
             'browser' => $row['browser'], 'status' => (string) $row['status'],
             'capabilities' => $decode($row['capabilities']), 'network' => $decode($row['network']),
+            'current_ip' => $row['current_ip'] ?? null,
+            'assigned_ip' => $row['assigned_ip'] ?? null,
+            'ip_last_seen_at' => $row['ip_last_seen_at'] ?? null,
+            'printer_configuration' => $this->printerConfiguration((int) $row['organization_id'], (int) $row['unit_id'], (string) $row['device_key_hash']),
             'last_seen_at' => $row['last_seen_at'], 'status_reason' => $row['status_reason'],
             'created_at' => $row['created_at'],
         ];
