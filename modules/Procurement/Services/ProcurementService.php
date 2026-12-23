@@ -641,7 +641,8 @@ class ProcurementService
 
         return $this->transactional(function () use ($orderId, $reason, $userId, $tenant): bool {
             $order = $this->lockOrder($orderId, $tenant);
-            if (!in_array((string) ($order['status'] ?? ''), ['draft', 'pending', 'rejected', 'approved', 'ordered', 'partial'], true)) {
+            $fromStatus = (string) ($order['status'] ?? '');
+            if (!in_array($fromStatus, ['draft', 'pending', 'rejected', 'approved', 'ordered', 'partial'], true)) {
                 throw DomainException::conflict('Purchase Order ini sudah selesai atau dibatalkan.');
             }
             $this->lockItems($orderId);
@@ -667,6 +668,18 @@ class ProcurementService
             if ($updated === false) {
                 $this->failWrite('Gagal membatalkan sisa Purchase Order.');
             }
+
+            // Status dan audit harus berada dalam transaksi yang sama.
+            $this->recordPurchaseOrderApprovalEvent(
+                $orderId,
+                $tenant,
+                'cancelled',
+                $fromStatus,
+                'cancelled',
+                $userId,
+                $reason
+            );
+
             return true;
         });
     }
