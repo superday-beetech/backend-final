@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 /**
  * Register server-side, transaction-safe numbering for operating expenses.
