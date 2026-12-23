@@ -249,9 +249,8 @@ class FinanceService
         }
         $advanceAmount = bcsub($paymentAmount, $allocatedTotal, 2);
         $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
-        if (bccomp($advanceAmount, '0.00', 2) > 0
-            && !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $idempotencyKey)) {
-            throw new RuntimeException('Kunci idempotensi wajib valid jika pembayaran memiliki sisa uang muka supplier.');
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $idempotencyKey)) {
+            throw new RuntimeException('Kunci idempotensi wajib valid untuk setiap pembayaran supplier, termasuk pembayaran yang seluruhnya dialokasikan.');
         }
 
         $this->db->transBegin();
@@ -377,7 +376,7 @@ class FinanceService
 
             $this->db->table('supplier_payments')->insert([
                 'payment_number' => $paymentNumber,
-                'idempotency_key' => $idempotencyKey !== '' ? $idempotencyKey : null,
+                'idempotency_key' => $idempotencyKey,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'supplier_id' => $supplierId,
