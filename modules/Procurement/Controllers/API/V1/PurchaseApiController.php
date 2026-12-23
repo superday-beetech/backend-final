@@ -186,7 +186,11 @@ class PurchaseApiController extends ApiController
                     ->orderBy('step_order', 'ASC')
                     ->get()->getResultArray()
                 : [];
-            $order['workflow_complete'] = ($order['status'] ?? null) === 'approved';
+            $order['workflow_complete'] = $round > 0
+                && count(array_filter(
+                    $order['workflow_steps'],
+                    static fn (array $step): bool => ($step['status'] ?? null) !== 'approved'
+                )) === 0;
         }
 
         return $order;
