@@ -262,6 +262,11 @@ final class AccountingJournalIntegrationTest extends TestCase
             'Journal debit total must reconcile to the source expense amount.'
         );
 
+        $reconciliation = $service->getReconciliation('2026-12-14', '2026-12-14', self::TENANT);
+        self::assertTrue($reconciliation['summary']['is_reconciled']);
+        self::assertSame([], $reconciliation['exceptions']);
+        self::assertSame(1, (int) $reconciliation['summary']['journal_count']);
+
         $this->expectException(\Modules\Core\Exceptions\DomainException::class);
         $this->inTransaction(fn () => $service->postExpense(
             101,
