@@ -49,7 +49,7 @@ final class CreatePurchaseOrderWorkflowSteps extends Migration
                 'updated_at' => ['type' => 'DATETIME'],
             ]);
             $this->forge->addKey('id', true);
-            $this->forge->addKey(['organization_id', 'organization_unit_id', 'purchase_order_id', 'workflow_round', 'step_order'], true, true, 'uq_po_workflow_step_order');
+            $this->forge->addKey(['organization_id', 'organization_unit_id', 'purchase_order_id', 'workflow_round', 'step_order'], false, true, 'uq_po_workflow_step_order');
             $this->forge->addKey(['purchase_order_id', 'status', 'step_order'], false, false, 'idx_po_workflow_step_current');
             $this->forge->createTable('purchase_order_workflow_steps', true);
         }
