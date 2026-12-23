@@ -232,9 +232,8 @@ final class RbacFilter implements FilterInterface
     }
 
     /**
-     * POS requests are accepted only from a device approved for the active organization/unit.
-     * The device key is an identifier, not a bearer credential; the authenticated session and RBAC
-     * remain mandatory. Missing, pending, blocked, revoked, or out-of-scope devices fail closed.
+     * POS requests require a device approved for the active organization and unit.
+     * Device key is an identifier only; the authenticated session and RBAC remain mandatory.
      */
     private function authorizeManagedDevice(IncomingRequest $request, int $userId): ?string
     {
