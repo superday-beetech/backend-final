@@ -630,6 +630,9 @@ class GoodsReceiptPostingService
                         if ($expiredAt !== null && $expiredAt !== '' && (!is_string($expiredAt) || !$this->isValidDate($expiredAt))) {
                             throw DomainException::validation("Tanggal kedaluwarsa serial {$serialNumber} tidak valid.");
                         }
+                        if (is_string($expiredAt) && $expiredAt !== '' && $expiredAt < date('Y-m-d')) {
+                            throw DomainException::validation("Serial {$serialNumber} sudah kedaluwarsa dan tidak dapat diterima sebagai stok baru.");
+                        }
                         if ($policy['requires_expiry'] && empty($expiredAt)) {
                             throw DomainException::validation("Tanggal kedaluwarsa wajib diisi untuk serial {$serialNumber}.");
                         }
@@ -789,6 +792,11 @@ class GoodsReceiptPostingService
                     ) {
                         throw new RuntimeException(
                             'Format tanggal kedaluwarsa tidak valid.'
+                        );
+                    }
+                    if (is_string($expiredAt) && $expiredAt !== '' && $expiredAt < date('Y-m-d')) {
+                        throw DomainException::validation(
+                            'Batch ' . ($batchNumber ?? '(tanpa nomor lot)') . ' sudah kedaluwarsa dan tidak dapat diterima sebagai stok baru.'
                         );
                     }
 
