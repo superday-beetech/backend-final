@@ -159,6 +159,14 @@ class PurchaseApiController extends ApiController
             && $hasRemaining;
 
         $order['items'] = $items;
+        $order['approval_events'] = $this->db->table('purchase_order_approval_events')
+            ->where('purchase_order_id', $id)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->orderBy('created_at', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
 
         return $order;
     }
@@ -432,6 +440,59 @@ class PurchaseApiController extends ApiController
             );
         } catch (Throwable $e) {
             return $this->handleException($e, 'Terjadi kesalahan saat menyetujui Purchase Order.');
+        }
+    }
+
+    /**
+     * POST /purchase-orders/{id}/submit
+     * Draft/rejected -> pending.
+     */
+    public function submit($id = null)
+    {
+        $id = $this->validId($id);
+        if ($id === null) {
+            return $this->respondError('ID Purchase Order tidak valid.', 400);
+        }
+
+        try {
+            $userId = $this->procurementService->currentUserId();
+            $this->procurementService->submitPurchaseOrder($id, $userId);
+            return $this->apiOk(
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
+                'Purchase Order berhasil diajukan untuk persetujuan.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal mengajukan Purchase Order.');
+        }
+    }
+
+    /**
+     * POST /purchase-orders/{id}/reject
+     */
+    public function reject($id = null)
+    {
+        $id = $this->validId($id);
+        if ($id === null) {
+            return $this->respondError('ID Purchase Order tidak valid.', 400);
+        }
+
+        try {
+            $data = $this->getRequestData();
+            if (!is_array($data)) {
+                return $this->respondError('Payload penolakan tidak valid.', 400);
+            }
+            $userId = $this->procurementService->currentUserId();
+            $this->procurementService->rejectPurchaseOrder(
+                $id,
+                (string) ($data['reason'] ?? ''),
+                $userId
+            );
+            return $this->apiOk(
+                $this->loadOrderDetail($id, $this->procurementService->currentTenant()),
+                'Purchase Order berhasil ditolak.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal menolak Purchase Order.');
         }
     }
 
