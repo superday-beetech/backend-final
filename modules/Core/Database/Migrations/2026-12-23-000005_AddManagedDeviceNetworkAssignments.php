@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Database\\Migrations;
+namespace Modules\Core\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class AddManagedDeviceNetworkAssignments extends Migration
 {
@@ -13,7 +13,7 @@ final class AddManagedDeviceNetworkAssignments extends Migration
     {
         $apps = Database::connect('apps');
         if (!$apps->tableExists('managed_devices')) {
-            throw new \\RuntimeException('managed_devices must exist before network assignments are added.');
+            throw new \RuntimeException('managed_devices must exist before network assignments are added.');
         }
 
         // Canonical dumps may contain a subset of these fields. Add each
@@ -51,7 +51,7 @@ final class AddManagedDeviceNetworkAssignments extends Migration
         foreach (array_keys($columnDefinitions) as $column) {
             $verified = $apps->query('SHOW COLUMNS FROM managed_devices LIKE ?', [$column])->getRowArray();
             if (!$verified) {
-                throw new \\RuntimeException('Failed to add managed_devices.' . $column . '.');
+                throw new \RuntimeException('Failed to add managed_devices.' . $column . '.');
             }
         }
     }
