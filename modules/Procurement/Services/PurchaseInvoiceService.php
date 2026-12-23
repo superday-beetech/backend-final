@@ -1441,7 +1441,7 @@ final class PurchaseInvoiceService
                  OR gr.organization_id <> ?
                  OR gr.organization_unit_id <> ?
                  OR gr.supplier_id <> pi.supplier_id
-                 OR (pi.purchase_order_id IS NOT NULL AND gr.purchase_order_id <> pi.purchase_order_id))",
+                 OR (pi.purchase_order_id IS NOT NULL AND NOT (gr.purchase_order_id <=> pi.purchase_order_id)))",
             [
                 $invoiceId,
                 $tenant['organization_id'],
