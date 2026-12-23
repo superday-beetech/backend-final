@@ -30,7 +30,15 @@ $routes->patch('notifications/(:num)/read', $notificationController . 'markRead/
 $routes->post('notifications/read-all', $notificationController . 'markAllRead');
 
 
- // Per-terminal printer configuration (organization + active unit are resolved server-side).
+ 
+ // Managed devices: enrollment and heartbeat are authenticated; admin operations use RBAC.
+$deviceController = '\\Modules\\Core\\Controllers\\API\\V1\\DeviceManagementController::';
+$routes->post('device-management/register', $deviceController . 'register');
+$routes->post('device-management/heartbeat', $deviceController . 'heartbeat');
+$routes->get('device-management', $deviceController . 'index');
+$routes->put('device-management/(:num)/status', $deviceController . 'changeStatus/$1');
+
+// Per-terminal printer configuration (organization + active unit are resolved server-side).
 $printerDeviceController = '\\Modules\\Core\\Controllers\\API\\V1\\PrinterDevicesController::';
 $routes->get('printer-devices/current', $printerDeviceController . 'current');
 $routes->put('printer-devices/current', $printerDeviceController . 'save');
