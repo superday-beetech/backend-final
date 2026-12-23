@@ -22,6 +22,7 @@ $tokenMigration->up();
 $tokenMigration->up();
 $networkMigration = new Modules\Core\Database\Migrations\AddManagedDeviceNetworkAssignments();
 $networkMigration->up();
+$networkMigration->up(); // Verify repeat-run idempotence.
 
 $apps = Config\Database::connect('apps');
 foreach (['organization_id', 'unit_id', 'device_key_hash', 'device_token_hash', 'status', 'capabilities', 'network', 'current_ip', 'assigned_ip', 'ip_last_seen_at', 'last_seen_at'] as $field) {
