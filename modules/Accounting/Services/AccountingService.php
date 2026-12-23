@@ -1819,7 +1819,7 @@ final class AccountingService
             ->get()->getResultArray();
         foreach (array_merge($allocationJournals, $backfillJournals) as $allocationJournal) {
             $alreadyReversed = $this->db->table('journal_entries')
-                ->where('reversal_of_id', (int) $allocationJournal['id'])
+                ->where('reversed_from_id', (int) $allocationJournal['id'])
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
                 ->countAllResults();
