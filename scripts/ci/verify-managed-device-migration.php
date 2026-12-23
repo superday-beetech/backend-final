@@ -12,9 +12,13 @@ if (!defined('ENVIRONMENT')) define('ENVIRONMENT', 'testing');
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000003_CreateManagedDevices.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000004_AddManagedDeviceToken.php';
 $migration = new Modules\Core\Database\Migrations\CreateManagedDevices();
 $migration->up();
 $migration->up();
+$tokenMigration = new Modules\\Core\\Database\\Migrations\\AddManagedDeviceToken();
+$tokenMigration->up();
+$tokenMigration->up();
 
 $apps = Config\Database::connect('apps');
 foreach (['organization_id', 'unit_id', 'device_key_hash', 'device_token_hash', 'status', 'capabilities', 'network', 'last_seen_at'] as $field) {
