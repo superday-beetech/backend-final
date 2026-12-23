@@ -188,11 +188,19 @@ final class PurchaseInvoiceService
      * Supplier invoices actually allocated to a Goods Receipt.
      * Tenant-scoped and deduplicated across receipt item allocations.
      */
+    /**
+     * Supplier invoices relevant to the active Goods Receipt.
+     *
+     * Results are limited to invoices from the receipt's originating PO whose
+     * invoice lines reference PO items received on this GR, plus invoices
+     * explicitly allocated to this GR. This intentionally is not a supplier-
+     * wide or unit-wide invoice search.
+     */
     public function invoicesForReceipt(int $receiptId, string $search = ''): array
     {
         $tenant = $this->currentTenant();
         $receipt = $this->db->table('goods_receipts')
-            ->select('id, supplier_id')
+            ->select('id, supplier_id, purchase_order_id, status')
             ->where('id', $receiptId)
             ->where('organization_id', $tenant['organization_id'])
             ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -200,24 +208,62 @@ final class PurchaseInvoiceService
         if (!$receipt) {
             throw DomainException::notFound('Goods Receipt tidak ditemukan pada unit aktif.');
         }
+        if (($receipt['status'] ?? '') !== 'posted') {
+            throw DomainException::conflict('Pencarian invoice hanya tersedia untuk Goods Receipt yang sudah diposting.');
+        }
 
         $sql = "SELECT pi.id, pi.invoice_number, pi.supplier_invoice_number,
                        pi.supplier_id, pi.invoice_date, pi.due_date, pi.status,
                        pi.total_amount, s.name AS supplier_name,
-                       COALESCE(SUM(pira.quantity_base_allocated), 0) AS allocated_quantity_base
+                       COALESCE(SUM(pira.quantity_base_allocated), 0) AS allocated_quantity_base,
+                       COUNT(DISTINCT pii.id) AS relevant_item_count
                 FROM purchase_invoices pi
-                INNER JOIN suppliers s ON s.id = pi.supplier_id AND s.organization_id = pi.organization_id
-                INNER JOIN purchase_invoice_items pii ON pii.purchase_invoice_id = pi.id
-                INNER JOIN purchase_invoice_receipt_allocations pira
+                INNER JOIN suppliers s
+                    ON s.id = pi.supplier_id AND s.organization_id = pi.organization_id
+                INNER JOIN purchase_invoice_items pii
+                    ON pii.purchase_invoice_id = pi.id
+                INNER JOIN goods_receipts gr
+                    ON gr.id = ?
+                   AND gr.organization_id = ?
+                   AND gr.organization_unit_id = ?
+                INNER JOIN goods_receipt_items gri
+                    ON gri.goods_receipt_id = gr.id
+                   AND (
+                       (gri.purchase_order_item_id IS NOT NULL
+                        AND pii.purchase_order_item_id = gri.purchase_order_item_id)
+                       OR EXISTS (
+                           SELECT 1
+                           FROM purchase_invoice_receipt_allocations linked
+                           WHERE linked.purchase_invoice_item_id = pii.id
+                             AND linked.goods_receipt_item_id = gri.id
+                             AND linked.organization_id = pi.organization_id
+                             AND linked.organization_unit_id = pi.organization_unit_id
+                       )
+                   )
+                LEFT JOIN purchase_invoice_receipt_allocations pira
                     ON pira.purchase_invoice_item_id = pii.id
+                   AND pira.goods_receipt_item_id = gri.id
                    AND pira.organization_id = pi.organization_id
                    AND pira.organization_unit_id = pi.organization_unit_id
-                INNER JOIN goods_receipt_items gri ON gri.id = pira.goods_receipt_item_id
-                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
-                WHERE gr.id = ?
-                  AND gr.organization_id = ? AND gr.organization_unit_id = ?
-                  AND pi.organization_id = ? AND pi.organization_unit_id = ?
-                  AND pi.supplier_id = ? AND pi.deleted_at IS NULL";
+                WHERE pi.organization_id = ?
+                  AND pi.organization_unit_id = ?
+                  AND pi.supplier_id = ?
+                  AND pi.deleted_at IS NULL
+                  AND pi.status <> 'void'
+                  AND (
+                      (gr.purchase_order_id IS NOT NULL
+                       AND pi.purchase_order_id = gr.purchase_order_id)
+                      OR EXISTS (
+                          SELECT 1
+                          FROM purchase_invoice_receipt_allocations linked_receipt
+                          INNER JOIN purchase_invoice_items linked_item
+                              ON linked_item.id = linked_receipt.purchase_invoice_item_id
+                          WHERE linked_item.purchase_invoice_id = pi.id
+                            AND linked_receipt.goods_receipt_item_id = gri.id
+                            AND linked_receipt.organization_id = pi.organization_id
+                            AND linked_receipt.organization_unit_id = pi.organization_unit_id
+                      )
+                  )";
         $params = [
             $receiptId, $tenant['organization_id'], $tenant['organization_unit_id'],
             $tenant['organization_id'], $tenant['organization_unit_id'], (int) $receipt['supplier_id'],
