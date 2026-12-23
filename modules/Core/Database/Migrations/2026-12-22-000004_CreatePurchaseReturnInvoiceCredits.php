@@ -12,7 +12,7 @@ final class CreatePurchaseReturnInvoiceCredits extends Migration
 {
     public function up(): void
     {
-        Database::connect('apps')->query("CREATE TABLE purchase_return_invoice_allocations (
+        Database::connect('apps')->query("CREATE TABLE IF NOT EXISTS purchase_return_invoice_allocations (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             purchase_return_item_id BIGINT UNSIGNED NOT NULL,
             goods_receipt_item_id BIGINT UNSIGNED NOT NULL,
