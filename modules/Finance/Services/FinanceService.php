@@ -109,7 +109,8 @@ class FinanceService
                     && bccomp((string) $existingPayment['amount'], $amount, 2) === 0
                     && (string) $existingPayment['payment_date'] === (string) $data['payment_date']
                     && (string) $existingPayment['payment_method'] === trim((string) $data['payment_method'])
-                    && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''));
+                    && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''))
+                    && trim((string) ($existingPayment['notes'] ?? '')) === trim((string) ($data['notes'] ?? ''));
                 if (!$samePayload) {
                     throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload pembayaran yang berbeda.');
                 }
@@ -272,7 +273,8 @@ class FinanceService
                         && bccomp((string) $existingPayment['amount'], $paymentAmount, 2) === 0
                         && (string) $existingPayment['payment_date'] === $paymentDate
                         && (string) $existingPayment['payment_method'] === $paymentMethod
-                        && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''));
+                        && (string) ($existingPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''))
+                        && trim((string) ($existingPayment['notes'] ?? '')) === trim((string) ($data['notes'] ?? ''));
                     if (!$samePayload) {
                         throw new RuntimeException('Kunci idempotensi sudah digunakan untuk pembayaran supplier yang berbeda.');
                     }
@@ -340,12 +342,23 @@ class FinanceService
                     [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
                 )->getRowArray();
                 $previouslyAllocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
-                $returnCreditRow = $this->db->table('purchase_return_invoice_allocations')
-                    ->selectSum('credit_amount', 'total')
-                    ->where('purchase_invoice_id', $invoiceId)
-                    ->where('organization_id', $tenant['organization_id'])
-                    ->where('organization_unit_id', $tenant['organization_unit_id'])
-                    ->get()->getRowArray();
+                // Only posted purchase returns reduce the invoice outstanding.
+                // Draft/rejected returns must never release payable balance.
+                $returnCreditRow = $this->db->query(
+                    "SELECT COALESCE(SUM(pra.credit_amount), 0) AS total
+                     FROM purchase_return_invoice_allocations pra
+                     INNER JOIN purchase_return_items pri
+                        ON pri.id = pra.purchase_return_item_id
+                     INNER JOIN purchase_returns pr
+                        ON pr.id = pri.purchase_return_id
+                       AND pr.organization_id = pra.organization_id
+                       AND pr.organization_unit_id = pra.organization_unit_id
+                     WHERE pra.purchase_invoice_id = ?
+                       AND pra.organization_id = ?
+                       AND pra.organization_unit_id = ?
+                       AND pr.status = 'posted'",
+                    [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
                 $outstanding = bcsub(
                     bcsub((string) $invoice['total_amount'], $previouslyAllocated, 2),
                     (string) ($returnCreditRow['total'] ?? '0.00'),
