@@ -183,6 +183,59 @@ final class PurchaseInvoiceService
         return array_values(array_filter($receipts, static fn ($row) => !empty($row['items'])));
     }
 
+
+    /**
+     * Supplier invoices actually allocated to a Goods Receipt.
+     * Tenant-scoped and deduplicated across receipt item allocations.
+     */
+    public function invoicesForReceipt(int $receiptId, string $search = ''): array
+    {
+        $tenant = $this->currentTenant();
+        $receipt = $this->db->table('goods_receipts')
+            ->select('id, supplier_id')
+            ->where('id', $receiptId)
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->get()->getRowArray();
+        if (!$receipt) {
+            throw DomainException::notFound('Goods Receipt tidak ditemukan pada unit aktif.');
+        }
+
+        $sql = "SELECT pi.id, pi.invoice_number, pi.supplier_invoice_number,
+                       pi.supplier_id, pi.invoice_date, pi.due_date, pi.status,
+                       pi.total_amount, s.name AS supplier_name,
+                       COALESCE(SUM(pira.quantity_base_allocated), 0) AS allocated_quantity_base
+                FROM purchase_invoices pi
+                INNER JOIN suppliers s ON s.id = pi.supplier_id AND s.organization_id = pi.organization_id
+                INNER JOIN purchase_invoice_items pii ON pii.purchase_invoice_id = pi.id
+                INNER JOIN purchase_invoice_receipt_allocations pira
+                    ON pira.purchase_invoice_item_id = pii.id
+                   AND pira.organization_id = pi.organization_id
+                   AND pira.organization_unit_id = pi.organization_unit_id
+                INNER JOIN goods_receipt_items gri ON gri.id = pira.goods_receipt_item_id
+                INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                WHERE gr.id = ?
+                  AND gr.organization_id = ? AND gr.organization_unit_id = ?
+                  AND pi.organization_id = ? AND pi.organization_unit_id = ?
+                  AND pi.supplier_id = ? AND pi.deleted_at IS NULL";
+        $params = [
+            $receiptId, $tenant['organization_id'], $tenant['organization_unit_id'],
+            $tenant['organization_id'], $tenant['organization_unit_id'], (int) $receipt['supplier_id'],
+        ];
+        $search = trim($search);
+        if ($search !== '') {
+            $sql .= " AND (pi.invoice_number LIKE ? OR pi.supplier_invoice_number LIKE ?)";
+            $needle = '%' . $search . '%';
+            $params[] = $needle;
+            $params[] = $needle;
+        }
+        $sql .= " GROUP BY pi.id, pi.invoice_number, pi.supplier_invoice_number,
+                           pi.supplier_id, pi.invoice_date, pi.due_date, pi.status,
+                           pi.total_amount, s.name
+                  ORDER BY pi.invoice_date DESC, pi.id DESC LIMIT 100";
+        return $this->db->query($sql, $params)->getResultArray();
+    }
+
     public function show(int $invoiceId): array
     {
         $tenant = $this->currentTenant();
