@@ -636,7 +636,7 @@ class FinanceService
                 throw new RuntimeException('Pelanggan tidak ditemukan.');
             }
 
-            $amount = round((float) $data['amount'], 2);
+            $amount = $this->normalizePaymentAmount($data['amount'], 'Nominal pembayaran pelanggan');
 
             if ($orderId !== null) {
                 $order = $this->db->query(
@@ -660,7 +660,7 @@ class FinanceService
                     'customer_payments',
                     'distribution_order_id',
                     $orderId,
-                    (float) $order['total_amount'],
+                    (string) $order['total_amount'],
                     $amount
                 );
             }
@@ -681,12 +681,12 @@ class FinanceService
                 }
 
                 // paid_amount di sales = pembayaran saat POS + pelunasan susulan.
-                $outstanding = round((float) $sale['total_amount'] - (float) $sale['paid_amount'], 2);
+                $outstanding = bcsub((string) $sale['total_amount'], (string) $sale['paid_amount'], 2);
 
-                if ($outstanding <= 0) {
+                if (bccomp($outstanding, '0.00', 2) <= 0) {
                     throw new RuntimeException('Penjualan sudah lunas.');
                 }
-                if ($amount > $outstanding + 0.0001) {
+                if (bccomp($amount, $outstanding, 2) > 0) {
                     throw new RuntimeException('Pembayaran melebihi sisa piutang. Sisa: ' . $outstanding);
                 }
             }
@@ -728,14 +728,14 @@ class FinanceService
             }
 
             if ($saleId !== null) {
-                $newPaid = round((float) $sale['paid_amount'] + $amount, 2);
+                $newPaid = bcadd((string) $sale['paid_amount'], $amount, 2);
                 $this->db->table('sales')
                     ->where('id', $saleId)
                     ->where('organization_id', $tenant['organization_id'])
                     ->where('organization_unit_id', $tenant['organization_unit_id'])
                     ->update([
                     'paid_amount'    => $newPaid,
-                    'payment_status' => $newPaid + 0.0001 >= (float) $sale['total_amount'] ? 'paid' : 'partial',
+                    'payment_status' => bccomp($newPaid, (string) $sale['total_amount'], 2) >= 0 ? 'paid' : 'partial',
                     'updated_by'     => $userId,
                     'updated_at'     => date('Y-m-d H:i:s'),
                 ]);
@@ -762,7 +762,7 @@ class FinanceService
                     (string) $paymentNumber,
                     (string) $data['payment_date'],
                     $customerId,
-                    number_format($amount, 2, '.', ''),
+                    $amount,
                     (string) $data['payment_method'],
                     $userId,
                     $tenant
@@ -775,7 +775,7 @@ class FinanceService
                     (string) $paymentNumber,
                     (string) $data['payment_date'],
                     $customerId,
-                    number_format($amount, 2, '.', ''),
+                    $amount,
                     (string) $data['payment_method'],
                     $userId,
                     $tenant
@@ -1318,10 +1318,12 @@ class FinanceService
         string $paymentTable,
         string $referenceColumn,
         int $referenceId,
-        float $invoiceAmount,
-        float $paymentAmount
+        string|float $invoiceAmount,
+        string|float $paymentAmount
     ): void {
-        if (!is_finite($paymentAmount) || $paymentAmount <= 0) {
+        $invoiceAmount = bcadd((string) $invoiceAmount, '0', 2);
+        $paymentAmount = bcadd((string) $paymentAmount, '0', 2);
+        if (bccomp($paymentAmount, '0.00', 2) <= 0) {
             throw new RuntimeException('Nominal pembayaran tidak valid.');
         }
 
@@ -1335,14 +1337,14 @@ class FinanceService
             ->get()
             ->getRowArray();
 
-        $alreadyPaid = (float) ($paidRow['total_paid'] ?? 0);
-        $outstanding = $invoiceAmount - $alreadyPaid;
+        $alreadyPaid = bcadd((string) ($paidRow['total_paid'] ?? '0'), '0', 2);
+        $outstanding = bcsub($invoiceAmount, $alreadyPaid, 2);
 
-        if ($outstanding <= 0) {
+        if (bccomp($outstanding, '0.00', 2) <= 0) {
             throw new RuntimeException('Tagihan sudah lunas.');
         }
 
-        if ($paymentAmount > $outstanding + 0.0001) {
+        if (bccomp($paymentAmount, $outstanding, 2) > 0) {
             throw new RuntimeException(
                 'Pembayaran melebihi sisa tagihan. Sisa: ' . $outstanding
             );
