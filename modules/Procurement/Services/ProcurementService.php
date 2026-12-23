@@ -459,6 +459,10 @@ class ProcurementService
     /**
      * Ajukan PO untuk persetujuan. PO draft dan rejected dapat diajukan.
      */
+    /**
+     * Start a new immutable workflow round from the active unit configuration.
+     * RBAC is deliberately not coupled to the workflow state machine.
+     */
     public function submitPurchaseOrder(int $orderId, int $userId): bool
     {
         $tenant = $this->currentTenant();
@@ -470,12 +474,63 @@ class ProcurementService
             if (!in_array($fromStatus, ['draft', 'rejected'], true)) {
                 throw DomainException::conflict('Hanya PO draft atau ditolak yang dapat diajukan untuk persetujuan.');
             }
-
             if ($this->lockItems($orderId) === []) {
                 throw DomainException::conflict('Purchase Order tidak memiliki item dan tidak dapat diajukan.');
             }
-
             $this->assertNoReceipt($orderId, $tenant, 'diajukan ulang');
+
+            $config = $this->db->table('purchase_order_workflow_configs')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_active', 1)
+                ->orderBy('id', 'DESC')
+                ->get()->getRowArray();
+
+            // Safe legacy default: one final approval step. Units can add any
+            // number of approve/review/final_approve steps in steps_json.
+            $definitions = $config
+                ? json_decode((string) $config['steps_json'], true)
+                : [['key' => 'final_approve', 'label' => 'Persetujuan Akhir']];
+
+            if (!is_array($definitions) || count($definitions) < 1 || count($definitions) > 20) {
+                throw DomainException::conflict('Konfigurasi alur persetujuan PO tidak valid (1–20 tahap).');
+            }
+
+            $allowedKeys = ['approve', 'review', 'final_approve'];
+            $roundRow = $this->db->query(
+                'SELECT COALESCE(MAX(workflow_round), 0) AS current_round
+                 FROM purchase_order_workflow_steps
+                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ? FOR UPDATE',
+                [$orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            $round = (int) ($roundRow['current_round'] ?? 0) + 1;
+
+            foreach (array_values($definitions) as $index => $definition) {
+                if (!is_array($definition)) {
+                    throw DomainException::conflict('Definisi tahap persetujuan PO tidak valid.');
+                }
+                $key = (string) ($definition['key'] ?? '');
+                $label = trim((string) ($definition['label'] ?? ''));
+                if (!in_array($key, $allowedKeys, true) || $label === '' || mb_strlen($label) > 120) {
+                    throw DomainException::conflict('Setiap tahap wajib memiliki key dan label yang valid.');
+                }
+                $ok = $this->db->table('purchase_order_workflow_steps')->insert([
+                    'purchase_order_id' => $orderId,
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'workflow_config_id' => $config ? (int) $config['id'] : null,
+                    'workflow_round' => $round,
+                    'step_order' => $index + 1,
+                    'step_key' => $key,
+                    'step_label' => $label,
+                    'status' => $index === 0 ? 'waiting' : 'queued',
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                if ($ok === false) {
+                    throw new RuntimeException('Gagal membuat snapshot tahap persetujuan PO.');
+                }
+            }
 
             $updated = $this->purchaseOrderModel->update($orderId, [
                 'status' => 'pending',
@@ -494,77 +549,98 @@ class ProcurementService
                 $userId,
                 null
             );
-
             return true;
         });
     }
 
     /**
-     * Transisi pending -> approved. Pembuat PO tidak boleh menyetujui PO sendiri.
+     * Complete exactly the current sequential step. The PO becomes approved
+     * only after the final configured step has been completed.
      */
     public function approvePurchaseOrder(int $orderId, int $userId): bool
     {
         $tenant = $this->currentTenant();
-        $recipientUserId = 0;
-        $orderNumber = '';
 
-        $approved = $this->transactional(function () use (
-            $orderId, $tenant, $userId, &$recipientUserId, &$orderNumber
-        ): bool {
+        return $this->transactional(function () use ($orderId, $userId, $tenant): bool {
             $order = $this->lockOrder($orderId, $tenant);
             if (($order['status'] ?? null) !== 'pending') {
-                throw DomainException::conflict('Hanya Purchase Order berstatus menunggu persetujuan yang dapat disetujui.');
+                throw DomainException::conflict('Hanya PO yang sedang menunggu persetujuan dapat diproses.');
             }
-
             if ($this->enforceSeparateApprover && (int) ($order['created_by'] ?? 0) === $userId) {
                 throw DomainException::conflict('Pembuat Purchase Order tidak dapat menyetujui PO-nya sendiri.');
             }
-
             if ($this->lockItems($orderId) === []) {
-                throw DomainException::conflict('Purchase Order tidak memiliki item dan tidak dapat disetujui.');
+                throw DomainException::conflict('Purchase Order tidak memiliki item.');
+            }
+
+            $current = $this->db->query(
+                "SELECT * FROM purchase_order_workflow_steps
+                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND workflow_round = (
+                     SELECT MAX(x.workflow_round) FROM purchase_order_workflow_steps x
+                     WHERE x.purchase_order_id = ? AND x.organization_id = ? AND x.organization_unit_id = ?
+                   )
+                   AND status = 'waiting'
+                 ORDER BY step_order ASC LIMIT 1 FOR UPDATE",
+                [$orderId, $tenant['organization_id'], $tenant['organization_unit_id'],
+                 $orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+
+            if (!$current) {
+                throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan. Ajukan ulang PO atau periksa konfigurasi workflow.');
+            }
+
+            $now = date('Y-m-d H:i:s');
+            $stepUpdate = $this->db->table('purchase_order_workflow_steps')
+                ->where('id', (int) $current['id'])
+                ->where('status', 'waiting')
+                ->update([
+                    'status' => 'approved',
+                    'actor_id' => $userId,
+                    'acted_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            if ($stepUpdate === false || $this->db->affectedRows() !== 1) {
+                throw DomainException::conflict('Tahap persetujuan sudah diproses oleh pengguna lain. Muat ulang data PO.');
+            }
+
+            $next = $this->db->table('purchase_order_workflow_steps')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('workflow_round', (int) $current['workflow_round'])
+                ->where('status', 'queued')
+                ->orderBy('step_order', 'ASC')
+                ->get()->getRowArray();
+
+            if ($next) {
+                $this->db->table('purchase_order_workflow_steps')
+                    ->where('id', (int) $next['id'])
+                    ->where('status', 'queued')
+                    ->update(['status' => 'waiting', 'updated_at' => $now]);
+                $toStatus = 'pending';
+            } else {
+                $toStatus = 'approved';
             }
 
             $updated = $this->purchaseOrderModel->update($orderId, [
-                'status' => 'approved',
+                'status' => $toStatus,
                 'updated_by' => $userId,
             ]);
             if ($updated === false) {
-                $this->failWrite('Gagal menyetujui Purchase Order.');
+                $this->failWrite('Gagal memperbarui status persetujuan Purchase Order.');
             }
 
-            $this->recordPurchaseOrderApprovalEvent($orderId, $tenant, 'approved', 'pending', 'approved', $userId, null);
-            $recipientUserId = (int) ($order['created_by'] ?? 0);
-            $orderNumber = (string) ($order['order_number'] ?? $order['po_number'] ?? $orderId);
-
+            $this->recordPurchaseOrderApprovalEvent(
+                $orderId, $tenant, 'step_approved', 'pending', $toStatus, $userId,
+                (string) ($current['step_label'] ?? $current['step_key'])
+            );
             return true;
         });
-
-        if ($approved && $recipientUserId > 0 && $recipientUserId !== $userId) {
-            try {
-                (new NotificationService())->createForUser([
-                    'organization_id' => $tenant['organization_id'],
-                    'organization_unit_id' => $tenant['organization_unit_id'],
-                    'recipient_user_id' => $recipientUserId,
-                    'created_by' => $userId,
-                    'category' => 'procurement',
-                    'severity' => 'success',
-                    'title' => 'Purchase Order disetujui',
-                    'message' => 'Purchase Order ' . $orderNumber . ' telah disetujui.',
-                    'source_module' => 'Procurement',
-                    'entity_type' => 'purchase_order',
-                    'entity_id' => $orderId,
-                    'dedupe_key' => 'purchase-order-approved:' . $orderId,
-                ]);
-            } catch (Throwable $e) {
-                log_message('error', '[ProcurementService::approvePurchaseOrder] Notification failed: ' . $e->getMessage());
-            }
-        }
-
-        return $approved;
     }
 
     /**
-     * Tolak PO pending dengan alasan wajib untuk jejak audit.
+     * Reject the current step. Resubmission starts a fresh immutable workflow round.
      */
     public function rejectPurchaseOrder(int $orderId, string $reason, int $userId): bool
     {
@@ -577,23 +653,53 @@ class ProcurementService
         return $this->transactional(function () use ($orderId, $reason, $userId, $tenant): bool {
             $order = $this->lockOrder($orderId, $tenant);
             if (($order['status'] ?? null) !== 'pending') {
-                throw DomainException::conflict('Hanya Purchase Order berstatus menunggu persetujuan yang dapat ditolak.');
+                throw DomainException::conflict('Hanya PO yang sedang menunggu persetujuan dapat ditolak.');
             }
-
             if ($this->enforceSeparateApprover && (int) ($order['created_by'] ?? 0) === $userId) {
                 throw DomainException::conflict('Pembuat Purchase Order tidak dapat menolak PO-nya sendiri.');
             }
 
-            $this->lockItems($orderId);
+            $current = $this->db->query(
+                "SELECT * FROM purchase_order_workflow_steps
+                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
+                   AND workflow_round = (
+                     SELECT MAX(x.workflow_round) FROM purchase_order_workflow_steps x
+                     WHERE x.purchase_order_id = ? AND x.organization_id = ? AND x.organization_unit_id = ?
+                   )
+                   AND status = 'waiting'
+                 ORDER BY step_order ASC LIMIT 1 FOR UPDATE",
+                [$orderId, $tenant['organization_id'], $tenant['organization_unit_id'],
+                 $orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
+            if (!$current) {
+                throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan.');
+            }
+
+            $now = date('Y-m-d H:i:s');
+            $this->db->table('purchase_order_workflow_steps')
+                ->where('id', (int) $current['id'])
+                ->where('status', 'waiting')
+                ->update([
+                    'status' => 'rejected', 'actor_id' => $userId,
+                    'acted_at' => $now, 'reason' => $reason, 'updated_at' => $now,
+                ]);
+            $this->db->table('purchase_order_workflow_steps')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('workflow_round', (int) $current['workflow_round'])
+                ->where('status', 'queued')
+                ->update(['status' => 'skipped', 'updated_at' => $now]);
+
             $updated = $this->purchaseOrderModel->update($orderId, [
-                'status' => 'rejected',
-                'updated_by' => $userId,
+                'status' => 'rejected', 'updated_by' => $userId,
             ]);
             if ($updated === false) {
                 $this->failWrite('Gagal menolak Purchase Order.');
             }
-
-            $this->recordPurchaseOrderApprovalEvent($orderId, $tenant, 'rejected', 'pending', 'rejected', $userId, $reason);
+            $this->recordPurchaseOrderApprovalEvent(
+                $orderId, $tenant, 'rejected', 'pending', 'rejected', $userId, $reason
+            );
             return true;
         });
     }
