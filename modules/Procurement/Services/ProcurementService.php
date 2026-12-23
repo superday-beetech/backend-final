@@ -640,8 +640,7 @@ class ProcurementService
             }
 
             $this->recordPurchaseOrderApprovalEvent(
-                $orderId, $tenant, 'step_approved', 'pending', $toStatus, $userId,
-                (string) ($current['step_label'] ?? $current['step_key'])
+                $orderId, $tenant, 'step_approved', 'pending', $toStatus, $userId, null
             );
             return true;
         });
