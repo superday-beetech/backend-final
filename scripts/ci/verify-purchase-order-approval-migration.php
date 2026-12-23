@@ -20,7 +20,7 @@ CodeIgniter\Boot::bootConsole($pathsConfig);
 
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000001_CreatePurchaseOrderApprovalEvents.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000002_AddPurchaseOrderApprovalOrderForeignKey.php';
-require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000003_CreatePurchaseOrderWorkflowSteps.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000006_CreatePurchaseOrderWorkflowSteps.php';
 
 $migration = new Modules\Core\Database\Migrations\CreatePurchaseOrderApprovalEvents();
 $migration->up();
