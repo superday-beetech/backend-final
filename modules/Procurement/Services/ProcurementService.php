@@ -577,18 +577,22 @@ class ProcurementService
                 throw DomainException::conflict('Purchase Order tidak memiliki item.');
             }
 
-            $current = $this->db->query(
-                "SELECT * FROM purchase_order_workflow_steps
-                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
-                   AND workflow_round = (
-                     SELECT MAX(x.workflow_round) FROM purchase_order_workflow_steps x
-                     WHERE x.purchase_order_id = ? AND x.organization_id = ? AND x.organization_unit_id = ?
-                   )
-                   AND status = 'waiting'
-                 ORDER BY step_order ASC LIMIT 1 FOR UPDATE",
-                [$orderId, $tenant['organization_id'], $tenant['organization_unit_id'],
-                 $orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
-            )->getRowArray();
+            $roundRow = $this->db->table('purchase_order_workflow_steps')
+                ->selectMax('workflow_round', 'current_round')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->get()->getRowArray();
+            $activeRound = (int) ($roundRow['current_round'] ?? 0);
+            $current = $activeRound > 0
+                ? $this->db->query(
+                    "SELECT * FROM purchase_order_workflow_steps
+                     WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
+                       AND workflow_round = ? AND status = 'waiting'
+                     ORDER BY step_order ASC LIMIT 1 FOR UPDATE",
+                    [$orderId, $tenant['organization_id'], $tenant['organization_unit_id'], $activeRound]
+                )->getRowArray()
+                : null;
 
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan. Ajukan ulang PO atau periksa konfigurasi workflow.');
@@ -663,18 +667,22 @@ class ProcurementService
                 throw DomainException::conflict('Pembuat Purchase Order tidak dapat menolak PO-nya sendiri.');
             }
 
-            $current = $this->db->query(
-                "SELECT * FROM purchase_order_workflow_steps
-                 WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
-                   AND workflow_round = (
-                     SELECT MAX(x.workflow_round) FROM purchase_order_workflow_steps x
-                     WHERE x.purchase_order_id = ? AND x.organization_id = ? AND x.organization_unit_id = ?
-                   )
-                   AND status = 'waiting'
-                 ORDER BY step_order ASC LIMIT 1 FOR UPDATE",
-                [$orderId, $tenant['organization_id'], $tenant['organization_unit_id'],
-                 $orderId, $tenant['organization_id'], $tenant['organization_unit_id']]
-            )->getRowArray();
+            $roundRow = $this->db->table('purchase_order_workflow_steps')
+                ->selectMax('workflow_round', 'current_round')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->get()->getRowArray();
+            $activeRound = (int) ($roundRow['current_round'] ?? 0);
+            $current = $activeRound > 0
+                ? $this->db->query(
+                    "SELECT * FROM purchase_order_workflow_steps
+                     WHERE purchase_order_id = ? AND organization_id = ? AND organization_unit_id = ?
+                       AND workflow_round = ? AND status = 'waiting'
+                     ORDER BY step_order ASC LIMIT 1 FOR UPDATE",
+                    [$orderId, $tenant['organization_id'], $tenant['organization_unit_id'], $activeRound]
+                )->getRowArray()
+                : null;
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan.');
             }
