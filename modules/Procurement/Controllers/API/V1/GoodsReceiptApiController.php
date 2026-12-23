@@ -329,6 +329,22 @@ class GoodsReceiptApiController extends ApiController
                     'po.order_number',
                     's.name AS supplier_name',
                 ])
+                ->select(
+                    '(SELECT COALESCE(SUM(gri.quantity_received), 0)
+                       FROM goods_receipt_items gri
+                      WHERE gri.goods_receipt_id = gr.id
+                        AND gri.organization_id = gr.organization_id
+                        AND gri.organization_unit_id = gr.organization_unit_id) AS total_quantity',
+                    false
+                )
+                ->select(
+                    '(SELECT COUNT(*)
+                       FROM goods_receipt_items gri
+                      WHERE gri.goods_receipt_id = gr.id
+                        AND gri.organization_id = gr.organization_id
+                        AND gri.organization_unit_id = gr.organization_unit_id) AS item_count',
+                    false
+                )
                 ->join(
                     'purchase_orders po',
                     'po.id = gr.purchase_order_id
