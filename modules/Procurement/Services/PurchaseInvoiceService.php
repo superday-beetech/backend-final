@@ -935,16 +935,27 @@ final class PurchaseInvoiceService
     public function void(int $invoiceId, int $userId, string $reason): void
     {
         $reason = trim($reason);
-        if ($reason === '') {
-            throw DomainException::validation('Alasan void wajib diisi.');
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw DomainException::validation('Alasan void wajib diisi (maksimal 500 karakter).');
         }
         $this->transaction(function () use ($invoiceId, $userId, $reason): void {
             $tenant = $this->currentTenant();
-            $invoice = $this->findInvoice($invoiceId, $tenant);
+
+            // Lock the invoice first. Payment allocation also locks this row,
+            // so a concurrent payment either commits before these checks or
+            // observes the void status and is rejected.
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
             if ($invoice['status'] === 'void') {
                 throw DomainException::conflict('Invoice sudah void.');
             }
-            $returnCreditCount = $this->db->table('purchase_return_invoice_allocations')
+
+            $this->lockInvoiceDependencies($invoice, $tenant);
+            $invoice = $this->findInvoice($invoiceId, $tenant, true);
+            if ($invoice['status'] === 'void') {
+                throw DomainException::conflict('Invoice sudah void.');
+            }
+
+            $returnCreditCount = (int) $this->db->table('purchase_return_invoice_allocations')
                 ->where('purchase_invoice_id', $invoiceId)
                 ->where('organization_id', $tenant['organization_id'])
                 ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -952,15 +963,17 @@ final class PurchaseInvoiceService
             if ($returnCreditCount > 0) {
                 throw DomainException::conflict('Invoice yang sudah menerima alokasi kredit retur tidak dapat di-void. Selesaikan pembatalan kredit retur terlebih dahulu.');
             }
-            $payment = $this->db->table('supplier_payment_allocations')->where('purchase_invoice_id', $invoiceId)->where('voided_at', null)->countAllResults();
-            if ($payment > 0) {
-                throw DomainException::conflict('Invoice yang sudah memiliki alokasi pembayaran tidak dapat di-void. Lepaskan/alihkan alokasi pembayaran terlebih dahulu.');
+
+            $activePaymentAllocations = (int) $this->db->table('supplier_payment_allocations')
+                ->where('purchase_invoice_id', $invoiceId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('voided_at', null)
+                ->countAllResults();
+            if ($activePaymentAllocations > 0) {
+                throw DomainException::conflict('Invoice yang masih memiliki alokasi pembayaran aktif tidak dapat di-void. Batalkan pembayaran melalui proses pembalikan pembayaran terlebih dahulu.');
             }
-            $this->lockInvoiceDependencies($invoice, $tenant);
-            $invoice = $this->findInvoice($invoiceId, $tenant, true);
-            if ($invoice['status'] === 'void') {
-                throw DomainException::conflict('Invoice sudah void.');
-            }
+
             (new AccountingService($this->db))->reversePurchaseInvoice(
                 $invoiceId,
                 (string) $invoice['invoice_number'],
@@ -968,10 +981,20 @@ final class PurchaseInvoiceService
                 $tenant
             );
 
-            $this->db->table('purchase_invoices')->where('id', $invoiceId)->update([
-                'status' => 'void', 'void_reason' => $reason,
-                'updated_by' => $userId, 'updated_at' => date('Y-m-d H:i:s'),
-            ]);
+            $updated = $this->db->table('purchase_invoices')
+                ->where('id', $invoiceId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('status', $invoice['status'])
+                ->update([
+                    'status' => 'void',
+                    'void_reason' => $reason,
+                    'updated_by' => $userId,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            if ($updated === false || $this->db->affectedRows() !== 1) {
+                throw DomainException::conflict('Invoice berubah saat proses pembatalan. Muat ulang dan coba kembali.');
+            }
         });
     }
 
