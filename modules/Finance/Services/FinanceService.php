@@ -973,7 +973,6 @@ class FinanceService
     ): int {
         foreach (
             [
-                'expense_number',
                 'expense_date',
                 'category',
                 'description',
@@ -986,14 +985,29 @@ class FinanceService
             }
         }
 
-        $amount = (float) $data['amount'];
+        $rawAmount = $data['amount'] ?? null;
+        $amountString = is_scalar($rawAmount) && !is_bool($rawAmount)
+            ? trim((string) $rawAmount)
+            : '';
+        if (preg_match('/^\d+(?:\.\d{1,2})?$/', $amountString) !== 1) {
+            throw new RuntimeException('Nominal pengeluaran tidak valid. Gunakan maksimal dua desimal.');
+        }
+        $amount = bcadd($amountString, '0', 2);
+        $parsedExpenseDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $data['expense_date']);
+        if (!$parsedExpenseDate || $parsedExpenseDate->format('Y-m-d') !== (string) $data['expense_date']) {
+            throw new RuntimeException('Tanggal pengeluaran harus menggunakan format YYYY-MM-DD.');
+        }
+        if (trim((string) $data['category']) === '' || trim((string) $data['description']) === '' || trim((string) $data['payment_method']) === '') {
+            throw new RuntimeException('Kategori, deskripsi, dan metode pembayaran wajib diisi.');
+        }
+
         $tenant = $this->currentTenant();
         $cashierShiftId = isset($data['cashier_shift_id']) ? (int) $data['cashier_shift_id'] : null;
         if ($cashierShiftId !== null && $cashierShiftId < 1) {
             $cashierShiftId = null;
         }
 
-        if (!is_finite($amount) || $amount <= 0) {
+        if (bccomp($amount, '0.00', 2) <= 0) {
             throw new RuntimeException('Nominal pengeluaran harus lebih besar dari nol.');
         }
 
@@ -1003,8 +1017,19 @@ class FinanceService
             if ($cashierShiftId !== null) {
                 (new CashierShiftService())->requireActive($userId, $cashierShiftId);
             }
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
+            if ($locationCode === '') {
+                throw new RuntimeException('Kode unit aktif belum tersedia.');
+            }
+            $expenseNumber = service('DocumentNumberService')->next(
+                'expense',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
             $this->db->table('expenses')->insert([
-                'expense_number' => $data['expense_number'],
+                'expense_number' => $expenseNumber,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'cashier_shift_id' => $cashierShiftId,
@@ -1022,9 +1047,7 @@ class FinanceService
             $expenseId = (int) $this->db->insertID();
 
             $this->createCashTransaction([
-                'transaction_number' => $this->makeCashTransactionNumber(
-                    $data['expense_number']
-                ),
+                'transaction_number' => $this->makeCashTransactionNumber($expenseNumber),
                 'transaction_date' => $data['expense_date'],
                 'transaction_type' => 'out',
                 'reference_type' => 'expense',
@@ -1038,7 +1061,7 @@ class FinanceService
 
             (new AccountingService($this->db))->postExpense(
                 $expenseId,
-                (string) $data['expense_number'],
+                $expenseNumber,
                 (string) $data['expense_date'],
                 number_format($amount, 2, '.', ''),
                 (string) $data['payment_method'],
