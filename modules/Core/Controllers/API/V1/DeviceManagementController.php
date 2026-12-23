@@ -254,7 +254,7 @@ final class DeviceManagementController extends ApiController
                 $ip = null;
             }
             $db = Database::connect('apps');
-            if (!$db->transBegin()) throw new \\RuntimeException('Transaksi pemetaan IP gagal dimulai.');
+            if (!$db->transBegin()) throw new \RuntimeException('Transaksi pemetaan IP gagal dimulai.');
             $transactionActive = true;
             $row = $db->query('SELECT id, assigned_ip FROM managed_devices WHERE id = ? AND organization_id = ? AND unit_id = ? FOR UPDATE', [$id, $scope['organization_id'], $scope['unit_id']])->getRowArray();
             if (!$row) {
@@ -282,7 +282,7 @@ final class DeviceManagementController extends ApiController
                 ]);
             }
             if ($db->transStatus() === false || !$db->transCommit()) {
-                throw new \\RuntimeException('Pemetaan IP atau audit trail gagal disimpan.');
+                throw new \RuntimeException('Pemetaan IP atau audit trail gagal disimpan.');
             }
             $transactionActive = false;
             return $this->apiOk(['id' => $id, 'assigned_ip' => $ip], 'Pemetaan IP berhasil diperbarui.');
