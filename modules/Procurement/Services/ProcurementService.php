@@ -501,6 +501,10 @@ class ProcurementService
             }
 
             $allowedKeys = ['approve', 'review', 'final_approve'];
+            $lastDefinition = $definitions[count($definitions) - 1] ?? null;
+            if (!is_array($lastDefinition) || ($lastDefinition['key'] ?? null) !== 'final_approve') {
+                throw DomainException::conflict('Tahap terakhir workflow PO wajib berupa Persetujuan Akhir.');
+            }
             $roundRow = $this->db->query(
                 'SELECT workflow_round AS current_round
                  FROM purchase_order_workflow_steps
@@ -516,8 +520,9 @@ class ProcurementService
                 }
                 $key = (string) ($definition['key'] ?? '');
                 $label = trim((string) ($definition['label'] ?? ''));
-                if (!in_array($key, $allowedKeys, true) || $label === '' || mb_strlen($label) > 120) {
-                    throw DomainException::conflict('Setiap tahap wajib memiliki key dan label yang valid.');
+                if (!in_array($key, $allowedKeys, true) || $label === '' || mb_strlen($label) > 120
+                    || ($key === 'final_approve' && $index !== count($definitions) - 1)) {
+                    throw DomainException::conflict('Tahap workflow tidak valid. Persetujuan Akhir hanya boleh menjadi tahap terakhir.');
                 }
                 $ok = $this->db->table('purchase_order_workflow_steps')->insert([
                     'purchase_order_id' => $orderId,
