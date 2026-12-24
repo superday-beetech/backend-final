@@ -785,7 +785,7 @@ class ProcurementService
     {
         return match ($key) {
             'review' => 'procurement.purchase-api.review',
-            'final_approve' => 'procurement.purchase-api.final-approve',
+            'final_approve' => 'procurement.purchase-api.approve',
             default => 'procurement.purchase-api.approve',
         };
     }
