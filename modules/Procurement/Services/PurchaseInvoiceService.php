@@ -62,7 +62,17 @@ final class PurchaseInvoiceService
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $builder = $this->db->table('purchase_invoices pi')
             ->select("pi.*, s.name AS supplier_name,
-                (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id AND spa.organization_id = pi.organization_id AND spa.organization_unit_id = pi.organization_unit_id AND spa.voided_at IS NULL) AS allocated_payment_amount,
+                (SELECT COALESCE(SUM(spa.allocated_amount),0)
+                    FROM supplier_payment_allocations spa
+                    INNER JOIN supplier_payments sp
+                        ON sp.id = spa.supplier_payment_id
+                       AND sp.organization_id = spa.organization_id
+                       AND sp.organization_unit_id = spa.organization_unit_id
+                    WHERE spa.purchase_invoice_id = pi.id
+                      AND spa.organization_id = pi.organization_id
+                      AND spa.organization_unit_id = pi.organization_unit_id
+                      AND spa.voided_at IS NULL
+                      AND sp.status = 'posted') AS allocated_payment_amount,
                 (SELECT COALESCE(SUM(pra.credit_amount),0)
                     FROM purchase_return_invoice_allocations pra
                     INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
@@ -75,7 +85,17 @@ final class PurchaseInvoiceService
                       AND pra.organization_unit_id = pi.organization_unit_id
                       AND pr.status = 'posted') AS return_credit_amount,
                 GREATEST(pi.total_amount
-                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id AND spa2.organization_id = pi.organization_id AND spa2.organization_unit_id = pi.organization_unit_id AND spa2.voided_at IS NULL)
+                    - (SELECT COALESCE(SUM(spa2.allocated_amount),0)
+                        FROM supplier_payment_allocations spa2
+                        INNER JOIN supplier_payments sp2
+                            ON sp2.id = spa2.supplier_payment_id
+                           AND sp2.organization_id = spa2.organization_id
+                           AND sp2.organization_unit_id = spa2.organization_unit_id
+                        WHERE spa2.purchase_invoice_id = pi.id
+                          AND spa2.organization_id = pi.organization_id
+                          AND spa2.organization_unit_id = pi.organization_unit_id
+                          AND spa2.voided_at IS NULL
+                          AND sp2.status = 'posted')
                     - (SELECT COALESCE(SUM(pra2.credit_amount),0)
                         FROM purchase_return_invoice_allocations pra2
                         INNER JOIN purchase_return_items pri2 ON pri2.id = pra2.purchase_return_item_id
