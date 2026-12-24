@@ -442,6 +442,146 @@ class PurchaseApiController extends ApiController
     }
 
     /**
+     * GET /purchase-api/workflowConfig
+     * Pengaturan workflow PO untuk organisasi/unit aktif.
+     */
+    public function workflowConfigView()
+    {
+        try {
+            $userId = $this->procurementService->currentUserId();
+            if (!service('accessControl')->hasPermission($userId, 'procurement.workflow.manage')) {
+                throw Modules\\Core\\Exceptions\\DomainException::forbidden('Anda tidak memiliki izin mengelola workflow Purchase Order.');
+            }
+
+            $tenant = $this->procurementService->currentTenant();
+            $config = $this->db->table('purchase_order_workflow_configs')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('is_active', 1)
+                ->orderBy('id', 'DESC')
+                ->get()->getRowArray();
+
+            $permissions = Database::connect()->table('auth_permissions')
+                ->select('name, description')
+                ->like('name', 'procurement.purchase-api.', 'after')
+                ->orderBy('name', 'ASC')
+                ->get()->getResultArray();
+
+            return $this->apiOk([
+                'config' => $config ? [
+                    'id' => (int) $config['id'],
+                    'workflow_name' => (string) $config['workflow_name'],
+                    'steps' => json_decode((string) $config['steps_json'], true) ?: [],
+                    'updated_at' => $config['updated_at'],
+                ] : [
+                    'id' => null,
+                    'workflow_name' => 'Default Purchase Order',
+                    'steps' => [[
+                        'key' => 'final_approve',
+                        'label' => 'Persetujuan Akhir',
+                        'permission' => 'procurement.purchase-api.final-approve',
+                    ]],
+                    'updated_at' => null,
+                ],
+                'permissions' => $permissions,
+            ], 'Konfigurasi workflow Purchase Order berhasil dimuat.');
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal memuat konfigurasi workflow Purchase Order.');
+        }
+    }
+
+    /**
+     * POST /purchase-api/workflowConfig
+     * Membuat versi konfigurasi baru; snapshot PO yang telah diajukan tidak berubah.
+     */
+    public function workflowConfigAction()
+    {
+        try {
+            $userId = $this->procurementService->currentUserId();
+            if (!service('accessControl')->hasPermission($userId, 'procurement.workflow.manage')) {
+                throw Modules\\Core\\Exceptions\\DomainException::forbidden('Anda tidak memiliki izin mengelola workflow Purchase Order.');
+            }
+
+            $payload = $this->getRequestData();
+            if (!is_array($payload)) {
+                return $this->respondError('Payload konfigurasi workflow tidak valid.', 400);
+            }
+
+            $name = trim((string) ($payload['workflow_name'] ?? ''));
+            $steps = $payload['steps'] ?? null;
+            if ($name === '' || mb_strlen($name) > 120 || !is_array($steps) || count($steps) < 1 || count($steps) > 20) {
+                return $this->respondError('Nama workflow dan 1–20 tahap wajib diisi.', 422);
+            }
+
+            $allowedKeys = ['review', 'approve', 'final_approve'];
+            if (($steps[array_key_last($steps)]['key'] ?? null) !== 'final_approve') {
+                return $this->respondError('Tahap terakhir wajib berupa Persetujuan Akhir.', 422);
+            }
+
+            $permissionDb = Database::connect();
+            $normalized = [];
+            foreach (array_values($steps) as $index => $step) {
+                if (!is_array($step)) {
+                    return $this->respondError('Definisi tahap workflow tidak valid.', 422);
+                }
+                $key = trim((string) ($step['key'] ?? ''));
+                $label = trim((string) ($step['label'] ?? ''));
+                $permission = trim((string) ($step['permission'] ?? ''));
+                if (!in_array($key, $allowedKeys, true)
+                    || ($key === 'final_approve' && $index !== count($steps) - 1)
+                    || $label === '' || mb_strlen($label) > 120
+                    || !preg_match('/^procurement\\.purchase-api\\.[a-z0-9-]+$/', $permission)) {
+                    return $this->respondError('Tahap atau permission workflow tidak valid.', 422);
+                }
+                $registered = $permissionDb->table('auth_permissions')
+                    ->where('name', $permission)->countAllResults() > 0;
+                if (!$registered) {
+                    return $this->respondError('Permission tahap belum terdaftar pada RBAC: ' . $permission, 422);
+                }
+                $normalized[] = ['key' => $key, 'label' => $label, 'permission' => $permission];
+            }
+
+            $tenant = $this->procurementService->currentTenant();
+            $this->db->transBegin();
+            try {
+                $this->db->table('purchase_order_workflow_configs')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('is_active', 1)
+                    ->update(['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+
+                $inserted = $this->db->table('purchase_order_workflow_configs')->insert([
+                    'organization_id' => $tenant['organization_id'],
+                    'organization_unit_id' => $tenant['organization_unit_id'],
+                    'workflow_name' => $name,
+                    'steps_json' => json_encode($normalized, JSON_THROW_ON_ERROR),
+                    'is_active' => 1,
+                    'created_by' => $userId,
+                    'updated_by' => $userId,
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                if ($inserted === false || !$this->db->transStatus()) {
+                    throw new RuntimeException('Gagal menyimpan konfigurasi workflow Purchase Order.');
+                }
+                $configId = (int) $this->db->insertID();
+                $this->db->transCommit();
+            } catch (Throwable $e) {
+                $this->db->transRollback();
+                throw $e;
+            }
+
+            return $this->apiOk([
+                'id' => $configId,
+                'workflow_name' => $name,
+                'steps' => $normalized,
+            ], 'Konfigurasi workflow baru berhasil diaktifkan.', 201);
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal menyimpan konfigurasi workflow Purchase Order.');
+        }
+    }
+
+    /**
      * POST /purchase-orders/{id}/approve
      * Transisi pending -> approved setelah diajukan dan diperiksa approver.
      *
