@@ -59,9 +59,9 @@ Pastikan API menolak:
 
 ## Skenario E — konkurensi
 
-1. Dua pengguna membuka PO yang sama pada tahap aktif.
-2. Keduanya mengirim aksi hampir bersamaan.
-3. Hanya satu request boleh berhasil; request lain harus menerima konflik dan tidak boleh menggandakan event atau memajukan dua tahap.
+1. Satu pengguna yang memiliki permission beberapa tahap membuka PO pada tahap aktif di dua tab/perangkat.
+2. Kedua tab mengirim persetujuan untuk ID tahap yang sama hampir bersamaan.
+3. Hanya satu request boleh berhasil. Request kedua wajib menerima konflik karena ID tahap aktif sudah berubah, dan tidak boleh otomatis memproses tahap berikutnya.
 4. Muat ulang detail dan pastikan satu tahap saja yang berubah.
 
 ## Catatan penerimaan
