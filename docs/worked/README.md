@@ -4,7 +4,7 @@ Dokumentasi ini adalah peta kerja teknis untuk developer dan AI yang mengembangk
 
 ## Mulai dari sini
 
-1. `../ENGINE-IDENTITY.md` — identitas sistem berdasarkan bukti implementasi.
+1. [`docs/ENGINE-IDENTITY.md`](../ENGINE-IDENTITY.md) — identitas sistem berdasarkan bukti implementasi.
 2. `ARCHITECTURE.md` — struktur aplikasi, runtime, database, tenant, routing, dan pola pengembangan.
 3. `INTEGRATION-MAP.md` — hubungan antarmodul dan siklus transaksi.
 4. Dokumen domain — kontrak, tanggung jawab, integrasi, batas, dan catatan pengembangan tiap modul.
