@@ -458,7 +458,7 @@ class ProcurementService
      */
     /**
      * Start a new immutable workflow round from the active unit configuration.
-     * RBAC is deliberately not coupled to the workflow state machine.
+     * Each stage snapshots its required RBAC permission and enforces it before transition.
      */
     public function submitPurchaseOrder(int $orderId, int $userId): bool
     {
@@ -810,62 +810,6 @@ class ProcurementService
         if (!service('accessControl')->hasPermission($userId, $permission)) {
             throw DomainException::forbidden(
                 'Anda tidak memiliki permission ' . $permission . ' untuk tindakan Purchase Order ini.'
-            );
-        }
-    }
-
-    /**
-     * One-step workflows are intentionally usable by a single operator.
-     * Maker/checker separation is enforced only when the unit has configured
-     * more than one approval stage.
-     *
-     * @param array<string, mixed> $order
-     * @param array{organization_id:int, organization_unit_id:int} $tenant
-     */
-    private function assertMakerCheckerForMultiStepWorkflow(
-        int $orderId,
-        int $workflowRound,
-        int $userId,
-        array $order,
-        array $tenant
-    ): void {
-        $stepCount = (int) $this->db->table('purchase_order_workflow_steps')
-            ->where('purchase_order_id', $orderId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('workflow_round', $workflowRound)
-            ->countAllResults();
-
-        if ($stepCount > 1 && (int) ($order['created_by'] ?? 0) === $userId) {
-            throw DomainException::conflict(
-                'Pembuat Purchase Order tidak dapat memproses persetujuan pada workflow multi-tahap.'
-            );
-        }
-    }
-
-    /**
-     * Each sequential approval stage must be completed by a different staff
-     * member. RBAC may later narrow who can act, but it must not collapse the
-     * maker/checker/reviewer separation in the business workflow.
-     */
-    private function assertWorkflowActorIsNew(
-        int $orderId,
-        int $workflowRound,
-        int $userId,
-        array $tenant
-    ): void {
-        $priorAction = $this->db->table('purchase_order_workflow_steps')
-            ->select('id')
-            ->where('purchase_order_id', $orderId)
-            ->where('organization_id', $tenant['organization_id'])
-            ->where('organization_unit_id', $tenant['organization_unit_id'])
-            ->where('workflow_round', $workflowRound)
-            ->where('actor_id', $userId)
-            ->whereIn('status', ['approved', 'rejected'])
-            ->limit(1)->get()->getRowArray();
-        if ($priorAction) {
-            throw DomainException::conflict(
-                'Staf yang sama tidak dapat memproses lebih dari satu tahap pada workflow PO yang sama.'
             );
         }
     }
