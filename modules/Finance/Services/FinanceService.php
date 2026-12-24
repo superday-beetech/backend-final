@@ -335,8 +335,12 @@ class FinanceService
                     throw new RuntimeException('Semua invoice harus berasal dari supplier yang dipilih.');
                 }
 
-                $allocatedRow = $this->db->query(
-                    "SELECT COALESCE(SUM(spa.allocated_amount), 0) AS total
+                // Locking reads are required here: the idempotency lookup above
+                // establishes a REPEATABLE READ snapshot before invoice locks.
+                // A plain SUM could therefore miss a payment committed while this
+                // request waited for the invoice row, allowing a concurrent overpayment.
+                $allocatedRows = $this->db->query(
+                    "SELECT spa.allocated_amount
                      FROM supplier_payment_allocations spa
                      INNER JOIN supplier_payments sp
                         ON sp.id = spa.supplier_payment_id
@@ -346,14 +350,23 @@ class FinanceService
                        AND spa.organization_id = ?
                        AND spa.organization_unit_id = ?
                        AND spa.voided_at IS NULL
-                       AND sp.status = 'posted'",
+                       AND sp.status = 'posted'
+                     ORDER BY spa.id
+                     FOR UPDATE",
                     [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
-                $previouslyAllocated = bcadd((string) ($allocatedRow['total'] ?? '0'), '0', 2);
+                )->getResultArray();
+                $previouslyAllocated = '0.00';
+                foreach ($allocatedRows as $allocatedRow) {
+                    $previouslyAllocated = bcadd(
+                        $previouslyAllocated,
+                        (string) $allocatedRow['allocated_amount'],
+                        2
+                    );
+                }
                 // Only posted purchase returns reduce the invoice outstanding.
                 // Draft/rejected returns must never release payable balance.
-                $returnCreditRow = $this->db->query(
-                    "SELECT COALESCE(SUM(pra.credit_amount), 0) AS total
+                $returnCreditRows = $this->db->query(
+                    "SELECT pra.credit_amount
                      FROM purchase_return_invoice_allocations pra
                      INNER JOIN purchase_return_items pri
                         ON pri.id = pra.purchase_return_item_id
@@ -364,12 +377,18 @@ class FinanceService
                      WHERE pra.purchase_invoice_id = ?
                        AND pra.organization_id = ?
                        AND pra.organization_unit_id = ?
-                       AND pr.status = 'posted'",
+                       AND pr.status = 'posted'
+                     ORDER BY pra.id
+                     FOR UPDATE",
                     [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
-                )->getRowArray();
+                )->getResultArray();
+                $returnCredits = '0.00';
+                foreach ($returnCreditRows as $returnCreditRow) {
+                    $returnCredits = bcadd($returnCredits, (string) $returnCreditRow['credit_amount'], 2);
+                }
                 $outstanding = bcsub(
                     bcsub((string) $invoice['total_amount'], $previouslyAllocated, 2),
-                    (string) ($returnCreditRow['total'] ?? '0.00'),
+                    $returnCredits,
                     2
                 );
                 if (bccomp($outstanding, '0.00', 2) <= 0) {
