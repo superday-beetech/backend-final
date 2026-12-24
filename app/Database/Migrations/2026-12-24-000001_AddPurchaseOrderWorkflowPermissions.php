@@ -72,19 +72,39 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
             ];
 
             if ($route) {
+                $routeId = (int) $route['id'];
                 $db->table('route_registry')
-                    ->where('id', (int) $route['id'])
+                    ->where('id', $routeId)
                     ->update($routeData);
-                continue;
+            } else {
+                $maxRouteId = $db->table('route_registry')
+                    ->selectMax('id', 'max_id')
+                    ->get()
+                    ->getRowArray();
+                $routeId = (int) ($maxRouteId['max_id'] ?? 0) + 1;
+                $routeData['id'] = $routeId;
+                $routeData['created_at'] = $now;
+                $db->table('route_registry')->insert($routeData);
             }
 
-            $maxRouteId = $db->table('route_registry')
-                ->selectMax('id', 'max_id')
-                ->get()
-                ->getRowArray();
-            $routeData['id'] = (int) ($maxRouteId['max_id'] ?? 0) + 1;
-            $routeData['created_at'] = $now;
-            $db->table('route_registry')->insert($routeData);
+            $httpVerb = $method === 'workflowConfigView' ? 'GET' : 'POST';
+            $verbExists = $db->table('route_registry_verbs')
+                ->where('route_id', $routeId)
+                ->where('http_verb', $httpVerb)
+                ->countAllResults() > 0;
+            if (!$verbExists) {
+                $maxVerbId = $db->table('route_registry_verbs')
+                    ->selectMax('id', 'max_id')
+                    ->get()
+                    ->getRowArray();
+                $db->table('route_registry_verbs')->insert([
+                    'id' => (int) ($maxVerbId['max_id'] ?? 0) + 1,
+                    'route_id' => $routeId,
+                    'http_verb' => $httpVerb,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
         }
     }
 
