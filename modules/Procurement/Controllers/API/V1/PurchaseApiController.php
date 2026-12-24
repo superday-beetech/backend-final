@@ -563,8 +563,10 @@ class PurchaseApiController extends ApiController
                 );
             }
 
-            $this->db->transBegin();
             try {
+                if (!$this->db->transBegin()) {
+                    throw new RuntimeException('Tidak dapat memulai transaksi konfigurasi workflow.');
+                }
                 $this->db->table('purchase_order_workflow_configs')
                     ->where('organization_id', $tenant['organization_id'])
                     ->where('organization_unit_id', $tenant['organization_unit_id'])
@@ -586,7 +588,9 @@ class PurchaseApiController extends ApiController
                     throw new RuntimeException('Gagal menyimpan konfigurasi workflow Purchase Order.');
                 }
                 $configId = (int) $this->db->insertID();
-                $this->db->transCommit();
+                if (!$this->db->transCommit()) {
+                    throw new RuntimeException('Gagal melakukan commit konfigurasi workflow.');
+                }
             } catch (Throwable $e) {
                 $this->db->transRollback();
                 throw $e;
