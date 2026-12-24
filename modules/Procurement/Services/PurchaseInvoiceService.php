@@ -1471,7 +1471,12 @@ final class PurchaseInvoiceService
                  INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
                  INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
                  WHERE pira.goods_receipt_item_id = ?
-                   AND pi.status <> 'void' AND pi.deleted_at IS NULL)
+                   AND pira.organization_id = ?
+                   AND pira.organization_unit_id = ?
+                   AND pi.organization_id = ?
+                   AND pi.organization_unit_id = ?
+                   AND pi.status <> 'void'
+                   AND pi.deleted_at IS NULL)
                 + COALESCE((
                     SELECT SUM(COALESCE(pri.uninvoiced_quantity_base, 0))
                     FROM purchase_return_items pri
@@ -1481,7 +1486,16 @@ final class PurchaseInvoiceService
                       AND pr.organization_id = ?
                       AND pr.organization_unit_id = ?
                 ),0) AS total",
-            [$grItemId, $grItemId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            [
+                $grItemId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $grItemId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+            ]
         )->getRowArray();
         $remaining = bcsub($receiptQty, (string) ($used['total'] ?? '0'), 3);
         if (bccomp($requested, $remaining, 3) > 0) {
