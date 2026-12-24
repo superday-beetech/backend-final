@@ -35,7 +35,7 @@ $workflowMigration = new \Modules\Core\Database\Migrations\CreatePurchaseOrderWo
 $workflowMigration->up();
 $workflowMigration->up();
 
-$workflowPermissionMigration = new \\Modules\\Core\\Database\\Migrations\\AddPurchaseOrderWorkflowStepPermissions();
+    $workflowPermissionMigration = new \Modules\Core\Database\Migrations\AddPurchaseOrderWorkflowStepPermissions();
 $workflowPermissionMigration->up();
 $workflowPermissionMigration->up();
 
