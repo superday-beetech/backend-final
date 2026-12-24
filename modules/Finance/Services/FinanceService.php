@@ -1057,7 +1057,7 @@ class FinanceService
                 $tenant['organization_id'],
                 $tenant['organization_unit_id']
             );
-            $this->db->table('expenses')->insert([
+            $inserted = $this->db->table('expenses')->insert([
                 'expense_number' => $expenseNumber,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
@@ -1074,6 +1074,9 @@ class FinanceService
             ]);
 
             $expenseId = (int) $this->db->insertID();
+            if (!$inserted || $expenseId < 1) {
+                throw new RuntimeException('Gagal menyimpan pengeluaran operasional.');
+            }
 
             $this->createCashTransaction([
                 'transaction_number' => $this->makeCashTransactionNumber($expenseNumber),
