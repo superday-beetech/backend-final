@@ -141,7 +141,7 @@ class FinanceService
                 $tenant['organization_unit_id']
             );
 
-            $this->db->table('supplier_payments')->insert([
+            $inserted = $this->db->table('supplier_payments')->insert([
                 'payment_number' => $paymentNumber,
                 'idempotency_key' => $idempotencyKey,
                 'organization_id' => $tenant['organization_id'],
@@ -157,6 +157,9 @@ class FinanceService
             ]);
 
             $paymentId = (int) $this->db->insertID();
+            if (!$inserted || $paymentId < 1) {
+                throw new RuntimeException('Gagal menyimpan pembayaran supplier.');
+            }
             $this->createCashTransaction([
                 'transaction_number' => $this->makeCashTransactionNumber($paymentNumber),
                 'transaction_date' => $data['payment_date'],
@@ -1315,7 +1318,7 @@ class FinanceService
     {
         $tenant = $this->currentTenant();
 
-        $this->db->table('cash_transactions')->insert([
+        $inserted = $this->db->table('cash_transactions')->insert([
             'transaction_number' => $data['transaction_number'],
             'organization_id' => $tenant['organization_id'],
             'organization_unit_id' => $tenant['organization_unit_id'],
@@ -1330,6 +1333,10 @@ class FinanceService
             'created_by' => $data['created_by'],
             'created_at' => date('Y-m-d H:i:s'),
         ]);
+
+        if (!$inserted || (int) $this->db->insertID() < 1) {
+            throw new RuntimeException('Gagal menyimpan transaksi kas/bank terkait pembayaran.');
+        }
     }
 
     /**
