@@ -10,6 +10,10 @@ use Config\Database;
 final class AddPurchaseOrderWorkflowPermissions extends Migration
 {
     private const PERMISSIONS = [
+        ['procurement.purchase-api.submit', 'Mengajukan Purchase Order untuk workflow persetujuan.'],
+        ['procurement.purchase-api.approve', 'Memproses tahap persetujuan Purchase Order.'],
+        ['procurement.purchase-api.reject', 'Menolak Purchase Order pada tahap aktif.'],
+        ['procurement.purchase-api.cancel', 'Membatalkan Purchase Order.'],
         ['procurement.purchase-api.review', 'Memproses tahap review Purchase Order.'],
         ['procurement.purchase-api.final-approve', 'Memproses persetujuan akhir Purchase Order.'],
         ['procurement.workflow.manage', 'Mengelola konfigurasi workflow Purchase Order per unit.'],
@@ -45,9 +49,18 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
             ]);
         }
 
-        // These two settings endpoints must be routable immediately after deployment.
-        // Their actual authorization is the explicit procurement.workflow.manage override.
-        foreach (['workflowConfigView', 'workflowConfigAction'] as $method) {
+        // Workflow and approval endpoints are registered as routable. Their
+        // specific permission overrides and service-level checks remain authoritative.
+        $routes = [
+            'workflowConfigView' => ['GET', 'api/v1/procurement/purchase-api/workflowConfig'],
+            'workflowConfigAction' => ['POST', 'api/v1/procurement/purchase-api/workflowConfig'],
+            'approve' => ['POST', 'api/v1/procurement/purchase-api/approve/*'],
+            'submit' => ['POST', 'api/v1/procurement/purchase-api/submit/*'],
+            'reject' => ['POST', 'api/v1/procurement/purchase-api/reject/*'],
+            'cancel' => ['POST', 'api/v1/procurement/purchase-api/cancel/*'],
+        ];
+
+        foreach ($routes as $method => [$httpVerb, $urlRoute]) {
             $endpoint = 'PurchaseApiController::' . $method;
             $route = $db->table('route_registry')
                 ->select('id')
@@ -61,8 +74,8 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
                 'controller' => 'PurchaseApiController',
                 'method' => $method,
                 'endpoint' => $endpoint,
-                'url_route' => 'api/v1/procurement/purchase-api/workflowConfig',
-                'namespace' => 'Modules\\\\Procurement\\\\Controllers\\\\API\\\\V1\\\\PurchaseApiController',
+                'url_route' => $urlRoute,
+                'namespace' => 'Modules\\Procurement\\Controllers\\API\\V1\\PurchaseApiController',
                 'is_discovered' => 1,
                 'is_routable' => 1,
                 'is_allowed' => 1,
@@ -87,7 +100,6 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
                 $db->table('route_registry')->insert($routeData);
             }
 
-            $httpVerb = $method === 'workflowConfigView' ? 'GET' : 'POST';
             $verbExists = $db->table('route_registry_verbs')
                 ->where('route_id', $routeId)
                 ->where('http_verb', $httpVerb)
