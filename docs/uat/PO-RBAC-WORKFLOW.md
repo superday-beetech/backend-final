@@ -6,11 +6,11 @@ Memastikan workflow PO menggunakan RBAC sebagai satu-satunya sumber kewenangan p
 
 ## Prasyarat deployment
 
-1. Jalankan migrasi database utama agar permission berikut tersedia di `cakra`:
+1. Jalankan `app/Database/Migrations/2026-12-24-000001_AddPurchaseOrderWorkflowPermissions.php` pada database `cakra` (atau file `.sql` pasangannya melalui phpMyAdmin). Migrasi ini mendaftarkan permission RBAC dan mengaktifkan endpoint PO terkait di Route Registry:
    - `procurement.purchase-api.review`
    - `procurement.purchase-api.final-approve`
    - `procurement.workflow.manage`
-2. Jalankan migrasi database aplikasi agar kolom `required_permission` tersedia di `cakra_apps.purchase_order_workflow_steps`.
+2. Jalankan `modules/Core/Database/Migrations/2026-12-24-000001_AddPurchaseOrderWorkflowStepPermissions.php` pada database `cakra_apps` (atau file `.sql` pasangannya melalui phpMyAdmin) agar kolom `required_permission` tersedia dan snapshot PO lama tetap memakai permission generik yang kompatibel.
 3. Pastikan permission umum `procurement.purchase-api.approve`, `submit`, dan `reject` sudah tersinkron dari Route Registry.
 4. Berikan `procurement.workflow.manage` kepada administrator unit yang boleh mengatur workflow.
 5. Berikan permission tahap melalui menu RBAC (grup/role atau permission langsung pengguna). Jangan mengandalkan penyembunyian tombol frontend sebagai kontrol keamanan.
