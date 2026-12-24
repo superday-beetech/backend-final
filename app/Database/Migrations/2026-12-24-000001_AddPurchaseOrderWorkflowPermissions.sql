@@ -123,8 +123,10 @@ SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM route_registry),
 WHERE NOT EXISTS (SELECT 1 FROM route_registry WHERE module = 'Procurement' AND endpoint = 'PurchaseApiController::cancel');
 
 -- Register HTTP verbs after route rows exist.
+SET @po_verb_id = (SELECT COALESCE(MAX(id), 0) FROM route_registry_verbs);
+
 INSERT INTO route_registry_verbs (id, route_id, http_verb, created_at, updated_at)
-SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM route_registry_verbs), rr.id, v.http_verb, @po_rbac_now, @po_rbac_now
+SELECT (@po_verb_id := @po_verb_id + 1), rr.id, v.http_verb, @po_rbac_now, @po_rbac_now
 FROM route_registry rr
 JOIN (
     SELECT 'PurchaseApiController::workflowConfigView' AS endpoint, 'GET' AS http_verb
