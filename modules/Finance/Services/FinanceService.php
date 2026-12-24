@@ -512,8 +512,118 @@ class FinanceService
             ];
         } catch (Throwable $e) {
             $this->db->transRollback();
+
+            // A concurrent retry can lose the unique idempotency-key insert race.
+            // Resolve the winner only after rollback, outside the failed transaction.
+            $replayedPayment = $this->findCommittedSupplierPaymentReplay(
+                $tenant,
+                $idempotencyKey,
+                $supplierId,
+                $paymentAmount,
+                $paymentDate,
+                $paymentMethod,
+                trim((string) ($data['reference_number'] ?? '')),
+                trim((string) ($data['notes'] ?? '')),
+                $normalized,
+                $allocatedTotal,
+                $advanceAmount
+            );
+            if ($replayedPayment !== null) {
+                return $replayedPayment;
+            }
+
             throw $e;
         }
+    }
+
+    /**
+     * Read a committed winner after a concurrent idempotency-key insert race.
+     */
+    private function findCommittedSupplierPaymentReplay(
+        array $tenant,
+        string $idempotencyKey,
+        int $supplierId,
+        string $paymentAmount,
+        string $paymentDate,
+        string $paymentMethod,
+        string $referenceNumber,
+        string $notes,
+        array $normalized,
+        string $allocatedTotal,
+        string $advanceAmount
+    ): ?array {
+        if ($idempotencyKey === '') {
+            return null;
+        }
+
+        $existingPayment = $this->db->table('supplier_payments')
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->where('idempotency_key', $idempotencyKey)
+            ->get()->getRowArray();
+
+        if (!$existingPayment) {
+            return null;
+        }
+        if (($existingPayment['status'] ?? 'posted') !== 'posted') {
+            throw new RuntimeException(
+                'Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.'
+            );
+        }
+
+        $samePayload = (int) $existingPayment['supplier_id'] === $supplierId
+            && bccomp((string) $existingPayment['amount'], $paymentAmount, 2) === 0
+            && (string) $existingPayment['payment_date'] === $paymentDate
+            && (string) $existingPayment['payment_method'] === $paymentMethod
+            && (string) ($existingPayment['reference_number'] ?? '') === $referenceNumber
+            && trim((string) ($existingPayment['notes'] ?? '')) === $notes;
+        if (!$samePayload) {
+            throw new RuntimeException(
+                'Kunci idempotensi sudah digunakan untuk pembayaran supplier yang berbeda.'
+            );
+        }
+
+        $existingAllocations = $this->db->table('supplier_payment_allocations')
+            ->where('supplier_payment_id', (int) $existingPayment['id'])
+            ->where('organization_id', $tenant['organization_id'])
+            ->where('organization_unit_id', $tenant['organization_unit_id'])
+            ->orderBy('purchase_invoice_id')
+            ->get()->getResultArray();
+
+        if (count($existingAllocations) !== count($normalized)) {
+            throw new RuntimeException(
+                'Kunci idempotensi sudah digunakan dengan susunan alokasi invoice yang berbeda.'
+            );
+        }
+
+        $replayAllocations = [];
+        foreach ($existingAllocations as $existingAllocation) {
+            $expected = $normalized[(int) $existingAllocation['purchase_invoice_id']] ?? null;
+            if (
+                $expected === null
+                || bccomp((string) $existingAllocation['allocated_amount'], $expected, 2) !== 0
+            ) {
+                throw new RuntimeException(
+                    'Kunci idempotensi sudah digunakan dengan nominal alokasi yang berbeda.'
+                );
+            }
+            $replayAllocations[] = [
+                'id' => (int) $existingAllocation['id'],
+                'invoice_id' => (int) $existingAllocation['purchase_invoice_id'],
+                'invoice_number' => null,
+                'amount' => bcadd((string) $existingAllocation['allocated_amount'], '0', 2),
+                'outstanding_after' => null,
+            ];
+        }
+
+        return [
+            'payment_id' => (int) $existingPayment['id'],
+            'payment_number' => (string) $existingPayment['payment_number'],
+            'amount' => $paymentAmount,
+            'allocated_amount' => $allocatedTotal,
+            'advance_amount' => $advanceAmount,
+            'allocations' => $replayAllocations,
+        ];
     }
 
 
