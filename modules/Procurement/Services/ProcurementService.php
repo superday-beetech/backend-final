@@ -463,6 +463,7 @@ class ProcurementService
     public function submitPurchaseOrder(int $orderId, int $userId): bool
     {
         $tenant = $this->currentTenant();
+        $this->assertPurchaseOrderPermission($userId, 'procurement.purchase-api.submit');
 
         return $this->transactional(function () use ($orderId, $userId, $tenant): bool {
             $order = $this->lockOrder($orderId, $tenant);
@@ -517,7 +518,9 @@ class ProcurementService
                 }
                 $key = (string) ($definition['key'] ?? '');
                 $label = trim((string) ($definition['label'] ?? ''));
+                $permission = trim((string) ($definition['permission'] ?? $this->permissionForWorkflowStep($key)));
                 if (!in_array($key, $allowedKeys, true) || $label === '' || mb_strlen($label) > 120
+                    || $permission === '' || mb_strlen($permission) > 190 || preg_match('/^[a-z0-9._*-]+$/', $permission) !== 1
                     || ($key === 'final_approve' && $index !== count($definitions) - 1)) {
                     throw DomainException::conflict('Tahap workflow tidak valid. Persetujuan Akhir hanya boleh menjadi tahap terakhir.');
                 }
@@ -530,6 +533,7 @@ class ProcurementService
                     'step_order' => $index + 1,
                     'step_key' => $key,
                     'step_label' => $label,
+                    'required_permission' => $permission,
                     'status' => $index === 0 ? 'waiting' : 'queued',
                     'created_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
@@ -597,6 +601,7 @@ class ProcurementService
                     'step_order' => 1,
                     'step_key' => 'final_approve',
                     'step_label' => 'Persetujuan Akhir (Legacy)',
+                    'required_permission' => 'procurement.purchase-api.approve',
                     'status' => 'waiting',
                     'created_at' => $now,
                     'updated_at' => $now,
@@ -606,9 +611,6 @@ class ProcurementService
                 }
                 $activeRound = 1;
             }
-            $this->assertMakerCheckerForMultiStepWorkflow(
-                $orderId, $activeRound, $userId, $order, $tenant
-            );
             $current = $activeRound > 0
                 ? $this->db->query(
                     "SELECT * FROM purchase_order_workflow_steps
@@ -622,9 +624,7 @@ class ProcurementService
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan. Ajukan ulang PO atau periksa konfigurasi workflow.');
             }
-            $this->assertWorkflowActorIsNew(
-                $orderId, (int) $current['workflow_round'], $userId, $tenant
-            );
+            $this->assertWorkflowPermission($userId, $current);
 
             $now = date('Y-m-d H:i:s');
             $stepUpdate = $this->db->table('purchase_order_workflow_steps')
@@ -734,9 +734,6 @@ class ProcurementService
                 }
                 $activeRound = 1;
             }
-            $this->assertMakerCheckerForMultiStepWorkflow(
-                $orderId, $activeRound, $userId, $order, $tenant
-            );
             $current = $activeRound > 0
                 ? $this->db->query(
                     "SELECT * FROM purchase_order_workflow_steps
@@ -749,9 +746,8 @@ class ProcurementService
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan.');
             }
-            $this->assertWorkflowActorIsNew(
-                $orderId, (int) $current['workflow_round'], $userId, $tenant
-            );
+            $this->assertPurchaseOrderPermission($userId, 'procurement.purchase-api.reject');
+            $this->assertWorkflowPermission($userId, $current);
 
             $now = date('Y-m-d H:i:s');
             $stepUpdate = $this->db->table('purchase_order_workflow_steps')
@@ -783,6 +779,39 @@ class ProcurementService
             );
             return true;
         });
+    }
+
+    private function permissionForWorkflowStep(string $key): string
+    {
+        return match ($key) {
+            'review' => 'procurement.purchase-api.review',
+            'final_approve' => 'procurement.purchase-api.final-approve',
+            default => 'procurement.purchase-api.approve',
+        };
+    }
+
+    /**
+     * RBAC is the sole authority for who may process each workflow stage.
+     * Legacy snapshots without a stage permission retain the former grant.
+     *
+     * @param array<string, mixed> $step
+     */
+    private function assertWorkflowPermission(int $userId, array $step): void
+    {
+        $permission = trim((string) ($step['required_permission'] ?? ''));
+        if ($permission === '') {
+            $permission = 'procurement.purchase-api.approve';
+        }
+        $this->assertPurchaseOrderPermission($userId, $permission);
+    }
+
+    private function assertPurchaseOrderPermission(int $userId, string $permission): void
+    {
+        if (!service('accessControl')->hasPermission($userId, $permission)) {
+            throw DomainException::forbidden(
+                'Anda tidak memiliki permission ' . $permission . ' untuk tindakan Purchase Order ini.'
+            );
+        }
     }
 
     /**
