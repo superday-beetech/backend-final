@@ -102,6 +102,8 @@ class Rbac extends BaseConfig
         'POST api/v1/procurement/purchase-api/submit/*' => 'procurement.purchase-api.submit',
         'POST api/v1/procurement/purchase-api/reject/*' => 'procurement.purchase-api.reject',
         'POST api/v1/procurement/purchase-api/cancel/*' => 'procurement.purchase-api.cancel',
+        'GET api/v1/procurement/purchase-api/workflowConfig' => 'procurement.workflow.manage',
+        'POST api/v1/procurement/purchase-api/workflowConfig' => 'procurement.workflow.manage',
         'POST api/v1/procurement/goods-receipt-api/post-goods-receipt/*' => 'procurement.goods-receipt-api.post',
         'POST api/v1/procurement/goods-receipt-api/void-goods-receipt/*' => 'procurement.goods-receipt-api.void',
         'POST api/v1/procurement/purchase-invoice-api/verify/*' => 'procurement.purchase-invoice-api.verify',
