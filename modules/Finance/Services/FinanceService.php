@@ -807,7 +807,9 @@ class FinanceService
         $orderId    = !empty($data['distribution_order_id']) ? (int) $data['distribution_order_id'] : null;
         $saleId     = !empty($data['sale_id']) ? (int) $data['sale_id'] : null;
         $cashierShiftId = isset($data['cashier_shift_id']) ? (int) $data['cashier_shift_id'] : null;
-        if ($cashierShiftId !== null && $cashierShiftId < 1) $cashierShiftId = null;
+        if ($cashierShiftId !== null && $cashierShiftId < 1) {
+            $cashierShiftId = null;
+        }
 
         if ($customerId < 1) {
             throw new RuntimeException('Pelanggan wajib ditentukan.');
@@ -1277,7 +1279,7 @@ class FinanceService
                 $expenseId,
                 $expenseNumber,
                 (string) $data['expense_date'],
-                number_format($amount, 2, '.', ''),
+                $amount,
                 (string) $data['payment_method'],
                 (string) $data['description'],
                 $userId,
