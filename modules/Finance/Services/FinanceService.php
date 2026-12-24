@@ -639,7 +639,7 @@ class FinanceService
 
         try {
             if ($cashierShiftId !== null) {
-                (new CashierShiftService())->requireActive($userId, $cashierShiftId);
+                (new CashierShiftService($this->db))->requireActive($userId, $cashierShiftId);
             }
             $context = (new OrganizationContextService())->getCurrentContext($userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
