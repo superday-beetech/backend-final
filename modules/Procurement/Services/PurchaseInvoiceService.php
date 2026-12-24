@@ -1462,9 +1462,12 @@ final class PurchaseInvoiceService
         $lines = $this->db->query(
             'SELECT pii.id, pii.quantity_base, COALESCE(SUM(pira.quantity_base_allocated),0) AS allocated
              FROM purchase_invoice_items pii
-             LEFT JOIN purchase_invoice_receipt_allocations pira ON pira.purchase_invoice_item_id = pii.id
+             LEFT JOIN purchase_invoice_receipt_allocations pira
+               ON pira.purchase_invoice_item_id = pii.id
+              AND pira.organization_id = ?
+              AND pira.organization_unit_id = ?
              WHERE pii.purchase_invoice_id = ? GROUP BY pii.id, pii.quantity_base',
-            [$invoiceId]
+            [$tenant['organization_id'], $tenant['organization_unit_id'], $invoiceId]
         )->getResultArray();
         if ($lines === []) {
             throw DomainException::conflict('Invoice tidak memiliki detail.');
@@ -1477,11 +1480,24 @@ final class PurchaseInvoiceService
         $invalid = $this->db->query(
             "SELECT COUNT(*) AS total FROM purchase_invoice_receipt_allocations pira
              INNER JOIN purchase_invoice_items pii ON pii.id = pira.purchase_invoice_item_id
+             INNER JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
              INNER JOIN goods_receipt_items gri ON gri.id = pira.goods_receipt_item_id
              INNER JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
-             WHERE pii.purchase_invoice_id = ? AND (gr.status <> 'posted'
-               OR gr.organization_id <> ? OR gr.organization_unit_id <> ?)",
-            [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+             WHERE pii.purchase_invoice_id = ?
+               AND pira.organization_id = ?
+               AND pira.organization_unit_id = ?
+               AND (gr.status <> 'posted'
+                 OR gr.organization_id <> ?
+                 OR gr.organization_unit_id <> ?
+                 OR gr.supplier_id <> pi.supplier_id
+                 OR NOT (gr.purchase_order_id <=> pi.purchase_order_id))",
+            [
+                $invoiceId,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+                $tenant['organization_id'],
+                $tenant['organization_unit_id'],
+            ]
         )->getRowArray();
         if ((int) ($invalid['total'] ?? 0) > 0) {
             throw DomainException::conflict('Semua Goods Receipt invoice harus posted dan berada pada tenant aktif.');
