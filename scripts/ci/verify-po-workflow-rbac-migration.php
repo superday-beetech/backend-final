@@ -18,7 +18,7 @@ if (!defined('ENVIRONMENT')) {
 
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
-$db = Config\Database::connect();
+$db = Config\Database::connect('default');
 $db->query(
     "CREATE TABLE IF NOT EXISTS auth_permissions (
         id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
