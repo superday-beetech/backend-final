@@ -114,6 +114,15 @@ class FinanceService
                 if (!$samePayload) {
                     throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload pembayaran yang berbeda.');
                 }
+                $existingAllocation = $this->db->table('supplier_payment_allocations')
+                    ->where('supplier_payment_id', (int) $existingPayment['id'])
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->limit(1)
+                    ->get()->getRowArray();
+                if ($existingAllocation) {
+                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk pembayaran yang memiliki alokasi invoice.');
+                }
                 $this->completeTransaction();
                 return (int) $existingPayment['id'];
             }
@@ -188,6 +197,50 @@ class FinanceService
             return $paymentId;
         } catch (Throwable $e) {
             $this->db->transRollback();
+
+            // Resolve a concurrent winner after leaving the failed transaction.
+            $replayedPayment = $this->db->table('supplier_payments')
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('idempotency_key', $idempotencyKey)
+                ->get()->getRowArray();
+            if ($replayedPayment !== null) {
+                if (($replayedPayment['status'] ?? 'posted') !== 'posted') {
+                    throw new RuntimeException(
+                        'Kunci idempotensi ini sudah digunakan pada pembayaran yang dibatalkan. Buat pembayaran baru dengan kunci baru.',
+                        0,
+                        $e
+                    );
+                }
+                $samePayload = (int) $replayedPayment['supplier_id'] === $supplierId
+                    && bccomp((string) $replayedPayment['amount'], $amount, 2) === 0
+                    && (string) $replayedPayment['payment_date'] === (string) $data['payment_date']
+                    && (string) $replayedPayment['payment_method'] === trim((string) $data['payment_method'])
+                    && (string) ($replayedPayment['reference_number'] ?? '') === trim((string) ($data['reference_number'] ?? ''))
+                    && trim((string) ($replayedPayment['notes'] ?? '')) === trim((string) ($data['notes'] ?? ''));
+                if (!$samePayload) {
+                    throw new RuntimeException(
+                        'Kunci idempotensi sudah digunakan untuk payload pembayaran yang berbeda.',
+                        0,
+                        $e
+                    );
+                }
+                $replayAllocation = $this->db->table('supplier_payment_allocations')
+                    ->where('supplier_payment_id', (int) $replayedPayment['id'])
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->limit(1)
+                    ->get()->getRowArray();
+                if ($replayAllocation) {
+                    throw new RuntimeException(
+                        'Kunci idempotensi sudah digunakan untuk pembayaran yang memiliki alokasi invoice.',
+                        0,
+                        $e
+                    );
+                }
+                return (int) $replayedPayment['id'];
+            }
+
             throw $e;
         }
     }
