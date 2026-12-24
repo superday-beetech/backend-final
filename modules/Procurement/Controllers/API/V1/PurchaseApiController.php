@@ -483,7 +483,7 @@ class PurchaseApiController extends ApiController
                     'steps' => [[
                         'key' => 'final_approve',
                         'label' => 'Persetujuan Akhir',
-                        'permission' => 'procurement.purchase-api.final-approve',
+                        'permission' => 'procurement.purchase-api.approve',
                     ]],
                     'updated_at' => null,
                 ],
