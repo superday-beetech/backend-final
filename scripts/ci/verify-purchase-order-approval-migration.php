@@ -21,6 +21,7 @@ CodeIgniter\Boot::bootConsole($pathsConfig);
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000001_CreatePurchaseOrderApprovalEvents.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000002_AddPurchaseOrderApprovalOrderForeignKey.php';
 require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-23-000006_CreatePurchaseOrderWorkflowSteps.php';
+require_once FCPATH . 'modules/Core/Database/Migrations/2026-12-24-000001_AddPurchaseOrderWorkflowStepPermissions.php';
 
 $migration = new Modules\Core\Database\Migrations\CreatePurchaseOrderApprovalEvents();
 $migration->up();
@@ -33,6 +34,10 @@ $foreignKeyMigration->up();
 $workflowMigration = new \Modules\Core\Database\Migrations\CreatePurchaseOrderWorkflowSteps();
 $workflowMigration->up();
 $workflowMigration->up();
+
+$workflowPermissionMigration = new \\Modules\\Core\\Database\\Migrations\\AddPurchaseOrderWorkflowStepPermissions();
+$workflowPermissionMigration->up();
+$workflowPermissionMigration->up();
 
 $apps = Config\Database::connect('apps');
 if (!$apps->tableExists('purchase_order_approval_events')) {
@@ -108,15 +113,15 @@ $apps->table('purchase_order_approval_events')->where('id', $cancelEventId)->del
 if (!$apps->tableExists('purchase_order_workflow_configs') || !$apps->tableExists('purchase_order_workflow_steps')) {
     throw new RuntimeException('Configurable purchase order workflow tables were not created.');
 }
-foreach (['workflow_round', 'step_order', 'step_key', 'step_label', 'status', 'actor_id', 'acted_at', 'reason'] as $field) {
+foreach (['workflow_round', 'step_order', 'step_key', 'step_label', 'required_permission', 'status', 'actor_id', 'acted_at', 'reason'] as $field) {
     if (!$apps->fieldExists($field, 'purchase_order_workflow_steps')) {
         throw new RuntimeException("Missing purchase_order_workflow_steps.{$field}.");
     }
 }
 $configJson = json_encode([
-    ['key' => 'approve', 'label' => 'Persetujuan Awal'],
-    ['key' => 'review', 'label' => 'Review'],
-    ['key' => 'final_approve', 'label' => 'Persetujuan Akhir'],
+    ['key' => 'approve', 'label' => 'Persetujuan Awal', 'permission' => 'procurement.purchase-api.approve'],
+    ['key' => 'review', 'label' => 'Review', 'permission' => 'procurement.purchase-api.review'],
+    ['key' => 'final_approve', 'label' => 'Persetujuan Akhir', 'permission' => 'procurement.purchase-api.final-approve'],
 ], JSON_THROW_ON_ERROR);
 $apps->table('purchase_order_workflow_configs')->insert([
     'organization_id' => (int) $order['organization_id'],
@@ -134,9 +139,9 @@ if (!$config || count(json_decode((string) $config['steps_json'], true, 512, JSO
 }
 $workflowIds = [];
 foreach ([
-    ['approve', 'Persetujuan Awal', 'waiting'],
-    ['review', 'Review', 'queued'],
-    ['final_approve', 'Persetujuan Akhir', 'queued'],
+    ['approve', 'Persetujuan Awal', 'procurement.purchase-api.approve', 'waiting'],
+    ['review', 'Review', 'procurement.purchase-api.review', 'queued'],
+    ['final_approve', 'Persetujuan Akhir', 'procurement.purchase-api.final-approve', 'queued'],
 ] as $index => $step) {
     $apps->table('purchase_order_workflow_steps')->insert([
         'purchase_order_id' => (int) $order['id'],
@@ -147,7 +152,8 @@ foreach ([
         'step_order' => $index + 1,
         'step_key' => $step[0],
         'step_label' => $step[1],
-        'status' => $step[2],
+        'required_permission' => $step[2],
+        'status' => $step[3],
         'created_at' => date('Y-m-d H:i:s'),
         'updated_at' => date('Y-m-d H:i:s'),
     ]);
@@ -157,7 +163,7 @@ $persistedSteps = $apps->table('purchase_order_workflow_steps')
     ->where('purchase_order_id', (int) $order['id'])
     ->where('workflow_round', 900)
     ->orderBy('step_order', 'ASC')->get()->getResultArray();
-if (count($persistedSteps) !== 3 || $persistedSteps[0]['status'] !== 'waiting' || $persistedSteps[1]['status'] !== 'queued' || $persistedSteps[2]['step_key'] !== 'final_approve') {
+if (count($persistedSteps) !== 3 || $persistedSteps[0]['status'] !== 'waiting' || $persistedSteps[1]['status'] !== 'queued' || $persistedSteps[2]['step_key'] !== 'final_approve' || $persistedSteps[1]['required_permission'] !== 'procurement.purchase-api.review') {
     throw new RuntimeException('Sequential workflow snapshot was not persisted in the required order.');
 }
 $apps->table('purchase_order_workflow_steps')->whereIn('id', $workflowIds)->delete();
