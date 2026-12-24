@@ -21,7 +21,7 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
 
     public function up(): void
     {
-        $db = Database::connect();
+        $db = Database::connect('default');
         $now = date('Y-m-d H:i:s');
 
         foreach (self::PERMISSIONS as [$name, $description]) {
