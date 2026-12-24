@@ -623,8 +623,17 @@ class PurchaseApiController extends ApiController
         }
 
         try {
+            $data = $this->getRequestData();
+            $expectedStepId = null;
+            if (is_array($data) && array_key_exists('workflow_step_id', $data)) {
+                $expectedStepId = $this->validId($data['workflow_step_id']);
+                if ($expectedStepId === null) {
+                    return $this->respondError('ID tahap workflow tidak valid.', 400);
+                }
+            }
+
             $userId = $this->procurementService->currentUserId();
-            $this->procurementService->approvePurchaseOrder($id, $userId);
+            $this->procurementService->approvePurchaseOrder($id, $userId, $expectedStepId);
 
             return $this->apiOk(
                 $this->loadOrderDetail($id, $this->procurementService->currentTenant(), true),
