@@ -12,7 +12,7 @@ Procurement mengelola siklus pembelian dari Purchase Order hingga Goods Receipt 
 Method yang ditemukan: create/update, submit, approve, reject, cancel, delete, get PO for receipt. Approval workflow mendukung step-based permission, expected step id, dan event recording. Karena itu approval tidak boleh diperlakukan sebagai satu tombol approve tanpa memeriksa step aktif.
 
 ## Goods Receipt
-GR adalah dokumen penerimaan aktual yang terkait PO. GR posting berdampak pada Inventory dan Accounting. Service melakukan transaction/locking pada PO dan item untuk melindungi kuantitas/order state. Goods receipt dapat parsial atau berulang sesuai validasi quantity dan source.
+GR adalah dokumen penerimaan aktual yang terkait PO. GR draft dibuat dan dikelola oleh ProcurementService. Posting GR pada API dilakukan oleh `GoodsReceiptApiController`, yang mendelegasikan ke `InventoryService::postGoodsReceipt()` lalu ke `GoodsReceiptPostingService`. Posting tersebut menerima batch/serial breakdown, memanggil `InventoryBalanceService::receiveInventory()`, dan memanggil AccountingService untuk posting GR. Jadi, kepemilikan dokumen GR berada di Procurement, sedangkan orkestrasi efek stok saat posting berada pada Inventory. Service Procurement juga melakukan transaction/locking pada PO dan item untuk melindungi kuantitas/order state. Goods receipt dapat parsial atau berulang sesuai validasi quantity dan source.
 
 ## Purchase Invoice
 `PurchaseInvoiceService` menyediakan:
