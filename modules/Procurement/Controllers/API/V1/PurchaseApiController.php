@@ -551,6 +551,18 @@ class PurchaseApiController extends ApiController
             }
 
             $tenant = $this->procurementService->currentTenant();
+            $lockName = sprintf(
+                'po_wf_%d_%d',
+                (int) $tenant['organization_id'],
+                (int) $tenant['organization_unit_id']
+            );
+            $lock = $this->db->query('SELECT GET_LOCK(?, 10) AS acquired', [$lockName])->getRowArray();
+            if ((int) ($lock['acquired'] ?? 0) !== 1) {
+                throw \\Modules\\Core\\Exceptions\\DomainException::conflict(
+                    'Workflow PO sedang diperbarui oleh pengguna lain. Silakan coba kembali.'
+                );
+            }
+
             $this->db->transBegin();
             try {
                 $this->db->table('purchase_order_workflow_configs')
@@ -578,6 +590,8 @@ class PurchaseApiController extends ApiController
             } catch (Throwable $e) {
                 $this->db->transRollback();
                 throw $e;
+            } finally {
+                $this->db->query('SELECT RELEASE_LOCK(?)', [$lockName]);
             }
 
             return $this->apiOk([
