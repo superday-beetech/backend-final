@@ -63,16 +63,30 @@ final class PurchaseInvoiceService
         $builder = $this->db->table('purchase_invoices pi')
             ->select("pi.*, s.name AS supplier_name,
                 (SELECT COALESCE(SUM(spa.allocated_amount),0) FROM supplier_payment_allocations spa WHERE spa.purchase_invoice_id = pi.id AND spa.organization_id = pi.organization_id AND spa.organization_unit_id = pi.organization_unit_id AND spa.voided_at IS NULL) AS allocated_payment_amount,
-                (SELECT COALESCE(SUM(pra.credit_amount),0) FROM purchase_return_invoice_allocations pra
+                (SELECT COALESCE(SUM(pra.credit_amount),0)
+                    FROM purchase_return_invoice_allocations pra
+                    INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
+                    INNER JOIN purchase_returns pr
+                        ON pr.id = pri.purchase_return_id
+                       AND pr.organization_id = pra.organization_id
+                       AND pr.organization_unit_id = pra.organization_unit_id
                     WHERE pra.purchase_invoice_id = pi.id
                       AND pra.organization_id = pi.organization_id
-                      AND pra.organization_unit_id = pi.organization_unit_id) AS return_credit_amount,
+                      AND pra.organization_unit_id = pi.organization_unit_id
+                      AND pr.status = 'posted') AS return_credit_amount,
                 GREATEST(pi.total_amount
                     - (SELECT COALESCE(SUM(spa2.allocated_amount),0) FROM supplier_payment_allocations spa2 WHERE spa2.purchase_invoice_id = pi.id AND spa2.organization_id = pi.organization_id AND spa2.organization_unit_id = pi.organization_unit_id AND spa2.voided_at IS NULL)
-                    - (SELECT COALESCE(SUM(pra2.credit_amount),0) FROM purchase_return_invoice_allocations pra2
+                    - (SELECT COALESCE(SUM(pra2.credit_amount),0)
+                        FROM purchase_return_invoice_allocations pra2
+                        INNER JOIN purchase_return_items pri2 ON pri2.id = pra2.purchase_return_item_id
+                        INNER JOIN purchase_returns pr2
+                            ON pr2.id = pri2.purchase_return_id
+                           AND pr2.organization_id = pra2.organization_id
+                           AND pr2.organization_unit_id = pra2.organization_unit_id
                         WHERE pra2.purchase_invoice_id = pi.id
                           AND pra2.organization_id = pi.organization_id
-                          AND pra2.organization_unit_id = pi.organization_unit_id), 0) AS outstanding_amount")
+                          AND pra2.organization_unit_id = pi.organization_unit_id
+                          AND pr2.status = 'posted'), 0) AS outstanding_amount")
             ->join('suppliers s', 's.id = pi.supplier_id AND s.organization_id = pi.organization_id', 'inner', false)
             ->where('pi.organization_id', $tenant['organization_id'])
             ->where('pi.organization_unit_id', $tenant['organization_unit_id'])
@@ -1140,12 +1154,21 @@ final class PurchaseInvoiceService
                 [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $paymentRemaining = bcsub((string) $payment['amount'], (string) $paymentUsed['total'], 2);
-            $returnCreditRow = $this->db->table('purchase_return_invoice_allocations')
-                ->selectSum('credit_amount', 'total')
-                ->where('purchase_invoice_id', $invoiceId)
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->get()->getRowArray();
+            $returnCreditRow = $this->db->query(
+                "SELECT COALESCE(SUM(pra.credit_amount), 0) AS total
+                 FROM purchase_return_invoice_allocations pra
+                 INNER JOIN purchase_return_items pri
+                    ON pri.id = pra.purchase_return_item_id
+                 INNER JOIN purchase_returns pr
+                    ON pr.id = pri.purchase_return_id
+                   AND pr.organization_id = pra.organization_id
+                   AND pr.organization_unit_id = pra.organization_unit_id
+                 WHERE pra.purchase_invoice_id = ?
+                   AND pra.organization_id = ?
+                   AND pra.organization_unit_id = ?
+                   AND pr.status = 'posted'",
+                [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+            )->getRowArray();
             $invoiceRemaining = bcsub(
                 bcsub((string) $invoice['total_amount'], (string) $invoiceUsed['total'], 2),
                 (string) ($returnCreditRow['total'] ?? '0.00'),
