@@ -48,6 +48,7 @@ final class AddCashierShiftPermissions extends Migration
 
         // Pastikan endpoint baru terdaftar sebelum mengaitkan permission.
         // Hanya endpoint Cashier Shift milik SalesApiController yang diaktifkan.
+        $registry = new RouteRegistryService();
         $permissionByMethod = [];
         foreach (self::VERBS as [$method, $verbs]) {
             $registry->saveVerbs('SalesApiController::' . $method, $verbs);
@@ -56,7 +57,6 @@ final class AddCashierShiftPermissions extends Migration
         foreach (self::ROUTES as [$method, $permission]) {
             $permissionByMethod[$method] = $permission;
         }
-        $registry = new RouteRegistryService();
         $scan = $registry->scanPreview();
         $selected = [];
         foreach (($scan['items'] ?? []) as $item) {
