@@ -465,7 +465,7 @@ class ProcurementService
         $tenant = $this->currentTenant();
         $this->assertPurchaseOrderPermission($userId, 'procurement.purchase-api.submit');
 
-        return $this->transactional(function () use ($orderId, $userId, $tenant, $expectedStepId): bool {
+        return $this->transactional(function () use ($orderId, $userId, $tenant): bool {
             $order = $this->lockOrder($orderId, $tenant);
             $fromStatus = (string) ($order['status'] ?? '');
 
@@ -486,8 +486,7 @@ class ProcurementService
 
             // A unit without an explicit workflow uses the single-operator
             // path: one final approval action. Multi-staff organizations can
-            // configure multiple sequential steps; those retain maker/checker
-            // separation and distinct actors.
+            // configure multiple sequential steps with per-stage RBAC permissions.
             $definitions = $config
                 ? json_decode((string) $config['steps_json'], true)
                 : [
@@ -572,7 +571,7 @@ class ProcurementService
     {
         $tenant = $this->currentTenant();
 
-        return $this->transactional(function () use ($orderId, $userId, $tenant): bool {
+        return $this->transactional(function () use ($orderId, $userId, $tenant, $expectedStepId): bool {
             $order = $this->lockOrder($orderId, $tenant);
             if (($order['status'] ?? null) !== 'pending') {
                 throw DomainException::conflict('Hanya PO yang sedang menunggu persetujuan dapat diproses.');
