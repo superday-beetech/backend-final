@@ -465,7 +465,7 @@ class ProcurementService
         $tenant = $this->currentTenant();
         $this->assertPurchaseOrderPermission($userId, 'procurement.purchase-api.submit');
 
-        return $this->transactional(function () use ($orderId, $userId, $tenant): bool {
+        return $this->transactional(function () use ($orderId, $userId, $tenant, $expectedStepId): bool {
             $order = $this->lockOrder($orderId, $tenant);
             $fromStatus = (string) ($order['status'] ?? '');
 
@@ -568,7 +568,7 @@ class ProcurementService
      * Complete exactly the current sequential step. The PO becomes approved
      * only after the final configured step has been completed.
      */
-    public function approvePurchaseOrder(int $orderId, int $userId): bool
+    public function approvePurchaseOrder(int $orderId, int $userId, ?int $expectedStepId = null): bool
     {
         $tenant = $this->currentTenant();
 
@@ -624,6 +624,24 @@ class ProcurementService
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan. Ajukan ulang PO atau periksa konfigurasi workflow.');
             }
+            $stepCount = (int) $this->db->table('purchase_order_workflow_steps')
+                ->where('purchase_order_id', $orderId)
+                ->where('organization_id', $tenant['organization_id'])
+                ->where('organization_unit_id', $tenant['organization_unit_id'])
+                ->where('workflow_round', (int) $current['workflow_round'])
+                ->countAllResults();
+
+            if ($expectedStepId !== null && $expectedStepId !== (int) $current['id']) {
+                throw DomainException::conflict(
+                    'Tahap persetujuan telah berubah. Muat ulang PO sebelum memproses tahap berikutnya.'
+                );
+            }
+            if ($expectedStepId === null && $stepCount > 1) {
+                throw DomainException::validation(
+                    'ID tahap workflow wajib dikirim untuk persetujuan multi-tahap. Muat ulang PO.'
+                );
+            }
+
             $this->assertWorkflowPermission($userId, $current);
 
             $now = date('Y-m-d H:i:s');
