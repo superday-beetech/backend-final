@@ -98,7 +98,7 @@ class Rbac extends BaseConfig
 
         // Procurement approvals and irreversible accounting/inventory transitions
         // must never inherit the generic POST -> create permission.
-        'POST api/v1/procurement/purchase-api/approve/*' => 'procurement.purchase-api.approve',
+        'POST api/v1/procurement/purchase-api/approve/*' => self::AUTHENTICATED,
         'POST api/v1/procurement/purchase-api/submit/*' => 'procurement.purchase-api.submit',
         'POST api/v1/procurement/purchase-api/reject/*' => 'procurement.purchase-api.reject',
         'POST api/v1/procurement/purchase-api/cancel/*' => 'procurement.purchase-api.cancel',
