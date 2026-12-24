@@ -9,16 +9,16 @@ defined('SUPPORTPATH') || define('SUPPORTPATH', FCPATH . 'tests' . DIRECTORY_SEP
 
 require FCPATH . 'app/Config/Paths.php';
 
-$pathsConfig = new Config\\Paths();
+$pathsConfig = new Config\Paths();
 require $pathsConfig->systemDirectory . '/Boot.php';
 
 if (!defined('ENVIRONMENT')) {
     define('ENVIRONMENT', 'testing');
 }
 
-CodeIgniter\\Boot::bootConsole($pathsConfig);
+CodeIgniter\Boot::bootConsole($pathsConfig);
 
-$db = Config\\Database::connect();
+$db = Config\Database::connect();
 $db->query(
     "CREATE TABLE IF NOT EXISTS auth_permissions (
         id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
@@ -60,7 +60,7 @@ $db->query(
 
 require_once FCPATH . 'app/Database/Migrations/2026-12-24-000001_AddPurchaseOrderWorkflowPermissions.php';
 
-$migration = new App\\Database\\Migrations\\AddPurchaseOrderWorkflowPermissions();
+$migration = new App\Database\Migrations\AddPurchaseOrderWorkflowPermissions();
 $migration->up();
 $migration->up();
 
