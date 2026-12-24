@@ -1083,7 +1083,7 @@ class InventoryApiController extends ApiController
             fputcsv($stream, ['Simulasi seluruh produk FIFO', (float) ($data['summary']['fifo_stock_value'] ?? 0)]);
             fputcsv($stream, ['Simulasi seluruh produk Average', (float) ($data['summary']['weighted_average_stock_value'] ?? 0)]);
             fputcsv($stream, []);
-            fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch', 'Nilai Persediaan', 'Metode Biaya']);
+            fputcsv($stream, ['No', 'SKU', 'Barcode', 'Produk', 'Satuan', 'Stok Tersedia', 'Stok Kedaluwarsa', 'Jumlah Batch', 'Nilai Persediaan', 'Metode Biaya']);
 
             foreach ($data['items'] as $index => $item) {
                 fputcsv($stream, [
@@ -1091,6 +1091,7 @@ class InventoryApiController extends ApiController
                     $this->exportSafeText($item['sku'] ?? ''),
                     $this->exportSafeText($item['barcode'] ?? ''),
                     $this->exportSafeText($item['product_name'] ?? ''),
+                    $this->exportSafeText($item['unit'] ?? ''),
                     (float) ($item['available_stock'] ?? 0),
                     (float) ($item['expired_stock'] ?? 0),
                     (int) ($item['batch_count'] ?? 0),
@@ -1144,6 +1145,7 @@ class InventoryApiController extends ApiController
                     (string) ($item['sku'] ?? ''),
                     (string) ($item['barcode'] ?? ''),
                     (string) ($item['product_name'] ?? ''),
+                    (string) ($item['unit'] ?? ''),
                     (float) ($item['available_stock'] ?? 0),
                     (float) ($item['expired_stock'] ?? 0),
                     (int) ($item['batch_count'] ?? 0),
@@ -1198,11 +1200,11 @@ class InventoryApiController extends ApiController
             </style></head><body><h1>Laporan Ringkasan Stok</h1>';
             $html .= '<p>Total produk: ' . (int) $data['total'] . ' | Total nilai persediaan: ' . number_format((float) ($data['summary']['stock_value'] ?? 0), 2, ',', '.') . ' | FIFO: ' . number_format((float) ($data['summary']['fifo_stock_value'] ?? 0), 2, ',', '.') . ' | Average: ' . number_format((float) ($data['summary']['weighted_average_stock_value'] ?? 0), 2, ',', '.') . ' | Dicetak: '
                 . htmlspecialchars(date('d-m-Y H:i:s'), ENT_QUOTES, 'UTF-8') . '</p>';
-            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th><th>Nilai Persediaan</th><th>Metode Biaya</th></tr></thead><tbody>';
+            $html .= '<table><thead><tr><th>No</th><th>SKU</th><th>Barcode</th><th>Produk</th><th>Satuan</th><th>Stok Tersedia</th><th>Stok Kedaluwarsa</th><th>Jumlah Batch</th><th>Nilai Persediaan</th><th>Metode Biaya</th></tr></thead><tbody>';
 
             foreach ($data['items'] as $index => $item) {
                 $html .= '<tr><td>' . ($index + 1) . '</td>';
-                foreach (['sku', 'barcode', 'product_name'] as $field) {
+                foreach (['sku', 'barcode', 'product_name', 'unit'] as $field) {
                     $html .= '<td>' . htmlspecialchars((string) ($item[$field] ?? ''), ENT_QUOTES, 'UTF-8') . '</td>';
                 }
                 $html .= '<td>' . (float) ($item['available_stock'] ?? 0) . '</td>';
