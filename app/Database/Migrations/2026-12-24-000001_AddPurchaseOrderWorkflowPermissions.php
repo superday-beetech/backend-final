@@ -12,6 +12,7 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
     private const PERMISSIONS = [
         ['procurement.purchase-api.review', 'Memproses tahap review Purchase Order.'],
         ['procurement.purchase-api.final-approve', 'Memproses persetujuan akhir Purchase Order.'],
+        ['procurement.workflow.manage', 'Mengelola konfigurasi workflow Purchase Order per unit.'],
     ];
 
     public function up(): void
