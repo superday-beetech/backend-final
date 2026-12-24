@@ -450,7 +450,7 @@ class PurchaseApiController extends ApiController
         try {
             $userId = $this->procurementService->currentUserId();
             if (!service('accessControl')->hasPermission($userId, 'procurement.workflow.manage')) {
-                throw Modules\\Core\\Exceptions\\DomainException::forbidden('Anda tidak memiliki izin mengelola workflow Purchase Order.');
+                throw \Modules\Core\Exceptions\DomainException::forbidden('Anda tidak memiliki izin mengelola workflow Purchase Order.');
             }
 
             $tenant = $this->procurementService->currentTenant();
@@ -499,7 +499,7 @@ class PurchaseApiController extends ApiController
         try {
             $userId = $this->procurementService->currentUserId();
             if (!service('accessControl')->hasPermission($userId, 'procurement.workflow.manage')) {
-                throw Modules\\Core\\Exceptions\\DomainException::forbidden('Anda tidak memiliki izin mengelola workflow Purchase Order.');
+                throw \Modules\Core\Exceptions\DomainException::forbidden('Anda tidak memiliki izin mengelola workflow Purchase Order.');
             }
 
             $payload = $this->getRequestData();
