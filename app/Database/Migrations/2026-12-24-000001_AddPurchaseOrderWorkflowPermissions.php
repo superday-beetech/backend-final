@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\\Database\\Migrations;
+namespace App\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class AddPurchaseOrderWorkflowPermissions extends Migration
 {
