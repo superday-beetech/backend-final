@@ -30,7 +30,13 @@ final class AddPurchaseOrderWorkflowPermissions extends Migration
                 continue;
             }
 
+            $maxId = $db->table('auth_permissions')
+                ->selectMax('id', 'max_id')
+                ->get()
+                ->getRowArray();
+
             $db->table('auth_permissions')->insert([
+                'id' => (int) ($maxId['max_id'] ?? 0) + 1,
                 'name' => $name,
                 'description' => $description,
                 'created_at' => $now,
