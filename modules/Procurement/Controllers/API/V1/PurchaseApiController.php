@@ -567,11 +567,14 @@ class PurchaseApiController extends ApiController
                 if (!$this->db->transBegin()) {
                     throw new RuntimeException('Tidak dapat memulai transaksi konfigurasi workflow.');
                 }
-                $this->db->table('purchase_order_workflow_configs')
+                $deactivated = $this->db->table('purchase_order_workflow_configs')
                     ->where('organization_id', $tenant['organization_id'])
                     ->where('organization_unit_id', $tenant['organization_unit_id'])
                     ->where('is_active', 1)
                     ->update(['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+                if ($deactivated === false) {
+                    throw new RuntimeException('Gagal menonaktifkan konfigurasi workflow sebelumnya.');
+                }
 
                 $inserted = $this->db->table('purchase_order_workflow_configs')->insert([
                     'organization_id' => $tenant['organization_id'],
