@@ -9,7 +9,7 @@ Sales adalah domain transaksi penjualan. POS adalah salah satu antarmuka/kanal u
 Migration yang ditemukan mencakup cashier shift management dan offline sync support.
 
 ## Lifecycle
-Sales memisahkan draft, item/line validation, pricing/charges, posting, lifecycle, query, customer, dan stock concerns. `SalesServiceFactory` membuat InventoryBalanceService dengan koneksi aplikasi yang dipakai Sales. Posting sale dapat mengonsumsi stok dan memanggil AccountingService untuk `postSale`.
+Sales memisahkan draft, item/line validation, pricing/charges, posting, lifecycle, query, customer, dan stock concerns. `SalesServiceFactory` membuat InventoryBalanceService dengan koneksi aplikasi yang dipakai Sales. Posting sale dijalankan oleh `Posting/SalePoster.php`. SalePoster menggunakan `StockAllocator` untuk mengonsumsi stok melalui `InventoryBalanceService::consumeInventory()`, menghitung COGS, lalu memanggil `AccountingService::postSale()`. Dengan demikian Sales mengorkestrasi sale lifecycle, Inventory memiliki stock consumption, dan Accounting memiliki journal.
 
 ## Cashier shift
 `CashierShiftService` menyediakan current, requireActive, open, close, get, report, details, totals. Shift mengikat aktivitas kasir dengan opening/closing cash, transaksi dan laporan. Shift bukan accounting period dan bukan pengganti session login.
