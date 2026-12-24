@@ -463,7 +463,11 @@ class PurchaseApiController extends ApiController
 
             $permissions = Database::connect()->table('auth_permissions')
                 ->select('name, description')
-                ->like('name', 'procurement.purchase-api.', 'after')
+                ->whereIn('name', [
+                    'procurement.purchase-api.review',
+                    'procurement.purchase-api.approve',
+                    'procurement.purchase-api.final-approve',
+                ])
                 ->orderBy('name', 'ASC')
                 ->get()->getResultArray();
 
@@ -514,6 +518,11 @@ class PurchaseApiController extends ApiController
             }
 
             $allowedKeys = ['review', 'approve', 'final_approve'];
+            $allowedPermissions = [
+                'procurement.purchase-api.review',
+                'procurement.purchase-api.approve',
+                'procurement.purchase-api.final-approve',
+            ];
             if (($steps[array_key_last($steps)]['key'] ?? null) !== 'final_approve') {
                 return $this->respondError('Tahap terakhir wajib berupa Persetujuan Akhir.', 422);
             }
@@ -530,7 +539,7 @@ class PurchaseApiController extends ApiController
                 if (!in_array($key, $allowedKeys, true)
                     || ($key === 'final_approve' && $index !== count($steps) - 1)
                     || $label === '' || mb_strlen($label) > 120
-                    || !preg_match('/^procurement\\.purchase-api\\.[a-z0-9-]+$/', $permission)) {
+                    || !in_array($permission, $allowedPermissions, true)) {
                     return $this->respondError('Tahap atau permission workflow tidak valid.', 422);
                 }
                 $registered = $permissionDb->table('auth_permissions')
