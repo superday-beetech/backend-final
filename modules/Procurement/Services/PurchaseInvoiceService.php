@@ -1167,10 +1167,17 @@ final class PurchaseInvoiceService
                 [$paymentId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $invoiceUsed = $this->db->query(
-                'SELECT COALESCE(SUM(allocated_amount),0) AS total
-                 FROM supplier_payment_allocations
-                 WHERE purchase_invoice_id = ? AND organization_id = ? AND organization_unit_id = ?
-                   AND voided_at IS NULL',
+                "SELECT COALESCE(SUM(spa.allocated_amount),0) AS total
+                 FROM supplier_payment_allocations spa
+                 INNER JOIN supplier_payments sp
+                    ON sp.id = spa.supplier_payment_id
+                   AND sp.organization_id = spa.organization_id
+                   AND sp.organization_unit_id = spa.organization_unit_id
+                 WHERE spa.purchase_invoice_id = ?
+                   AND spa.organization_id = ?
+                   AND spa.organization_unit_id = ?
+                   AND spa.voided_at IS NULL
+                   AND sp.status = 'posted'",
                 [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
             )->getRowArray();
             $paymentRemaining = bcsub((string) $payment['amount'], (string) $paymentUsed['total'], 2);
