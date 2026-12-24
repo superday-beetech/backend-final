@@ -558,7 +558,7 @@ class PurchaseApiController extends ApiController
             );
             $lock = $this->db->query('SELECT GET_LOCK(?, 10) AS acquired', [$lockName])->getRowArray();
             if ((int) ($lock['acquired'] ?? 0) !== 1) {
-                throw \\Modules\\Core\\Exceptions\\DomainException::conflict(
+                throw \Modules\Core\Exceptions\DomainException::conflict(
                     'Workflow PO sedang diperbarui oleh pengguna lain. Silakan coba kembali.'
                 );
             }
