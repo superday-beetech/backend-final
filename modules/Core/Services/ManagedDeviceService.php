@@ -70,11 +70,21 @@ final class ManagedDeviceService
     {
         try {
             $key = $this->normalizeDeviceKey($deviceKey);
-            if (!is_string($deviceToken) || preg_match('/^[a-f0-9]{64}$/i', $deviceToken) !== 1) {
-                return 'device_not_registered';
-            }
+        } catch (InvalidArgumentException) {
+            return 'device_not_registered';
+        }
 
+        if (!is_string($deviceToken) || preg_match('/^[a-f0-9]{64}$/i', $deviceToken) !== 1) {
+            return 'device_not_registered';
+        }
+
+        try {
             $scope = $this->resolveScope($userId);
+        } catch (InvalidArgumentException) {
+            return 'device_scope_unavailable';
+        }
+
+        try {
             $row = $this->db->table('managed_devices')
                 ->select('status')
                 ->where('organization_id', $scope['organization_id'])
@@ -91,8 +101,6 @@ final class ManagedDeviceService
             return (string) $row['status'] === 'active'
                 ? null
                 : 'device_not_authorized';
-        } catch (InvalidArgumentException) {
-            return 'device_not_registered';
         } catch (Throwable $e) {
             log_message('critical', '[ManagedDeviceService::authorize] ' . $e->getMessage());
             return 'device_authorization_unavailable';
