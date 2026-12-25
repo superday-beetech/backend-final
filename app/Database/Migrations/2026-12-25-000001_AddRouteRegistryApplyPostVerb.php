@@ -40,6 +40,13 @@ final class AddRouteRegistryApplyPostVerb extends Migration
             }
 
             $routeId = (int) $route['id'];
+
+            // apply mutates the registry; GET must never be an accepted verb.
+            $db->table('route_registry_verbs')
+                ->where('route_id', $routeId)
+                ->where('http_verb', 'GET')
+                ->delete();
+
             $exists = $db->table('route_registry_verbs')
                 ->where('route_id', $routeId)
                 ->where('http_verb', 'POST')
@@ -88,10 +95,29 @@ final class AddRouteRegistryApplyPostVerb extends Migration
             return;
         }
 
+        $routeId = (int) $route['id'];
         $db->table('route_registry_verbs')
-            ->where('route_id', (int) $route['id'])
+            ->where('route_id', $routeId)
             ->where('http_verb', 'POST')
             ->where('created_at', self::MIGRATION_TIMESTAMP)
             ->delete();
+
+        $getExists = $db->table('route_registry_verbs')
+            ->where('route_id', $routeId)
+            ->where('http_verb', 'GET')
+            ->countAllResults() > 0;
+        if (! $getExists) {
+            $max = $db->table('route_registry_verbs')
+                ->selectMax('id', 'max_id')
+                ->get()
+                ->getRowArray();
+            $db->table('route_registry_verbs')->insert([
+                'id' => (int) ($max['max_id'] ?? 0) + 1,
+                'route_id' => $routeId,
+                'http_verb' => 'GET',
+                'created_at' => self::MIGRATION_TIMESTAMP,
+                'updated_at' => self::MIGRATION_TIMESTAMP,
+            ]);
+        }
     }
 }
