@@ -106,7 +106,7 @@ class NavigationModel extends Model
     // WRITE: Simpan menu + groups (satu method, pakai group_name)
     // Menggabungkan saveMenuWithGroups + syncGroups
     // ═══════════════════════════════════════════════════════════════════
-    public function saveMenuWithGroups(int $id, array $data, ?array $groups = null): bool
+    public function saveMenuWithGroups(int $id, array $data, ?array $groups = null, ?array $businessTypes = null): bool
     {
         $title = trim((string) ($data['title'] ?? ''));
         $position = (string) ($data['position'] ?? '');
@@ -184,6 +184,9 @@ class NavigationModel extends Model
 
             if ($groups !== null) {
                 $this->syncGroups($id, $groups);
+            }
+            if ($businessTypes !== null) {
+                $this->syncBusinessTypes($id, $businessTypes);
             }
 
             if ($db->transStatus() === false) {
