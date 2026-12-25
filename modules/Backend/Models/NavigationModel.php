@@ -545,9 +545,21 @@ class NavigationModel extends Model
             ->get()
             ->getResultArray();
 
-        $candidates = $this->db->table('route_registry_menus')
-            ->select('id, route_id, title, url')
-            ->orderBy('title')
+        $candidates = $this->db->table('route_registry_menus rrm')
+            ->select([
+                'rrm.id',
+                'rrm.route_id',
+                'rrm.title',
+                'rrm.url',
+                'rr.module',
+                'rr.controller',
+                'rr.method',
+                'rr.endpoint',
+                'rr.is_routable',
+                'rr.is_allowed',
+            ])
+            ->join('route_registry rr', 'rr.id = rrm.route_id', 'left')
+            ->orderBy('rrm.title')
             ->get()
             ->getResultArray();
 
