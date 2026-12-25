@@ -47,7 +47,8 @@ class RouteRegistryAccessService
     private array $routePermissionsCache = [];
 
     public function __construct(
-        ?BaseConnection $db = null
+        ?BaseConnection $db = null,
+        ?AccessControlService $accessControl = null
     ) {
         $this->db = $db ?? Database::connect();
 
