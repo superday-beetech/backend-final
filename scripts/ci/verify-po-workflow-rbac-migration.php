@@ -172,7 +172,7 @@ foreach ($registryApi as [$method, $verb, $permission]) {
 }
 
 require_once FCPATH . 'app/Database/Migrations/2026-12-25-000001_AddRouteRegistryApplyPostVerb.php';
-$routeRegistryMigration = new App\\Database\\Migrations\\AddRouteRegistryApplyPostVerb();
+$routeRegistryMigration = new App\Database\Migrations\AddRouteRegistryApplyPostVerb();
 $routeRegistryMigration->up();
 $routeRegistryMigration->up();
 
