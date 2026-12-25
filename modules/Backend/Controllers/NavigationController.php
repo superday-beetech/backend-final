@@ -116,33 +116,37 @@ class NavigationController extends BackendController
     // Simpan atau Update Menu (CRUD)
     public function save()
     {
-        $id = $this->request->getPost('id');
-        $allowedGroups = $this->request->getPost('groups') ?? [];
-        $position = $this->request->getPost('position') ?? 'sidebar';
-        $section  = $this->request->getPost('section') ?? 'backend';
-
-        $dataSave = [
-            'title'     => $this->request->getPost('title'),
-            'url'       => $this->request->getPost('url'),
-            'icon'      => $this->request->getPost('icon'),
-            'parent_id' => $this->request->getPost('parent_id') ?: 0, // Adjacency List parent
-            'description'      => $this->request->getPost('description'),
-            'position'  => $position,
-            'section'   => $section,
-            'is_active' => $this->request->getPost('is_active') ? 1 : 0,
-        ];
-
-        if ($id) {
-            $this->menuModel->update($id, $dataSave);
-        } else {
-            $dataSave['sequence'] = $this->menuModel->where('position', $position)->where('section', $section)->countAllResults() + 1;
-            $id = $this->menuModel->insert($dataSave);
+        $id = (int) ($this->request->getPost('id') ?? 0);
+        $groups = $this->request->getPost('groups') ?? [];
+        if (!is_array($groups)) {
+            return redirect()->back()->withInput()->with('error', 'Format grup akses tidak valid.');
         }
 
-        // Simpan relasi group agar hak akses terisolasi
-        $this->menuModel->syncGroups($id, $allowedGroups);
+        $isDivider = (string) $this->request->getPost('is_divider') === '1';
+        $position = (string) ($this->request->getPost('position') ?? 'sidebar');
+        $section = (string) ($this->request->getPost('section') ?? 'backend');
+        $data = [
+            'title' => trim((string) $this->request->getPost('title')),
+            'url' => $isDivider ? 'divider' : trim((string) $this->request->getPost('url')),
+            'icon' => trim((string) ($this->request->getPost('icon') ?? '')),
+            'parent_id' => (int) ($this->request->getPost('parent_id') ?: 0),
+            'description' => trim((string) ($this->request->getPost('description') ?? '')),
+            'position' => $position,
+            'section' => $section,
+            'is_active' => $this->request->getPost('is_active') ? 1 : 0,
+            'is_divider' => $isDivider ? 1 : 0,
+        ];
 
-        return redirect()->to('/backend/navigation?position=' . $position . '&section=' . $section)->with('success', 'Menu berhasil disimpan.');
+        try {
+            $this->menuModel->saveMenuWithGroups($id, $data, $groups);
+            return redirect()->to('/backend/navigation?position=' . rawurlencode($position) . '&section=' . rawurlencode($section))
+                ->with('success', 'Menu berhasil disimpan.');
+        } catch (\InvalidArgumentException $e) {
+            return redirect()->back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            log_message('error', 'Navigation save failed: ' . $e->getMessage());
+            return redirect()->back()->withInput()->with('error', 'Menu gagal disimpan. Tidak ada perubahan yang diterapkan.');
+        }
     }
 
     // Endpoint AJAX untuk memperbarui Adjacency Tree (Parent & Sequence) via SortableJS
@@ -166,7 +170,7 @@ class NavigationController extends BackendController
             }
 
             // Controller bersih: cukup panggil fungsi dari Model
-            $this->menuModel->saveHierarchy($json, 0);
+            $this->menuModel->saveHierarchy($json);
 
             return $this->response->setJSON([
                 'status'     => 'success',
