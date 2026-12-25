@@ -8,7 +8,6 @@ use App\Core\ApiController;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
 use InvalidArgumentException;
-use Modules\Core\Services\OrganizationContextService;
 use Throwable;
 
 final class PrinterDevicesController extends ApiController
@@ -21,18 +20,11 @@ final class PrinterDevicesController extends ApiController
             return $this->apiFail('User tidak terautentikasi.', 401);
         }
 
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
-        $organizationId = (int) ($context['organization']['id'] ?? 0);
-        $unitId = (int) ($context['unit']['id'] ?? 0);
-        if ($organizationId < 1 || $unitId < 1) {
-            return $this->apiFail('Pilih organisasi dan unit aktif terlebih dahulu.', 422);
+        try {
+            return service('managedDeviceService')->resolveScope($userId);
+        } catch (InvalidArgumentException $e) {
+            return $this->apiFail($e->getMessage(), 422);
         }
-
-        return [
-            'user_id' => $userId,
-            'organization_id' => $organizationId,
-            'unit_id' => $unitId,
-        ];
     }
 
     public function current(): ResponseInterface
@@ -44,7 +36,7 @@ final class PrinterDevicesController extends ApiController
             }
 
             $deviceKey = trim((string) $this->request->getGet('device_key'));
-            $this->validateDeviceKey($deviceKey);
+            $deviceKey = $this->normalizeDeviceKey($deviceKey);
 
             $db = Database::connect('apps');
             $row = $db->table('printer_device_configurations')
@@ -299,9 +291,11 @@ final class PrinterDevicesController extends ApiController
         }
     }
 
-    private function validateDeviceKey(string $deviceKey): void
+    private function normalizeDeviceKey(string $deviceKey): string
     {
-        if (preg_match('/^[a-f0-9-]{32,64}$/i', $deviceKey) !== 1) {
+        try {
+            return service('managedDeviceService')->normalizeDeviceKey($deviceKey);
+        } catch (InvalidArgumentException) {
             throw new InvalidArgumentException('Identitas perangkat tidak valid. Muat ulang halaman untuk membuat identitas baru.');
         }
     }
