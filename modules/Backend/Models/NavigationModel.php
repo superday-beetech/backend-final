@@ -735,8 +735,16 @@ class NavigationModel extends Model
                 $url         = trim((string) ($candidate['url'] ?? ''));
                 $description = trim((string) ($candidate['description'] ?? ''));
 
-                if ($title === '' || $url === '') {
-                    throw new \RuntimeException("Judul atau URL kandidat ID {$routeMenuId} kosong.");
+                if ($title === '' || mb_strlen($title) > 100 || $url === '' || mb_strlen($url) > 255) {
+                    throw new \InvalidArgumentException("Judul atau URL kandidat ID {$routeMenuId} kosong atau melebihi batas kolom.");
+                }
+                if (
+                    preg_match('/[\\x00-\\x20\\x7F]/', $url) === 1
+                    || str_contains($url, '\\\\')
+                    || preg_match('/^(javascript|data|vbscript):/i', $url) === 1
+                    || str_starts_with($url, '//')
+                ) {
+                    throw new \InvalidArgumentException("URL kandidat ID {$routeMenuId} tidak aman.");
                 }
 
                 $urlKey = strtolower(trim($url, '/'));
