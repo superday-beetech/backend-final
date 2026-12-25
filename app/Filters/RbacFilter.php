@@ -237,33 +237,11 @@ final class RbacFilter implements FilterInterface
      */
     private function authorizeManagedDevice(IncomingRequest $request, int $userId): ?string
     {
-        $deviceKey = trim($request->getHeaderLine('X-ACN-Device-Key'));
-        $deviceToken = trim($request->getHeaderLine('X-ACN-Device-Token'));
-        if (preg_match('/^[a-f0-9-]{32,64}$/i', $deviceKey) !== 1
-            || preg_match('/^[a-f0-9]{64}$/i', $deviceToken) !== 1) {
-            return 'device_not_registered';
-        }
-
-        try {
-            $context = service('organizationContext')->getCurrentContext($userId);
-            $organizationId = (int) ($context['organization']['id'] ?? 0);
-            $unitId = (int) ($context['unit']['id'] ?? 0);
-            if ($organizationId < 1 || $unitId < 1) return 'device_scope_unavailable';
-
-            $row = \Config\Database::connect('apps')->table('managed_devices')
-                ->select('status')
-                ->where('organization_id', $organizationId)
-                ->where('unit_id', $unitId)
-                ->where('device_key_hash', hash('sha256', strtolower($deviceKey)))
-                ->where('device_token_hash', hash('sha256', strtolower($deviceToken)))
-                ->get()->getRowArray();
-
-            if ($row === null) return 'device_not_registered';
-            return (string) $row['status'] === 'active' ? null : 'device_not_authorized';
-        } catch (Throwable $e) {
-            log_message('critical', '[RBAC device authorization] ' . $e->getMessage());
-            return 'device_authorization_unavailable';
-        }
+        return service('managedDeviceService')->authorize(
+            $userId,
+            $request->getHeaderLine('X-ACN-Device-Key'),
+            $request->getHeaderLine('X-ACN-Device-Token')
+        );
     }
 
     /** Path -> nama permission, atau null bila tidak ada policy (=> deny). */
