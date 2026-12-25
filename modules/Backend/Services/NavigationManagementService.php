@@ -75,7 +75,8 @@ final class NavigationManagementService
         $dividerProvided = array_key_exists('is_divider', $input);
         $divider = $dividerProvided ? $input['is_divider'] : null;
         $groups = $this->normalizeGroups($input['groups'] ?? []);
-        $businessTypesProvided = array_key_exists('business_types', $input);
+        $businessTypesProvided = array_key_exists('business_types_present', $input)
+            || array_key_exists('business_types', $input);
         $businessTypes = $businessTypesProvided
             ? $this->normalizeBusinessTypes($input['business_types'])
             : [];
