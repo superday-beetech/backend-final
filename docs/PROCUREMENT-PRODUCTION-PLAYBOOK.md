@@ -181,3 +181,14 @@ Do not merge to `main` until:
 - Review warning: frontend PO/GR/invoice screens are located under `modules/pharmacy/procurement`, while backend has a top-level generic `modules/Procurement`. Do not relocate or duplicate this area until menu ownership, API consumers and pharmacy-vs-generic scope are mapped.
 - No tests or live transactions were run. Findings are source-level observations only.
 - Next: trace accounting allocation posting, supplier payment creation/void, GR stock posting, route permission filters, migrations/constraints, and existing test coverage.
+
+### 2026-12-25 — Delegated approval duty separation
+- Implemented `PurchaseOrderWorkflowDutyPolicy` for explicitly configured PO workflows.
+- Configured workflows now reject approval or rejection by the PO requester and reject a later stage action by an actor who already approved an earlier stage in the same workflow round.
+- The policy is enforced inside `ProcurementService` for both approval and rejection; frontend permission hiding is not the security boundary.
+- Legacy/default workflows without a workflow configuration snapshot remain backward compatible for the existing single-operator path.
+- Added `tests/Procurement/PurchaseOrderWorkflowDutyPolicyTest.php` covering default compatibility, requester self-approval denial, same-actor multi-stage denial, and distinct-actor success.
+- Executed PHP syntax checks for the policy and test source in a temporary PHP 8.4 runtime: both reported no syntax errors.
+- Executed a 4-case PHP smoke test against the policy logic: all 4 cases passed.
+- Not yet executed: repository PHPUnit suite, CI, PHP 8.2 runtime check, database integration test, or real multi-user PO workflow. The temporary smoke test is not a substitute for those checks.
+- Operational rule: configure an explicit workflow when multiple operators are expected; assign stage permissions to the responsible roles. The default unconfigured workflow remains the backward-compatible single-operator mode.
