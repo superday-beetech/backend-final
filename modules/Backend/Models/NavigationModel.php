@@ -51,8 +51,22 @@ class NavigationModel extends Model
             }
         }
 
+        $businessTypeRelations = $this->db->table('menu_business_types')
+            ->whereIn('menu_id', $menuIds)
+            ->get()
+            ->getResultArray();
+        $businessTypesByMenu = [];
+        foreach ($businessTypeRelations as $relation) {
+            $businessType = trim((string) ($relation['business_type'] ?? ''));
+            if ($businessType !== '') {
+                $businessTypesByMenu[(int) $relation['menu_id']][$businessType] = $businessType;
+            }
+        }
+
         foreach ($menus as &$menu) {
-            $menu['selected_groups'] = array_values($groupedRelations[(int) $menu['id']] ?? []);
+            $menuId = (int) $menu['id'];
+            $menu['selected_groups'] = array_values($groupedRelations[$menuId] ?? []);
+            $menu['selected_business_types'] = array_values($businessTypesByMenu[$menuId] ?? []);
         }
         unset($menu);
 
@@ -77,6 +91,12 @@ class NavigationModel extends Model
         // ✅ Konsisten: kembalikan group_name (bukan group_id)
         $menu['selected_groups'] = array_values(array_filter(
             array_column($assignedGroups, 'group_name')
+        ));
+        $menu['selected_business_types'] = array_values(array_filter(
+            array_column(
+                $this->db->table('menu_business_types')->where('menu_id', $id)->get()->getResultArray(),
+                'business_type'
+            )
         ));
 
         return $menu;
@@ -236,6 +256,46 @@ class NavigationModel extends Model
         }
     }
 
+    public function syncBusinessTypes(int $menuId, array $businessTypes): void
+    {
+        if ($menuId < 1 || !array_is_list($businessTypes)) {
+            throw new \InvalidArgumentException('Relasi jenis usaha menu tidak valid.');
+        }
+
+        $knownTypes = array_unique(array_merge(
+            array_column($this->db->table('core_organization_business_types')->select('business_type')->get()->getResultArray(), 'business_type'),
+            array_column($this->db->table('menu_business_types')->select('business_type')->get()->getResultArray(), 'business_type')
+        ));
+        $normalized = [];
+        foreach ($businessTypes as $businessType) {
+            if (!is_string($businessType)) {
+                throw new \InvalidArgumentException('Jenis usaha menu tidak valid.');
+            }
+            $businessType = strtolower(trim($businessType));
+            if ($businessType === '') {
+                continue;
+            }
+            if (!in_array($businessType, $knownTypes, true)) {
+                throw new \InvalidArgumentException("Jenis usaha '{$businessType}' belum terdaftar pada organisasi.");
+            }
+            $normalized[$businessType] = $businessType;
+        }
+
+        $db = $this->db;
+        if ($db->table('menu_business_types')->where('menu_id', $menuId)->delete() === false) {
+            throw new \RuntimeException('Gagal memperbarui jenis usaha menu.');
+        }
+        if ($normalized !== []) {
+            $rows = [];
+            foreach ($normalized as $businessType) {
+                $rows[] = ['menu_id' => $menuId, 'business_type' => $businessType];
+            }
+            if ($db->table('menu_business_types')->insertBatch($rows) === false) {
+                throw new \RuntimeException('Gagal menyimpan jenis usaha menu.');
+            }
+        }
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     // WRITE: Simpan hierarki (drag & drop) — TIDAK BERUBAH
     // ═══════════════════════════════════════════════════════════════════
@@ -356,7 +416,7 @@ class NavigationModel extends Model
     // READ: Navigasi runtime (sidebar/topbar) dengan hierarki + permissions
     // TIDAK BERUBAH
     // ═══════════════════════════════════════════════════════════════════
-    public function getNavigationForGroups(array $userGroups, string $section = 'frontend'): array
+    public function getNavigationForGroups(array $userGroups, string $section = 'frontend', array $businessTypes = []): array
     {
         $positions = ['sidebar', 'apps', 'quick_links', 'topbar', 'down'];
         $result = array_fill_keys($positions, []);
@@ -379,6 +439,27 @@ class NavigationModel extends Model
             ->orderBy('menus.position', 'ASC')
             ->orderBy('menus.sequence', 'ASC')
             ->findAll();
+
+        $businessTypeRows = $this->db->table('menu_business_types')->get()->getResultArray();
+        $restrictedMenuIds = [];
+        $allowedMenuIds = [];
+        $normalizedBusinessTypes = array_fill_keys(
+            array_map(static fn ($type) => strtolower(trim((string) $type)), $businessTypes),
+            true
+        );
+        foreach ($businessTypeRows as $row) {
+            $menuId = (int) $row['menu_id'];
+            $restrictedMenuIds[$menuId] = true;
+            if (isset($normalizedBusinessTypes[strtolower(trim((string) $row['business_type']))])) {
+                $allowedMenuIds[$menuId] = true;
+            }
+        }
+        $menus = array_values(array_filter(
+            $menus,
+            static fn (array $menu): bool =>
+                !isset($restrictedMenuIds[(int) $menu['id']])
+                || isset($allowedMenuIds[(int) $menu['id']])
+        ));
 
         if ($menus === []) {
             return $result;
@@ -516,6 +597,9 @@ class NavigationModel extends Model
         $db->transBegin();
 
         try {
+            // Serialize route imports before taking the URL snapshot.
+            $db->query('SELECT id FROM menus FOR UPDATE');
+
             $existingUrls = [];
             foreach ($db->table('menus')->select('url')->get()->getResultArray() as $row) {
                 $url = strtolower(trim((string) ($row['url'] ?? ''), '/'));
@@ -568,6 +652,10 @@ class NavigationModel extends Model
                     ),
                     static fn (string $name): bool => $name !== ''
                 )));
+
+                if ($groupNames === []) {
+                    throw new \InvalidArgumentException('Pilih minimal satu grup akses untuk setiap menu hasil sinkronisasi.');
+                }
 
                 foreach ($groupNames as $groupName) {
                     if (!in_array($groupName, $validGroupNames, true)) {
@@ -645,7 +733,9 @@ class NavigationModel extends Model
                     foreach ($groupNames as $groupName) {
                         $relations[] = ['menu_id' => (int) $menuId, 'group_name' => $groupName];
                     }
-                    $db->table('menu_groups')->insertBatch($relations);
+                    if ($db->table('menu_groups')->insertBatch($relations) === false) {
+                        throw new \RuntimeException('Gagal menyimpan grup akses menu hasil sinkronisasi.');
+                    }
                 }
 
                 $existingUrls[$urlKey] = true;
