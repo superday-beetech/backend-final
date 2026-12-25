@@ -217,8 +217,8 @@ final class NavigationApiController extends ApiController
             if ($action === 'scan_registry') {
                 $result = $this->navigation->syncRouteRegistry();
             } elseif ($action === 'update_registry') {
-                $id = $this->validId($payload['id'] ?? null);
-                if ($id === null) {
+                $id = filter_var($payload['id'] ?? null, FILTER_VALIDATE_INT);
+                if ($id === false || $id < 1) {
                     throw new InvalidArgumentException('ID Route Registry tidak valid.');
                 }
                 $this->navigation->updateRouteRegistry($id, $payload);
