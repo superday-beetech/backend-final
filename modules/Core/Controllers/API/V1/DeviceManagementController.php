@@ -90,7 +90,7 @@ final class DeviceManagementController extends ApiController
             if (!is_string($deviceToken) || preg_match('/^[a-f0-9]{64}$/i', $deviceToken) !== 1) {
                 return $this->apiFail('Token perangkat tidak tersedia. Daftarkan ulang terminal.', 401);
             }
-            $tokenHash = hash('sha256', $deviceToken);
+            $tokenHash = hash('sha256', strtolower($deviceToken));
             $capabilities = $this->jsonArray($data['capabilities'] ?? []);
             $network = $this->jsonArray($data['network'] ?? []);
             $db = Database::connect('apps');
