@@ -117,7 +117,7 @@ class NavigationModel extends Model
         $url = trim((string) ($data['url'] ?? ''));
 
         if ($title === '' || mb_strlen($title) > 100) {
-            throw new \InvalidArgumentException('Judul menu wajib diisi dan maksimal 150 karakter.');
+            throw new \InvalidArgumentException('Judul menu wajib diisi dan maksimal 100 karakter.');
         }
         if (!in_array($position, ['sidebar', 'topbar', 'down', 'quick_links', 'apps'], true)) {
             throw new \InvalidArgumentException('Posisi menu tidak valid.');
@@ -125,11 +125,21 @@ class NavigationModel extends Model
         if (!in_array($section, ['backend', 'frontend'], true)) {
             throw new \InvalidArgumentException('Section menu tidak valid.');
         }
+        if (mb_strlen((string) ($data['icon'] ?? '')) > 50) {
+            throw new \InvalidArgumentException('Ikon menu maksimal 50 karakter.');
+        }
         if ($isDivider) {
             $data['url'] = 'divider';
             $data['is_divider'] = 1;
-        } elseif ($url === '' || mb_strlen($url) > 255 || preg_match('/[\r\n\t]/', $url)) {
-            throw new \InvalidArgumentException('URL menu wajib diisi dan formatnya tidak valid.');
+        } elseif (
+            $url === ''
+            || mb_strlen($url) > 255
+            || preg_match('/[\x00-\x20\x7F]/', $url) === 1
+            || str_contains($url, chr(92))
+            || preg_match('/^(javascript|data|vbscript):/i', $url) === 1
+            || str_starts_with($url, '//')
+        ) {
+            throw new \InvalidArgumentException('URL menu wajib diisi dan formatnya tidak valid atau tidak aman.');
         }
 
         $db = $this->db;
@@ -168,6 +178,11 @@ class NavigationModel extends Model
                 }
             } else {
                 if (!isset($data['sequence'])) {
+                    $db->query(
+                        'SELECT id FROM ' . $db->protectIdentifiers($this->table)
+                        . ' WHERE position = ? AND section = ? FOR UPDATE',
+                        [$position, $section]
+                    );
                     $row = $db->table($this->table)
                         ->selectMax('sequence', 'max_sequence')
                         ->where('position', $position)
