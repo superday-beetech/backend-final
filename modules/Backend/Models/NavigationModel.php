@@ -588,7 +588,18 @@ class NavigationModel extends Model
         }
         unset($candidate);
 
-        return ['menus' => $menus, 'candidates' => $candidates, 'groups' => $groups];
+        $businessTypes = array_values(array_unique(array_merge(
+            array_column($this->db->table('core_organization_business_types')->select('business_type')->get()->getResultArray(), 'business_type'),
+            array_column($this->db->table('menu_business_types')->select('business_type')->get()->getResultArray(), 'business_type')
+        )));
+        sort($businessTypes);
+
+        return [
+            'menus' => $menus,
+            'candidates' => $candidates,
+            'groups' => $groups,
+            'business_types' => $businessTypes,
+        ];
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -639,6 +650,7 @@ class NavigationModel extends Model
                 $routeMenuId = filter_var($item['route_menu_id'] ?? null, FILTER_VALIDATE_INT);
                 $position    = (string) ($item['position'] ?? 'sidebar');
                 $groupNamesInput = $item['groups'] ?? [];
+                $businessTypesInput = $item['business_types'] ?? [];
 
                 if ($routeMenuId === false || (int) $routeMenuId < 1 || isset($seenCandidates[(int) $routeMenuId])) {
                     throw new \InvalidArgumentException('ID kandidat menu tidak valid atau duplikat.');
@@ -676,6 +688,28 @@ class NavigationModel extends Model
                     if (!in_array($groupName, $validGroupNames, true)) {
                         throw new \InvalidArgumentException("Grup akses '{$groupName}' tidak valid.");
                     }
+                }
+
+                if (!is_array($businessTypesInput) || !array_is_list($businessTypesInput)) {
+                    throw new \InvalidArgumentException('Format jenis usaha menu tidak valid.');
+                }
+                $knownBusinessTypes = array_unique(array_merge(
+                    array_column($db->table('core_organization_business_types')->select('business_type')->get()->getResultArray(), 'business_type'),
+                    array_column($db->table('menu_business_types')->select('business_type')->get()->getResultArray(), 'business_type')
+                ));
+                $businessTypes = [];
+                foreach ($businessTypesInput as $businessType) {
+                    if (!is_string($businessType)) {
+                        throw new \InvalidArgumentException('Jenis usaha menu tidak valid.');
+                    }
+                    $businessType = strtolower(trim($businessType));
+                    if ($businessType === '') {
+                        continue;
+                    }
+                    if (!in_array($businessType, $knownBusinessTypes, true)) {
+                        throw new \InvalidArgumentException("Jenis usaha '{$businessType}' belum terdaftar.");
+                    }
+                    $businessTypes[$businessType] = $businessType;
                 }
 
                 $candidate = $db->table('route_registry_menus')
@@ -750,6 +784,15 @@ class NavigationModel extends Model
                     }
                     if ($db->table('menu_groups')->insertBatch($relations) === false) {
                         throw new \RuntimeException('Gagal menyimpan grup akses menu hasil sinkronisasi.');
+                    }
+                }
+                if ($businessTypes !== []) {
+                    $relations = [];
+                    foreach ($businessTypes as $businessType) {
+                        $relations[] = ['menu_id' => (int) $menuId, 'business_type' => $businessType];
+                    }
+                    if ($db->table('menu_business_types')->insertBatch($relations) === false) {
+                        throw new \RuntimeException('Gagal menyimpan jenis usaha menu hasil sinkronisasi.');
                     }
                 }
 
