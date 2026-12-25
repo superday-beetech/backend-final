@@ -15,6 +15,14 @@ SET @route_registry_apply_id := (
     LIMIT 1
 );
 
+-- Remove the legacy GET mapping; apply performs writes only.
+DELETE rv
+FROM route_registry_verbs rv
+INNER JOIN route_registry rr ON rr.id = rv.route_id
+WHERE rr.module = 'RouteRegistry'
+  AND rr.endpoint = 'RouteRegistryApiController::apply'
+  AND rv.http_verb = 'GET';
+
 SET @route_registry_apply_post_exists := (
     SELECT COUNT(*)
     FROM route_registry_verbs
