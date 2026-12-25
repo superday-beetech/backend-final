@@ -170,3 +170,14 @@ Do not merge to `main` until:
 - frontend has no dead links/actions or misleading status indicators;
 - reconciliation proves PO, receipt, inventory, invoice, payable, payment and journal totals agree;
 - release notes, deployment steps, backup/restore and rollback instructions are current.
+
+### 2026-12-25 — Source mapping and first transaction review
+- Mapped the actual backend service surface: PO draft/update/submit/approve/reject/cancel; GR draft/delete; supplier invoice create/verify/post/void/payment allocation; and supplier payable queries.
+- Confirmed PO approval workflow snapshots stage permissions and enforces the active stage permission in the service. This is a code observation, not proof of multi-user acceptance.
+- Confirmed supplier invoice verification checks supplier invoice-number duplicates under a supplier-row lock and validates receipt allocations before changing status.
+- Confirmed invoice posting invokes AccountingService for expense or stock invoices and is guarded by verified status plus dependency locks.
+- Confirmed supplier payment allocation locks payment and invoice rows, calculates remaining payment/invoice balances, considers posted return credits, and requires source payment/invoice journals.
+- Review warning: invoice allocation can update an existing allocation cumulatively while invoking the accounting allocation-posting method with both the new increment and cumulative amount. This must be traced into AccountingService and the journal schema before declaring the behavior correct; no speculative code change was made.
+- Review warning: frontend PO/GR/invoice screens are located under `modules/pharmacy/procurement`, while backend has a top-level generic `modules/Procurement`. Do not relocate or duplicate this area until menu ownership, API consumers and pharmacy-vs-generic scope are mapped.
+- No tests or live transactions were run. Findings are source-level observations only.
+- Next: trace accounting allocation posting, supplier payment creation/void, GR stock posting, route permission filters, migrations/constraints, and existing test coverage.
