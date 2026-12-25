@@ -178,7 +178,7 @@ class NavigationController extends BackendController
                 'message'    => 'Struktur Adjacency Menu berhasil diperbarui!',
                 'csrf_token' => csrf_hash()
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return $this->response->setStatusCode(500)->setJSON([
                 'status'  => 'error',
                 'message' => 'Database Error: ' . $e->getMessage()
@@ -259,4 +259,4 @@ class NavigationController extends BackendController
         }
     }
 }
-}
+
