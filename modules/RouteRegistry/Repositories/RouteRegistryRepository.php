@@ -728,15 +728,18 @@ class RouteRegistryRepository
 
                 $permission = trim($permission);
 
-                $this->db->table('route_registry_permissions')
+                // Preserve administrator-managed permissions when refreshing scan metadata.
+                // Only seed the scanner default when the route has no permission mapping yet.
+                $hasPermissions = $this->db->table('route_registry_permissions')
                     ->where('route_id', $routeId)
-                    ->delete();
+                    ->countAllResults() > 0;
 
-                $this->db->table('route_registry_permissions')
-                    ->insert([
+                if (! $hasPermissions) {
+                    $this->db->table('route_registry_permissions')->insert([
                         'route_id'   => $routeId,
                         'permission' => $permission,
                     ]);
+                }
 
                 $updated++;
             }
@@ -982,6 +985,99 @@ class RouteRegistryRepository
             $db->transRollback();
             throw $e;
         }
+    }
+
+    /**
+     * Replace permission mappings for registered routes.
+     *
+     * @param list<array{endpoint:string, permissions:list<string>}> $items
+     */
+    public function savePermissions(array $items): array
+    {
+        if ($items === []) {
+            throw new RuntimeException('Pilih minimal satu endpoint untuk mengatur permission.');
+        }
+
+        $normalizedItems = [];
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                throw new RuntimeException('Data permission endpoint tidak valid.');
+            }
+
+            $endpoint = trim((string) ($item['endpoint'] ?? ''));
+            $permissions = $item['permissions'] ?? null;
+            if ($endpoint === '' || strlen($endpoint) > 300 || ! is_array($permissions)) {
+                throw new RuntimeException('Endpoint atau daftar permission tidak valid.');
+            }
+
+            $normalized = [];
+            foreach ($permissions as $permission) {
+                if (! is_string($permission)) {
+                    throw new RuntimeException('Nama permission harus berupa teks.');
+                }
+
+                $permission = strtolower(trim($permission));
+                if (
+                    $permission === ''
+                    || strlen($permission) > 150
+                    || preg_match('/^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)*$/', $permission) !== 1
+                ) {
+                    throw new RuntimeException('Format permission tidak valid: ' . $permission);
+                }
+
+                $normalized[$permission] = $permission;
+            }
+
+            if ($normalized === []) {
+                throw new RuntimeException('Setiap endpoint wajib memiliki minimal satu permission agar akses tetap fail-closed.');
+            }
+
+            $normalizedItems[$endpoint] = array_values($normalized);
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+        $saved = 0;
+
+        try {
+            foreach ($normalizedItems as $endpoint => $permissions) {
+                $route = $db->query(
+                    'SELECT id FROM route_registry WHERE endpoint = ? LIMIT 1 FOR UPDATE',
+                    [$endpoint]
+                )->getRowArray();
+
+                if ($route === null) {
+                    throw new RuntimeException('Endpoint tidak ditemukan di Route Registry: ' . $endpoint);
+                }
+
+                $routeId = (int) $route['id'];
+                if ($db->table('route_registry_permissions')->where('route_id', $routeId)->delete() === false) {
+                    throw new RuntimeException('Gagal menghapus permission lama untuk ' . $endpoint);
+                }
+
+                foreach ($permissions as $permission) {
+                    if ($db->table('route_registry_permissions')->insert([
+                        'route_id' => $routeId,
+                        'permission' => $permission,
+                    ]) === false) {
+                        throw new RuntimeException('Gagal menyimpan permission ' . $permission . ' untuk ' . $endpoint);
+                    }
+                }
+
+                $saved++;
+            }
+
+            if ($db->transStatus() === false || $db->transCommit() === false) {
+                throw new RuntimeException('Transaksi penyimpanan route permission gagal.');
+            }
+        } catch (Throwable $e) {
+            $db->transRollback();
+            throw $e;
+        }
+
+        $this->invalidateRouteCache();
+
+        return ['saved' => $saved, 'endpoints' => count($normalizedItems)];
     }
 
     public function syncPermissions(array $items): array
