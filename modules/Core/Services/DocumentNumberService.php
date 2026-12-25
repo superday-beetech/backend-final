@@ -259,6 +259,8 @@ final class DocumentNumberService
             );
         }
 
+        $this->prefixCache[$documentType] = $prefix;
+
         return $prefix;
     }
 
