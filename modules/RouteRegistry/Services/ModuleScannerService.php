@@ -33,7 +33,8 @@ class ModuleScannerService
      * @var list<string>
      */
     private array $ignoredModules = [
-        // 'RouteRegistry',
+        // Bootstrap-managed: do not let the registry scanner rewrite its own API permissions.
+        'RouteRegistry',
         // 'Auth',
     ];
 
