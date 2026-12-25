@@ -1457,6 +1457,173 @@ class ReturnsService
         return $return;
     }
 
+
+    /**
+     * Ringkasan dan daftar laporan retur pembelian/penjualan.
+     * Seluruh query dibatasi pada organisasi dan unit aktif.
+     */
+    public function getReturnReport(array $filters = []): array
+    {
+        $tenant = $this->currentTenant();
+        $type = strtolower(trim((string) ($filters['type'] ?? 'all')));
+        $status = strtolower(trim((string) ($filters['status'] ?? '')));
+        $dateFrom = trim((string) ($filters['date_from'] ?? ''));
+        $dateTo = trim((string) ($filters['date_to'] ?? ''));
+        $search = trim((string) ($filters['search'] ?? ''));
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
+
+        if (!in_array($type, ['all', 'purchase', 'sales'], true)) {
+            throw new RuntimeException('Jenis laporan retur tidak valid.');
+        }
+        if ($status !== '' && !in_array($status, ['draft', 'posted', 'cancelled'], true)) {
+            throw new RuntimeException('Status laporan retur tidak valid.');
+        }
+        foreach (['date_from' => $dateFrom, 'date_to' => $dateTo] as $field => $date) {
+            if ($date !== '') {
+                $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+                if (!$parsed || $parsed->format('Y-m-d') !== $date) {
+                    throw new RuntimeException("Format {$field} harus YYYY-MM-DD.");
+                }
+            }
+        }
+        if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+            throw new RuntimeException('Tanggal mulai tidak boleh melebihi tanggal akhir.');
+        }
+
+        $sources = [];
+        if ($type === 'all' || $type === 'purchase') {
+            $sources[] = [
+                'type' => 'purchase',
+                'table' => 'purchase_returns',
+                'alias' => 'r',
+                'counterparty' => 's.name',
+                'counterparty_join' => 'LEFT JOIN suppliers s ON s.id = r.supplier_id',
+                'source_number' => 'gr.receipt_number',
+                'source_join' => 'LEFT JOIN goods_receipts gr ON gr.id = r.goods_receipt_id AND gr.organization_id = r.organization_id AND gr.organization_unit_id = r.organization_unit_id',
+                'items_table' => 'purchase_return_items',
+                'fk' => 'purchase_return_id',
+            ];
+        }
+        if ($type === 'all' || $type === 'sales') {
+            $sources[] = [
+                'type' => 'sales',
+                'table' => 'sales_returns',
+                'alias' => 'r',
+                'counterparty' => 'c.name',
+                'counterparty_join' => 'LEFT JOIN customers c ON c.id = r.customer_id',
+                'source_number' => 'd.delivery_number',
+                'source_join' => 'LEFT JOIN deliveries d ON d.id = r.delivery_id AND d.organization_id = r.organization_id AND d.organization_unit_id = r.organization_unit_id',
+                'items_table' => 'sales_return_items',
+                'fk' => 'sales_return_id',
+            ];
+        }
+
+        $allRows = [];
+        $summary = [
+            'total_returns' => 0,
+            'total_amount' => 0.0,
+            'total_quantity' => 0.0,
+            'purchase_amount' => 0.0,
+            'sales_amount' => 0.0,
+            'purchase_count' => 0,
+            'sales_count' => 0,
+        ];
+
+        foreach ($sources as $source) {
+            $table = $source['table'];
+            $itemTable = $source['items_table'];
+            $fk = $source['fk'];
+            $where = 'r.organization_id = ? AND r.organization_unit_id = ?';
+            $binds = [$tenant['organization_id'], $tenant['organization_unit_id']];
+            if ($status !== '') {
+                $where .= ' AND r.status = ?';
+                $binds[] = $status;
+            }
+            if ($dateFrom !== '') {
+                $where .= ' AND r.return_date >= ?';
+                $binds[] = $dateFrom;
+            }
+            if ($dateTo !== '') {
+                $where .= ' AND r.return_date <= ?';
+                $binds[] = $dateTo;
+            }
+            if ($search !== '') {
+                $where .= ' AND (r.return_number LIKE ? OR ' . $source['counterparty'] . ' LIKE ?)';
+                $like = '%' . $search . '%';
+                $binds[] = $like;
+                $binds[] = $like;
+            }
+
+            $summaryRow = $this->db->query(
+                "SELECT COUNT(*) AS total_count, COALESCE(SUM(r.total_amount), 0) AS total_amount,
+                        COALESCE((SELECT SUM(ri.quantity) FROM {$itemTable} ri
+                                  INNER JOIN {$table} rx ON rx.id = ri.{$fk}
+                                  WHERE rx.organization_id = ? AND rx.organization_unit_id = ?
+                                    AND rx.status = IF(? = '', rx.status, ?)
+                                    AND (? = '' OR rx.return_date >= ?)
+                                    AND (? = '' OR rx.return_date <= ?)), 0) AS total_quantity
+                 FROM {$table} r {$source['counterparty_join']} {$source['source_join']}
+                 WHERE {$where}",
+                array_merge([
+                    $tenant['organization_id'], $tenant['organization_unit_id'],
+                    $status, $status, $dateFrom, $dateFrom, $dateTo, $dateTo,
+                ], $binds)
+            )->getRowArray() ?? [];
+
+            $count = (int) ($summaryRow['total_count'] ?? 0);
+            $amount = (float) ($summaryRow['total_amount'] ?? 0);
+            $quantity = (float) ($summaryRow['total_quantity'] ?? 0);
+            $summary['total_returns'] += $count;
+            $summary['total_amount'] += $amount;
+            $summary['total_quantity'] += $quantity;
+            $summary[$source['type'] . '_amount'] = $amount;
+            $summary[$source['type'] . '_count'] = $count;
+
+            $rows = $this->db->query(
+                "SELECT r.id, r.return_number, r.return_date, r.status, r.reason, r.total_amount,
+                        '{$source['type']}' AS return_type,
+                        {$source['counterparty']} AS counterparty_name,
+                        {$source['source_number']} AS source_number,
+                        (SELECT COUNT(*) FROM {$itemTable} ri WHERE ri.{$fk} = r.id) AS total_items,
+                        (SELECT COALESCE(SUM(ri.quantity), 0) FROM {$itemTable} ri WHERE ri.{$fk} = r.id) AS total_quantity
+                 FROM {$table} r {$source['counterparty_join']} {$source['source_join']}
+                 WHERE {$where}
+                 ORDER BY r.return_date DESC, r.id DESC",
+                $binds
+            )->getResultArray();
+
+            foreach ($rows as &$row) {
+                $row['total_amount'] = (float) $row['total_amount'];
+                $row['total_quantity'] = (float) $row['total_quantity'];
+                $row['total_items'] = (int) $row['total_items'];
+            }
+            unset($row);
+            $allRows = array_merge($allRows, $rows);
+        }
+
+        usort($allRows, static function (array $a, array $b): int {
+            $dateCompare = strcmp((string) $b['return_date'], (string) $a['return_date']);
+            return $dateCompare !== 0 ? $dateCompare : ((int) $b['id'] <=> (int) $a['id']);
+        });
+
+        $total = count($allRows);
+        $summary['total_amount'] = round($summary['total_amount'], 2);
+        $summary['purchase_amount'] = round($summary['purchase_amount'], 2);
+        $summary['sales_amount'] = round($summary['sales_amount'], 2);
+
+        return [
+            'items' => array_slice($allRows, ($page - 1) * $perPage, $perPage),
+            'summary' => $summary,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'total_pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
     private function insertStockMovement(array $data): void
     {
         $tenant = $this->currentTenant();
