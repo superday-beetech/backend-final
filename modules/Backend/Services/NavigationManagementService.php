@@ -53,6 +53,7 @@ final class NavigationManagementService
             'section'  => $section,
             'menus'    => $this->menus->getMenusWithGroups($position, $section),
             'roles'    => $roles,
+            'business_types' => $this->getAvailableBusinessTypes(),
         ];
     }
 
@@ -74,6 +75,7 @@ final class NavigationManagementService
         $dividerProvided = array_key_exists('is_divider', $input);
         $divider = $dividerProvided ? $input['is_divider'] : null;
         $groups = $this->normalizeGroups($input['groups'] ?? []);
+        $businessTypes = $this->normalizeBusinessTypes($input['business_types'] ?? []);
 
         $this->assertScope($position, $section);
 
@@ -87,6 +89,10 @@ final class NavigationManagementService
         }
 
         $this->assertGroupsExist($groups);
+        if ($groups === []) {
+            throw new InvalidArgumentException('Pilih minimal satu grup akses untuk menu.');
+        }
+        $this->assertBusinessTypesExist($businessTypes);
 
         $db = Database::connect();
         $db->transBegin();
@@ -122,6 +128,11 @@ final class NavigationManagementService
             } elseif ($url === 'divider') {
                 // Backward compatibility for older clients that only sent the URL sentinel.
                 $data['is_divider'] = 1;
+            }
+
+            $isDivider = (int) ($data['is_divider'] ?? 0) === 1;
+            if (!$isDivider) {
+                $this->assertMenuUrl($url);
             }
 
             if ($id !== null) {
@@ -171,6 +182,7 @@ final class NavigationManagementService
             }
 
             $this->menus->syncGroups($menuId, $groups);
+            $this->menus->syncBusinessTypes($menuId, $businessTypes);
 
             $this->commitOrFail($db, 'Transaksi penyimpanan menu gagal.');
 
@@ -254,9 +266,25 @@ final class NavigationManagementService
         return $this->menus->syncMenu($items, $section);
     }
 
-    public function getRuntimeNavigation(array $groups): array
+    public function getRuntimeNavigation(array $groups, int $userId): array
     {
-        return $this->menus->getNavigationForGroups($groups, 'frontend');
+        $businessTypes = [];
+        $context = service('organizationContextResolver')->resolve($userId);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+
+        if ($organizationId > 0) {
+            $rows = Database::connect()->table('core_organization_business_types')
+                ->select('business_type')
+                ->where('organization_id', $organizationId)
+                ->get()
+                ->getResultArray();
+            $businessTypes = array_values(array_unique(array_filter(
+                array_map(static fn (array $row): string => strtolower(trim((string) ($row['business_type'] ?? ''))), $rows),
+                static fn (string $type): bool => $type !== ''
+            )));
+        }
+
+        return $this->menus->getNavigationForGroups($groups, 'frontend', $businessTypes);
     }
 
     private function assertScope(string $position, string $section): void
@@ -340,6 +368,86 @@ final class NavigationManagementService
         }
     }
 
+    private function normalizeBusinessTypes(mixed $businessTypes): array
+    {
+        if (!is_array($businessTypes) || !array_is_list($businessTypes)) {
+            throw new InvalidArgumentException('Format jenis usaha menu tidak valid.');
+        }
+
+        $normalized = [];
+        foreach ($businessTypes as $type) {
+            if (!is_string($type)) {
+                throw new InvalidArgumentException('Jenis usaha menu tidak valid.');
+            }
+            $type = strtolower(trim($type));
+            if ($type !== '') {
+                $normalized[$type] = $type;
+            }
+        }
+
+        return array_values($normalized);
+    }
+
+    private function getAvailableBusinessTypes(): array
+    {
+        $db = Database::connect();
+        $rows = $db->query(
+            'SELECT business_type FROM core_organization_business_types
+             UNION
+             SELECT business_type FROM menu_business_types
+             ORDER BY business_type'
+        )->getResultArray();
+
+        return array_values(array_filter(array_map(
+            static fn (array $row): string => strtolower(trim((string) ($row['business_type'] ?? ''))),
+            $rows
+        )));
+    }
+
+    private function assertBusinessTypesExist(array $businessTypes): void
+    {
+        $known = $this->getAvailableBusinessTypes();
+        foreach ($businessTypes as $type) {
+            if (!in_array($type, $known, true)) {
+                throw new InvalidArgumentException('Terdapat jenis usaha yang belum terdaftar.');
+            }
+        }
+    }
+
+    private function assertMenuUrl(string $url): void
+    {
+        if ($url === '' || preg_match('/[\\\\\\r\\\\\\n\\\\\\t\\\\\\s]/', $url)) {
+            throw new InvalidArgumentException('URL menu wajib diisi dan tidak boleh mengandung spasi atau karakter kontrol.');
+        }
+
+        if (preg_match('/^(javascript|data|vbscript):/i', $url)) {
+            throw new InvalidArgumentException('Skema URL tersebut tidak diizinkan.');
+        }
+
+        if (preg_match('/^https?:\\\\/\\\\//i', $url)) {
+            $parts = parse_url($url);
+            if (!is_array($parts) || empty($parts['host'])) {
+                throw new InvalidArgumentException('URL eksternal tidak valid.');
+            }
+            return;
+        }
+
+        if ($url !== '#' && !preg_match('/^(?:\\\\/|[A-Za-z0-9][A-Za-z0-9._~!    private function assertGroupsExist(array $groups): void
+    {
+        $validGroups = array_column($this->menus->getAllGroups(), 'name');
+
+        foreach ($groups as $group) {
+            if (! in_array($group, $validGroups, true)) {
+                throw new InvalidArgumentException('Terdapat group akses yang tidak terdaftar.');
+            }
+        }
+    }
+
+    private function validateParent\\\\'()*+,;=:@%\\\\/?#-]*)$/', $url)) {
+            throw new InvalidArgumentException('Format URL menu tidak valid.');
+        }
+    }
+
     private function validateParent(
         int $parentId,
         ?int $menuId,
@@ -390,7 +498,9 @@ final class NavigationManagementService
 
     private function nextSequence(string $position, string $section): int
     {
-        $row = Database::connect()->table('menus')
+        $db = Database::connect();
+        $db->query('SELECT id FROM menus WHERE position = ? AND section = ? FOR UPDATE', [$position, $section]);
+        $row = $db->table('menus')
             ->selectMax('sequence', 'max_sequence')
             ->where('position', $position)
             ->where('section', $section)
