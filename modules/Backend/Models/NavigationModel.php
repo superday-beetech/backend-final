@@ -574,26 +574,26 @@ class NavigationModel extends Model
         try {
             $row = $db->query('SELECT id, is_discovered FROM route_registry WHERE id = ? FOR UPDATE', [$id])->getRowArray();
             if (!$row) {
-                throw new \\InvalidArgumentException('Route Registry tidak ditemukan.');
+                throw new \InvalidArgumentException('Route Registry tidak ditemukan.');
             }
             if ($isAllowed && (!$isRoutable || (int) $row['is_discovered'] !== 1)) {
-                throw new \\InvalidArgumentException('Route hanya dapat diizinkan jika sudah ditemukan dan routable.');
+                throw new \InvalidArgumentException('Route hanya dapat diizinkan jika sudah ditemukan dan routable.');
             }
             if ($isRoutable && (int) $row['is_discovered'] !== 1) {
-                throw new \\InvalidArgumentException('Route yang belum ditemukan tidak dapat diaktifkan.');
+                throw new \InvalidArgumentException('Route yang belum ditemukan tidak dapat diaktifkan.');
             }
 
             if ($db->table('route_registry')->where('id', $id)->update([
                 'is_routable' => $isRoutable ? 1 : 0,
                 'is_allowed' => $isAllowed ? 1 : 0,
             ]) === false || $db->transStatus() === false) {
-                throw new \\RuntimeException('Kebijakan Route Registry gagal diperbarui.');
+                throw new \RuntimeException('Kebijakan Route Registry gagal diperbarui.');
             }
             if ($db->transCommit() === false) {
-                throw new \\RuntimeException('Perubahan Route Registry gagal di-commit.');
+                throw new \RuntimeException('Perubahan Route Registry gagal di-commit.');
             }
             return true;
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $db->transRollback();
             throw $e;
         }
@@ -607,26 +607,26 @@ class NavigationModel extends Model
         try {
             $row = $db->query('SELECT id, scan_status FROM route_registry WHERE id = ? FOR UPDATE', [$id])->getRowArray();
             if (!$row) {
-                throw new \\InvalidArgumentException('Route Registry tidak ditemukan.');
+                throw new \InvalidArgumentException('Route Registry tidak ditemukan.');
             }
             if (($row['scan_status'] ?? '') !== 'missing') {
-                throw new \\InvalidArgumentException('Route yang masih terdeteksi tidak boleh dihapus. Jalankan sinkronisasi scanner terlebih dahulu.');
+                throw new \InvalidArgumentException('Route yang masih terdeteksi tidak boleh dihapus. Jalankan sinkronisasi scanner terlebih dahulu.');
             }
 
             $menuRefs = $db->table('route_registry_menus')->where('route_id', $id)->countAllResults();
             $permissionRefs = $db->table('route_registry_permissions')->where('route_id', $id)->countAllResults();
             if ($menuRefs > 0 || $permissionRefs > 0) {
-                throw new \\InvalidArgumentException('Route masih memiliki relasi menu atau permission. Hapus atau pindahkan relasi tersebut terlebih dahulu.');
+                throw new \InvalidArgumentException('Route masih memiliki relasi menu atau permission. Hapus atau pindahkan relasi tersebut terlebih dahulu.');
             }
 
             if ($db->table('route_registry')->where('id', $id)->delete() === false || $db->transStatus() === false) {
-                throw new \\RuntimeException('Route Registry gagal dihapus.');
+                throw new \RuntimeException('Route Registry gagal dihapus.');
             }
             if ($db->transCommit() === false) {
-                throw new \\RuntimeException('Penghapusan Route Registry gagal di-commit.');
+                throw new \RuntimeException('Penghapusan Route Registry gagal di-commit.');
             }
             return true;
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $db->transRollback();
             throw $e;
         }
