@@ -81,6 +81,18 @@ jobs:
       - name: Verify phpMyAdmin SQL companion is idempotent
         run: mysql --host=127.0.0.1 --user=root --database=cakra < app/Database/Migrations/2026-12-24-000001_AddPurchaseOrderWorkflowPermissions.sql
 
+      - name: Verify Route Registry CRUD SQL companion is idempotent
+        shell: bash
+        run: |
+          mysql --host=127.0.0.1 --user=root --database=cakra < app/Database/Migrations/2026-12-25-000001_AddRouteRegistryApplyPostVerb.sql
+          mysql --host=127.0.0.1 --user=root --database=cakra < app/Database/Migrations/2026-12-25-000001_AddRouteRegistryApplyPostVerb.sql
+          apply_post=$(mysql --host=127.0.0.1 --user=root --database=cakra -Nse "SELECT COUNT(*) FROM route_registry_verbs rv INNER JOIN route_registry rr ON rr.id = rv.route_id WHERE rr.module = 'RouteRegistry' AND rr.endpoint = 'RouteRegistryApiController::apply' AND rv.http_verb = 'POST'")
+          apply_get=$(mysql --host=127.0.0.1 --user=root --database=cakra -Nse "SELECT COUNT(*) FROM route_registry_verbs rv INNER JOIN route_registry rr ON rr.id = rv.route_id WHERE rr.module = 'RouteRegistry' AND rr.endpoint = 'RouteRegistryApiController::apply' AND rv.http_verb = 'GET'")
+          permission_count=$(mysql --host=127.0.0.1 --user=root --database=cakra -Nse "SELECT COUNT(*) FROM route_registry_permissions rrp INNER JOIN route_registry rr ON rr.id = rrp.route_id WHERE rr.module = 'RouteRegistry' AND rr.controller = 'RouteRegistryApiController' AND rrp.permission IN ('routeregistry.registered','routeregistry.scan','routeregistry.apply','routeregistry.getverbs','routeregistry.update')")
+          test "$apply_post" -eq 1
+          test "$apply_get" -eq 0
+          test "$permission_count" -eq 6
+
       - name: Verify accounting guards in canonical database dump
         shell: bash
         run: |
