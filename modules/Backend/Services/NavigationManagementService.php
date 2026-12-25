@@ -234,6 +234,9 @@ final class NavigationManagementService
             if ($db->table('menu_groups')->where('menu_id', $menuId)->delete() === false) {
                 throw new RuntimeException('Relasi group menu gagal dihapus.');
             }
+            if ($db->table('menu_business_types')->where('menu_id', $menuId)->delete() === false) {
+                throw new RuntimeException('Relasi jenis usaha menu gagal dihapus.');
+            }
 
             if (! $this->menus->delete($menuId) || $db->transStatus() === false) {
                 throw new RuntimeException('Menu gagal dihapus.');
