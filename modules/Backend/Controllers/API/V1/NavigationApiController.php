@@ -255,7 +255,8 @@ final class NavigationApiController extends ApiController
 
             return $this->apiOk(
                 ['menus' => $this->navigation->getRuntimeNavigation(
-                    is_array($groups) ? $groups : []
+                    is_array($groups) ? $groups : [],
+                    (int) ($user->id ?? 0)
                 )],
                 'Navigasi berhasil dimuat.'
             );
