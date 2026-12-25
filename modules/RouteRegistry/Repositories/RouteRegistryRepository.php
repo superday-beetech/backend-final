@@ -992,6 +992,12 @@ class RouteRegistryRepository
      *
      * @param list<array{endpoint:string, permissions:list<string>}> $items
      */
+    /**
+     * Replace permission mappings for registered routes.
+     * Route IDs are used to avoid ambiguity when controller names repeat across modules.
+     *
+     * @param list<array{route_id:int, endpoint?:string, permissions:list<string>}> $items
+     */
     public function savePermissions(array $items): array
     {
         if ($items === []) {
@@ -1004,10 +1010,10 @@ class RouteRegistryRepository
                 throw new RuntimeException('Data permission endpoint tidak valid.');
             }
 
-            $endpoint = trim((string) ($item['endpoint'] ?? ''));
+            $routeId = filter_var($item['route_id'] ?? null, FILTER_VALIDATE_INT);
             $permissions = $item['permissions'] ?? null;
-            if ($endpoint === '' || strlen($endpoint) > 300 || ! is_array($permissions)) {
-                throw new RuntimeException('Endpoint atau daftar permission tidak valid.');
+            if ($routeId === false || $routeId < 1 || ! is_array($permissions)) {
+                throw new RuntimeException('ID endpoint atau daftar permission tidak valid.');
             }
 
             $normalized = [];
@@ -1032,7 +1038,7 @@ class RouteRegistryRepository
                 throw new RuntimeException('Setiap endpoint wajib memiliki minimal satu permission agar akses tetap fail-closed.');
             }
 
-            $normalizedItems[$endpoint] = array_values($normalized);
+            $normalizedItems[(int) $routeId] = array_values($normalized);
         }
 
         $db = $this->db;
@@ -1040,19 +1046,18 @@ class RouteRegistryRepository
         $saved = 0;
 
         try {
-            foreach ($normalizedItems as $endpoint => $permissions) {
+            foreach ($normalizedItems as $routeId => $permissions) {
                 $route = $db->query(
-                    'SELECT id FROM route_registry WHERE endpoint = ? LIMIT 1 FOR UPDATE',
-                    [$endpoint]
+                    'SELECT id, module, endpoint FROM route_registry WHERE id = ? LIMIT 1 FOR UPDATE',
+                    [$routeId]
                 )->getRowArray();
 
                 if ($route === null) {
-                    throw new RuntimeException('Endpoint tidak ditemukan di Route Registry: ' . $endpoint);
+                    throw new RuntimeException('Endpoint tidak ditemukan di Route Registry (ID ' . $routeId . ').');
                 }
 
-                $routeId = (int) $route['id'];
                 if ($db->table('route_registry_permissions')->where('route_id', $routeId)->delete() === false) {
-                    throw new RuntimeException('Gagal menghapus permission lama untuk ' . $endpoint);
+                    throw new RuntimeException('Gagal menghapus permission lama untuk ' . $route['endpoint']);
                 }
 
                 foreach ($permissions as $permission) {
@@ -1060,7 +1065,7 @@ class RouteRegistryRepository
                         'route_id' => $routeId,
                         'permission' => $permission,
                     ]) === false) {
-                        throw new RuntimeException('Gagal menyimpan permission ' . $permission . ' untuk ' . $endpoint);
+                        throw new RuntimeException('Gagal menyimpan permission ' . $permission . ' untuk ' . $route['endpoint']);
                     }
                 }
 
