@@ -96,7 +96,7 @@ class NavigationModel extends Model
             || trim((string) ($data['url'] ?? '')) === 'divider';
         $url = trim((string) ($data['url'] ?? ''));
 
-        if ($title === '' || mb_strlen($title) > 150) {
+        if ($title === '' || mb_strlen($title) > 100) {
             throw new \InvalidArgumentException('Judul menu wajib diisi dan maksimal 150 karakter.');
         }
         if (!in_array($position, ['sidebar', 'topbar', 'down', 'quick_links', 'apps'], true)) {
@@ -108,7 +108,7 @@ class NavigationModel extends Model
         if ($isDivider) {
             $data['url'] = 'divider';
             $data['is_divider'] = 1;
-        } elseif ($url === '' || mb_strlen($url) > 2048 || preg_match('/[\r\n\t]/', $url)) {
+        } elseif ($url === '' || mb_strlen($url) > 255 || preg_match('/[\r\n\t]/', $url)) {
             throw new \InvalidArgumentException('URL menu wajib diisi dan formatnya tidak valid.');
         }
 
@@ -210,6 +210,10 @@ class NavigationModel extends Model
                 }
                 $groupNames[$groupName] = $groupName;
             }
+        }
+
+        if ($groupNames === []) {
+            throw new \\InvalidArgumentException('Pilih minimal satu grup akses untuk menu.');
         }
 
         $builder = $this->db->table('menu_groups');
