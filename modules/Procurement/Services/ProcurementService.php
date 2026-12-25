@@ -723,27 +723,23 @@ class ProcurementService
             return;
         }
 
-        if ((int) ($order['created_by'] ?? 0) === $userId) {
-            throw DomainException::forbidden(
-                'Pemisahan tugas aktif: pembuat Purchase Order tidak boleh memproses tahap persetujuan PO yang dibuatnya sendiri.'
-            );
-        }
-
-        $previousActionBySameUser = (int) $this->db->table('purchase_order_workflow_steps')
+        $previousActors = $this->db->table('purchase_order_workflow_steps')
+            ->select('actor_id')
             ->where('purchase_order_id', (int) $order['id'])
             ->where('organization_id', (int) $tenant['organization_id'])
             ->where('organization_unit_id', (int) $tenant['organization_unit_id'])
             ->where('workflow_round', (int) $currentStep['workflow_round'])
             ->where('step_order <', (int) $currentStep['step_order'])
             ->where('status', 'approved')
-            ->where('actor_id', $userId)
-            ->countAllResults();
+            ->where('actor_id IS NOT NULL', null, false)
+            ->get()->getResultArray();
 
-        if ($previousActionBySameUser > 0) {
-            throw DomainException::forbidden(
-                'Pemisahan tugas aktif: setiap tahap persetujuan Purchase Order harus diproses oleh petugas yang berbeda.'
-            );
-        }
+        PurchaseOrderWorkflowDutyPolicy::assertCanAct(
+            $order,
+            $currentStep,
+            $userId,
+            array_map(static fn (array $row): int => (int) $row['actor_id'], $previousActors)
+        );
     }
 
     /**
