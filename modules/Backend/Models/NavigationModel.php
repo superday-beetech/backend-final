@@ -206,14 +206,14 @@ class NavigationModel extends Model
             $groupName = trim($group);
             if ($groupName !== '') {
                 if (!isset($validGroups[$groupName])) {
-                    throw new \\InvalidArgumentException("Grup akses '{$groupName}' tidak dikenal.");
+                    throw new \InvalidArgumentException("Grup akses '{$groupName}' tidak dikenal.");
                 }
                 $groupNames[$groupName] = $groupName;
             }
         }
 
         if ($groupNames === []) {
-            throw new \\InvalidArgumentException('Pilih minimal satu grup akses untuk menu.');
+            throw new \InvalidArgumentException('Pilih minimal satu grup akses untuk menu.');
         }
 
         $builder = $this->db->table('menu_groups');
