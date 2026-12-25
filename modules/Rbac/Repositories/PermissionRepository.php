@@ -222,10 +222,15 @@ class PermissionRepository
                 ->where('permission', $permission['name'])
                 ->countAllResults();
 
-            if ($groupUsage > 0 || $userUsage > 0) {
+            $routeUsage = $this->db
+                ->table('route_registry_permissions')
+                ->where('permission', $permission['name'])
+                ->countAllResults();
+
+            if ($groupUsage > 0 || $userUsage > 0 || $routeUsage > 0) {
                 throw new RuntimeException(
-                    'Permission masih digunakan oleh grup atau pengguna. '
-                        . 'Cabut relasinya terlebih dahulu.'
+                    'Permission masih digunakan oleh grup, pengguna, atau Route Registry. '
+                        . 'Cabut seluruh relasinya terlebih dahulu.'
                 );
             }
 
