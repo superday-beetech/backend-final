@@ -1056,6 +1056,25 @@ class RouteRegistryRepository
                     throw new RuntimeException('Endpoint tidak ditemukan di Route Registry (ID ' . $routeId . ').');
                 }
 
+                $registeredPermissions = $db->table('auth_permissions')
+                    ->select('name')
+                    ->whereIn('name', $permissions)
+                    ->get()
+                    ->getResultArray();
+                $registeredNames = array_fill_keys(
+                    array_map(static fn (array $row): string => (string) $row['name'], $registeredPermissions),
+                    true
+                );
+                $unknownPermissions = array_values(array_filter(
+                    $permissions,
+                    static fn (string $permission): bool => ! isset($registeredNames[$permission])
+                ));
+                if ($unknownPermissions !== []) {
+                    throw new RuntimeException(
+                        'Permission belum terdaftar di RBAC: ' . implode(', ', $unknownPermissions)
+                    );
+                }
+
                 if ($db->table('route_registry_permissions')->where('route_id', $routeId)->delete() === false) {
                     throw new RuntimeException('Gagal menghapus permission lama untuk ' . $route['endpoint']);
                 }
