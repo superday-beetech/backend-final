@@ -75,7 +75,10 @@ final class NavigationManagementService
         $dividerProvided = array_key_exists('is_divider', $input);
         $divider = $dividerProvided ? $input['is_divider'] : null;
         $groups = $this->normalizeGroups($input['groups'] ?? []);
-        $businessTypes = $this->normalizeBusinessTypes($input['business_types'] ?? []);
+        $businessTypesProvided = array_key_exists('business_types', $input);
+        $businessTypes = $businessTypesProvided
+            ? $this->normalizeBusinessTypes($input['business_types'])
+            : [];
 
         $this->assertScope($position, $section);
 
@@ -92,7 +95,9 @@ final class NavigationManagementService
         if ($groups === []) {
             throw new InvalidArgumentException('Pilih minimal satu grup akses untuk menu.');
         }
-        $this->assertBusinessTypesExist($businessTypes);
+        if ($businessTypesProvided) {
+            $this->assertBusinessTypesExist($businessTypes);
+        }
 
         $db = Database::connect();
         $db->transBegin();
@@ -182,7 +187,9 @@ final class NavigationManagementService
             }
 
             $this->menus->syncGroups($menuId, $groups);
-            $this->menus->syncBusinessTypes($menuId, $businessTypes);
+            if ($businessTypesProvided) {
+                $this->menus->syncBusinessTypes($menuId, $businessTypes);
+            }
 
             $this->commitOrFail($db, 'Transaksi penyimpanan menu gagal.');
 
