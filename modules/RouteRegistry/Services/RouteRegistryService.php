@@ -93,6 +93,8 @@ class RouteRegistryService
                 $this->validateEndpoints($selected)
             ),
 
+            'permissions' => $this->repository->savePermissions($selected),
+
             default => throw new RuntimeException(
                 'Tindakan tidak dikenal.'
             ),
