@@ -208,9 +208,9 @@ class NavigationController extends BackendController
     public function update($id)
     {
         $groups = $this->request->getPost('groups') ?? [];
-        $businessTypes = $this->request->getPost('business_types') ?? [];
+        $businessTypes = $this->request->getPost('business_types');
 
-        if (!is_array($groups) || !is_array($businessTypes)) {
+        if (!is_array($groups) || ($businessTypes !== null && !is_array($businessTypes))) {
             return redirect()->back()->withInput()->with('error', 'Format hak akses atau jenis usaha tidak valid.');
         }
 
