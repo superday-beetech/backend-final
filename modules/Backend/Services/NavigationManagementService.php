@@ -78,7 +78,7 @@ final class NavigationManagementService
         $businessTypesProvided = array_key_exists('business_types_present', $input)
             || array_key_exists('business_types', $input);
         $businessTypes = $businessTypesProvided
-            ? $this->normalizeBusinessTypes($input['business_types'])
+            ? $this->normalizeBusinessTypes($input['business_types'] ?? [])
             : [];
 
         $this->assertScope($position, $section);
