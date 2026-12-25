@@ -921,50 +921,67 @@ class RouteRegistryRepository
             throw new RuntimeException('Jenis status registry tidak diizinkan.');
         }
 
-        $column = $columns[$field];
-
-        $route = $this->db->table('route_registry')
-            ->select('id, endpoint, is_routable, is_allowed')
-            ->where('id', $routeId)
-            ->get()
-            ->getRowArray();
-
-        if ($route === null) {
-            throw new RuntimeException('Endpoint tidak ditemukan di registry.');
-        }
-
-        $this->db->transBegin();
+        $db = $this->db;
+        $db->transBegin();
 
         try {
-            $this->db->table('route_registry')
-                ->where('id', $routeId)
-                ->update([
-                    $column => $enabled ? 1 : 0,
-                ]);
+            $route = $db->query(
+                'SELECT id, endpoint, is_discovered, is_routable, is_allowed
+                 FROM route_registry
+                 WHERE id = ?
+                 LIMIT 1
+                 FOR UPDATE',
+                [$routeId]
+            )->getRowArray();
 
-            if ($this->db->transStatus() === false) {
+            if ($route === null) {
+                throw new RuntimeException('Endpoint tidak ditemukan di registry.');
+            }
+
+            if ($enabled && (int) $route['is_discovered'] !== 1) {
+                throw new RuntimeException('Endpoint yang belum ditemukan scanner tidak dapat diaktifkan.');
+            }
+
+            if ($field === 'allowed' && $enabled && (int) $route['is_routable'] !== 1) {
+                throw new RuntimeException('Endpoint harus berstatus routable sebelum diizinkan.');
+            }
+
+            $updates = [
+                $columns[$field] => $enabled ? 1 : 0,
+            ];
+
+            // Fail closed atomically: a non-routable endpoint can never remain allowed.
+            if ($field === 'routable' && ! $enabled) {
+                $updates['is_allowed'] = 0;
+            }
+
+            if ($db->table('route_registry')->where('id', $routeId)->update($updates) === false) {
                 throw new RuntimeException('Gagal memperbarui status endpoint.');
             }
 
-            $this->db->transCommit();
+            if ($db->transStatus() === false) {
+                throw new RuntimeException('Gagal memperbarui status endpoint.');
+            }
+
+            if ($db->transCommit() === false) {
+                throw new RuntimeException('Perubahan status endpoint gagal di-commit.');
+            }
+
+            $route = array_merge($route, $updates);
+            $this->invalidateRouteCache();
+
+            return [
+                'id'          => $routeId,
+                'endpoint'    => $route['endpoint'],
+                'field'       => $field,
+                'value'       => $enabled,
+                'is_routable' => (int) $route['is_routable'],
+                'is_allowed'  => (int) $route['is_allowed'],
+            ];
         } catch (Throwable $e) {
-            $this->db->transRollback();
+            $db->transRollback();
             throw $e;
         }
-
-        // Invalidasi cache setelah perubahan berhasil.
-        $this->invalidateRouteCache();
-
-        $route[$column] = $enabled ? 1 : 0;
-
-        return [
-            'id'          => $routeId,
-            'endpoint'    => $route['endpoint'],
-            'field'       => $field,
-            'value'       => $enabled,
-            'is_routable' => (int) $route['is_routable'],
-            'is_allowed'  => (int) $route['is_allowed'],
-        ];
     }
 
     public function syncPermissions(array $items): array
