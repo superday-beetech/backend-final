@@ -51,7 +51,7 @@ final class DeviceManagementController extends ApiController
             );
 
             return $this->apiOk(
-                $this->present($registered['device']) + ['device_token' => $registered['device_token']],
+                service('managedDeviceService')->present($registered['device']) + ['device_token' => $registered['device_token']],
                 'Perangkat terdaftar. Persetujuan admin tetap diperlukan sebelum POS dapat digunakan.'
             );
         } catch (InvalidArgumentException $e) {
