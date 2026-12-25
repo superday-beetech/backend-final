@@ -191,7 +191,9 @@ final class NavigationApiController extends ApiController
         try {
             return $this->response->setJSON([
                 'status' => 'success',
-                'data'   => $this->navigation->getSyncPreview(),
+                'data'   => $this->navigation->getSyncPreview() + [
+                    'registry' => $this->navigation->getRouteRegistryRecords(),
+                ],
             ]);
         } catch (Throwable $e) {
             return $this->handleException($e, 'Gagal memuat data sinkronisasi menu.');
@@ -210,18 +212,38 @@ final class NavigationApiController extends ApiController
                 throw new InvalidArgumentException('Body permintaan tidak valid.');
             }
 
-            $items = $payload['items'] ?? [];
-            $section = $payload['section'] ?? 'backend';
+            $action = (string) ($payload['action'] ?? 'sync_menus');
 
-            if (! is_array($items) || ! array_is_list($items)) {
-                throw new InvalidArgumentException('Format data menu tidak valid.');
+            if ($action === 'scan_registry') {
+                $result = $this->navigation->syncRouteRegistry();
+            } elseif ($action === 'update_registry') {
+                $id = $this->validId($payload['id'] ?? null);
+                if ($id === null) {
+                    throw new InvalidArgumentException('ID Route Registry tidak valid.');
+                }
+                $this->navigation->updateRouteRegistry($id, $payload);
+                $result = ['updated' => $id];
+            } elseif ($action === 'delete_registry') {
+                $id = $this->validId($payload['id'] ?? null);
+                if ($id === null) {
+                    throw new InvalidArgumentException('ID Route Registry tidak valid.');
+                }
+                $this->navigation->deleteRouteRegistry($id);
+                $result = ['deleted' => $id];
+            } elseif ($action === 'sync_menus') {
+                $items = $payload['items'] ?? [];
+                $section = $payload['section'] ?? 'backend';
+
+                if (! is_array($items) || ! array_is_list($items)) {
+                    throw new InvalidArgumentException('Format data menu tidak valid.');
+                }
+                if (! is_string($section)) {
+                    throw new InvalidArgumentException('Section menu tidak valid.');
+                }
+                $result = $this->navigation->syncMenu($items, $section);
+            } else {
+                throw new InvalidArgumentException('Aksi Route Registry tidak dikenal.');
             }
-
-            if (! is_string($section)) {
-                throw new InvalidArgumentException('Section menu tidak valid.');
-            }
-
-            $result = $this->navigation->syncMenu($items, $section);
 
             return $this->response->setJSON([
                 'status'  => 'success',
