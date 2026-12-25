@@ -88,20 +88,80 @@ class NavigationModel extends Model
     // ═══════════════════════════════════════════════════════════════════
     public function saveMenuWithGroups(int $id, array $data, ?array $groups = null): bool
     {
+        $title = trim((string) ($data['title'] ?? ''));
+        $position = (string) ($data['position'] ?? '');
+        $section = (string) ($data['section'] ?? '');
+        $parentId = (int) ($data['parent_id'] ?? 0);
+        $isDivider = (int) ($data['is_divider'] ?? 0) === 1
+            || trim((string) ($data['url'] ?? '')) === 'divider';
+        $url = trim((string) ($data['url'] ?? ''));
+
+        if ($title === '' || mb_strlen($title) > 150) {
+            throw new \InvalidArgumentException('Judul menu wajib diisi dan maksimal 150 karakter.');
+        }
+        if (!in_array($position, ['sidebar', 'topbar', 'down', 'quick_links', 'apps'], true)) {
+            throw new \InvalidArgumentException('Posisi menu tidak valid.');
+        }
+        if (!in_array($section, ['backend', 'frontend'], true)) {
+            throw new \InvalidArgumentException('Section menu tidak valid.');
+        }
+        if ($isDivider) {
+            $data['url'] = 'divider';
+            $data['is_divider'] = 1;
+        } elseif ($url === '' || mb_strlen($url) > 2048 || preg_match('/[\r\n\t]/', $url)) {
+            throw new \InvalidArgumentException('URL menu wajib diisi dan formatnya tidak valid.');
+        }
+
         $db = $this->db;
         $db->transBegin();
 
         try {
+            $current = $id > 0 ? $this->find($id) : null;
+            if ($id > 0 && !$current) {
+                throw new \InvalidArgumentException('Menu yang akan diperbarui tidak ditemukan.');
+            }
+
+            if ($parentId > 0) {
+                if ($parentId === $id) {
+                    throw new \InvalidArgumentException('Menu tidak dapat menjadi parent untuk dirinya sendiri.');
+                }
+                $parent = $this->select('id, parent_id, position, section')->find($parentId);
+                if (!$parent || $parent['position'] !== $position || $parent['section'] !== $section) {
+                    throw new \InvalidArgumentException('Parent harus berada pada posisi dan section yang sama.');
+                }
+
+                $visited = [];
+                $ancestorId = $parentId;
+                while ($ancestorId > 0) {
+                    if ($ancestorId === $id || isset($visited[$ancestorId])) {
+                        throw new \InvalidArgumentException('Hierarki menu tidak boleh membentuk siklus.');
+                    }
+                    $visited[$ancestorId] = true;
+                    $ancestor = $this->select('id, parent_id')->find($ancestorId);
+                    $ancestorId = (int) ($ancestor['parent_id'] ?? 0);
+                }
+            }
+
             if ($id > 0) {
-                $this->update($id, $data);
+                if ($this->update($id, $data) === false) {
+                    throw new \RuntimeException('Gagal memperbarui menu: ' . implode(', ', $this->errors()));
+                }
             } else {
+                if (!isset($data['sequence'])) {
+                    $row = $db->table($this->table)
+                        ->selectMax('sequence', 'max_sequence')
+                        ->where('position', $position)
+                        ->where('section', $section)
+                        ->get()
+                        ->getRowArray();
+                    $data['sequence'] = (int) ($row['max_sequence'] ?? 0) + 1;
+                }
                 $id = (int) $this->insert($data, true);
                 if (!$id) {
                     throw new \RuntimeException('Gagal menyimpan menu: ' . implode(', ', $this->errors()));
                 }
             }
 
-            // Sync groups (pakai group_name)
             if ($groups !== null) {
                 $this->syncGroups($id, $groups);
             }
@@ -130,6 +190,14 @@ class NavigationModel extends Model
             throw new \InvalidArgumentException('ID menu tidak valid.');
         }
 
+        $validGroups = array_fill_keys(
+            array_map('strval', array_column(
+                $this->db->table('auth_groups')->select('name')->get()->getResultArray(),
+                'name'
+            )),
+            true
+        );
+
         $groupNames = [];
         foreach ($groups as $group) {
             if (!is_string($group)) {
@@ -137,6 +205,9 @@ class NavigationModel extends Model
             }
             $groupName = trim($group);
             if ($groupName !== '') {
+                if (!isset($validGroups[$groupName])) {
+                    throw new \\InvalidArgumentException("Grup akses '{$groupName}' tidak dikenal.");
+                }
                 $groupNames[$groupName] = $groupName;
             }
         }
@@ -227,6 +298,13 @@ class NavigationModel extends Model
                     throw new \InvalidArgumentException('Hierarki tidak boleh mencampur posisi atau section menu.');
                 }
             }
+
+            // Lock the complete menu scope before validating and persisting the tree.
+            $db->query(
+                'SELECT id FROM ' . $db->protectIdentifiers($this->table)
+                . ' WHERE position = ? AND section = ? FOR UPDATE',
+                [$position, $section]
+            );
 
             $scopeRows = $db->table($this->table)
                 ->select('id')
