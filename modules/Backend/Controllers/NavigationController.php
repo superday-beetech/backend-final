@@ -118,8 +118,9 @@ class NavigationController extends BackendController
     {
         $id = (int) ($this->request->getPost('id') ?? 0);
         $groups = $this->request->getPost('groups') ?? [];
-        if (!is_array($groups)) {
-            return redirect()->back()->withInput()->with('error', 'Format grup akses tidak valid.');
+        $businessTypes = $this->request->getPost('business_types') ?? [];
+        if (!is_array($groups) || !is_array($businessTypes)) {
+            return redirect()->back()->withInput()->with('error', 'Format grup akses atau jenis usaha tidak valid.');
         }
 
         $isDivider = (string) $this->request->getPost('is_divider') === '1';
@@ -138,7 +139,7 @@ class NavigationController extends BackendController
         ];
 
         try {
-            $this->menuModel->saveMenuWithGroups($id, $data, $groups);
+            $this->menuModel->saveMenuWithGroups($id, $data, $groups, $businessTypes);
             return redirect()->to('/backend/navigation?position=' . rawurlencode($position) . '&section=' . rawurlencode($section))
                 ->with('success', 'Menu berhasil disimpan.');
         } catch (\InvalidArgumentException $e) {
@@ -206,26 +207,56 @@ class NavigationController extends BackendController
     // Proses Simpan / Update Form Edit Menu
     public function update($id)
     {
+        $groups = $this->request->getPost('groups') ?? [];
+        $businessTypes = $this->request->getPost('business_types') ?? [];
+
+        if (!is_array($groups) || !is_array($businessTypes)) {
+            return redirect()->back()->withInput()->with('error', 'Format hak akses atau jenis usaha tidak valid.');
+        }
+
+        $position = (string) ($this->request->getPost('position') ?? 'sidebar');
+        $section = (string) ($this->request->getPost('section') ?? 'backend');
+        $isDivider = (string) $this->request->getPost('is_divider') === '1';
         $data = [
-            'title'     => $this->request->getPost('title'),
-            'url'       => $this->request->getPost('url'),
-            'icon'      => $this->request->getPost('icon'),
-            'description'      => $this->request->getPost('description'),
-            'position'  => $this->request->getPost('position'),
-            'is_active' => $this->request->getPost('is_active') ? 1 : 0
+            'title' => trim((string) $this->request->getPost('title')),
+            'url' => $isDivider ? 'divider' : trim((string) $this->request->getPost('url')),
+            'icon' => trim((string) ($this->request->getPost('icon') ?? '')),
+            'description' => trim((string) ($this->request->getPost('description') ?? '')),
+            'parent_id' => (int) ($this->request->getPost('parent_id') ?: 0),
+            'position' => $position,
+            'section' => $section,
+            'is_active' => $this->request->getPost('is_active') ? 1 : 0,
+            'is_divider' => $isDivider ? 1 : 0,
         ];
 
-        $groups = $this->request->getPost('groups'); // Array checkbox role
-
-        // Panggil method dari Model
-        $this->menuModel->saveMenuWithGroups($id, $data, $groups);
-
-        return redirect()->to('/admin/menu')->with('success', 'Menu dan hak akses berhasil diperbarui!');
+        try {
+            $this->menuModel->saveMenuWithGroups((int) $id, $data, $groups, $businessTypes);
+            return redirect()->to('/backend/navigation?position=' . rawurlencode($position) . '&section=' . rawurlencode($section))
+                ->with('success', 'Menu dan kebijakan akses berhasil diperbarui.');
+        } catch (\Throwable $e) {
+            log_message('error', 'Legacy navigation update failed: ' . $e->getMessage());
+            return redirect()->back()->withInput()->with('error', 'Menu gagal diperbarui. Tidak ada perubahan yang diterapkan.');
+        }
     }
 
     public function delete($id)
     {
-        $this->menuModel->delete($id);
-        return redirect()->back()->with('success', 'Menu berhasil dihapus.');
+        try {
+            $result = (new \Modules\Backend\Services\NavigationManagementService())
+                ->deleteMenu((int) $id);
+
+            if ($result === null) {
+                return redirect()->back()->with('error', 'Menu tidak ditemukan.');
+            }
+            if ($result === false) {
+                return redirect()->back()->with('error', 'Menu masih memiliki submenu. Pindahkan atau hapus submenu terlebih dahulu.');
+            }
+
+            return redirect()->back()->with('success', 'Menu berhasil dihapus.');
+        } catch (\Throwable $e) {
+            log_message('error', 'Legacy navigation delete failed: ' . $e->getMessage());
+            return redirect()->back()->with('error', 'Menu gagal dihapus.');
+        }
     }
+}
 }
