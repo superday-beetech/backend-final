@@ -498,7 +498,7 @@ final class ManagedDeviceService
         }
     }
 
-    private function present(array $row): array
+    public function present(array $row): array
     {
         $decode = static function ($value): array {
             $decoded = json_decode((string) ($value ?? ''), true);
