@@ -73,7 +73,7 @@ final class AddRouteRegistryApplyPostVerb extends Migration
                 ['scan', 'routeregistry.scan'],
                 ['apply', 'routeregistry.apply'],
                 ['getVerbs', 'routeregistry.getverbs'],
-                ['saveVerbs', 'routeregistry.getverbs'],
+                ['saveVerbs', 'routeregistry.update'],
                 ['updateStatus', 'routeregistry.update'],
             ];
 
