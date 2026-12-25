@@ -25,6 +25,7 @@ use Modules\Core\Contracts\OrganizationContextInterface;
 use Modules\Core\Services\DocumentNumberService;
 use Modules\Core\Services\OrganizationContextResolver;
 use Modules\Core\Services\OrganizationSettingsService;
+use Modules\Core\Services\ManagedDeviceService;
 
 /**
  * Services Configuration file.
@@ -90,6 +91,16 @@ class Services extends BaseService
             null,
             static::accessControl()
         );
+    }
+
+    /** Shared managed-device identity, enrollment and authorization service. */
+    public static function managedDeviceService(bool $getShared = true): ManagedDeviceService
+    {
+        if ($getShared) {
+            return static::getSharedInstance('managedDeviceService');
+        }
+
+        return new ManagedDeviceService(Database::connect('apps'));
     }
 
     public static function organizationSettingsService(
