@@ -192,3 +192,11 @@ Do not merge to `main` until:
 - Executed a 4-case PHP smoke test against the policy logic: all 4 cases passed.
 - Not yet executed: repository PHPUnit suite, CI, PHP 8.2 runtime check, database integration test, or real multi-user PO workflow. The temporary smoke test is not a substitute for those checks.
 - Operational rule: configure an explicit workflow when multiple operators are expected; assign stage permissions to the responsible roles. The default unconfigured workflow remains the backward-compatible single-operator mode.
+
+### 2026-12-25 — Controlled CI and operator acceptance handoff
+- Backend GitHub Actions run `51779723666` completed successfully: Composer validation, full PHP syntax scan, MySQL 8.4 migration/integrity scripts (including PO approval/RBAC, inventory, returns, accounting guards), and PHPUnit all passed.
+- Frontend GitHub Actions run `51779726446` completed successfully: npm install, Vue/TypeScript typecheck, production build, production dependency audit, and unit tests all passed.
+- Added `docs/PROCUREMENT-USER-ACCEPTANCE.md` as the staging execution runbook for segregated roles, PO approval/rejection, partial GR, invoice verification/posting, partial/full/multi-invoice payments, returns, reversals, concurrency, tenant isolation, and ledger reconciliation.
+- These CI results are not proof of real operator acceptance. The runbook must be executed against a controlled staging database with distinct requester/reviewer/approver/warehouse/finance accounts before any production-readiness claim.
+- Both work branches have been synchronized with the then-current `main` commit; they are ahead of main with no behind commits.
+- Draft PRs are open for review and CI; they have not been merged.
