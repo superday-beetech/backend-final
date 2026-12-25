@@ -68,8 +68,60 @@ final class AddRouteRegistryApplyPostVerb extends Migration
                 ]);
             }
 
+            $permissionMap = [
+                ['registered', 'routeregistry.registered'],
+                ['scan', 'routeregistry.scan'],
+                ['apply', 'routeregistry.apply'],
+                ['getVerbs', 'routeregistry.getverbs'],
+                ['saveVerbs', 'routeregistry.getverbs'],
+                ['updateStatus', 'routeregistry.update'],
+            ];
+
+            foreach ($permissionMap as [$method, $permission]) {
+                $apiRoute = $db->table('route_registry')
+                    ->select('id')
+                    ->where('module', 'RouteRegistry')
+                    ->where('endpoint', 'RouteRegistryApiController::' . $method)
+                    ->where('is_discovered', 1)
+                    ->where('is_routable', 1)
+                    ->where('is_allowed', 1)
+                    ->get()
+                    ->getRowArray();
+
+                if ($apiRoute === null) {
+                    throw new RuntimeException('Endpoint RouteRegistryApiController::' . $method . ' belum aktif.');
+                }
+
+                $permissionExists = $db->table('auth_permissions')
+                    ->where('name', $permission)
+                    ->countAllResults() > 0;
+                if (! $permissionExists) {
+                    throw new RuntimeException('Permission ' . $permission . ' belum tersedia.');
+                }
+
+                $mappingExists = $db->table('route_registry_permissions')
+                    ->where('route_id', (int) $apiRoute['id'])
+                    ->where('permission', $permission)
+                    ->countAllResults() > 0;
+
+                if (! $mappingExists) {
+                    $maxPermission = $db->table('route_registry_permissions')
+                        ->selectMax('id', 'max_id')
+                        ->get()
+                        ->getRowArray();
+
+                    $db->table('route_registry_permissions')->insert([
+                        'id' => (int) ($maxPermission['max_id'] ?? 0) + 1,
+                        'route_id' => (int) $apiRoute['id'],
+                        'permission' => $permission,
+                        'created_at' => self::MIGRATION_TIMESTAMP,
+                        'updated_at' => self::MIGRATION_TIMESTAMP,
+                    ]);
+                }
+            }
+
             if ($db->transStatus() === false) {
-                throw new RuntimeException('Gagal mendaftarkan HTTP POST untuk Route Registry apply.');
+                throw new RuntimeException('Gagal mendaftarkan izin API Route Registry.');
             }
 
             $db->transCommit();
@@ -96,6 +148,38 @@ final class AddRouteRegistryApplyPostVerb extends Migration
         }
 
         $routeId = (int) $route['id'];
+        $apiPermissions = [
+            'routeregistry.registered',
+            'routeregistry.scan',
+            'routeregistry.apply',
+            'routeregistry.getverbs',
+            'routeregistry.update',
+        ];
+        $apiEndpoints = [
+            'RouteRegistryApiController::registered',
+            'RouteRegistryApiController::scan',
+            'RouteRegistryApiController::apply',
+            'RouteRegistryApiController::getVerbs',
+            'RouteRegistryApiController::saveVerbs',
+            'RouteRegistryApiController::updateStatus',
+        ];
+        foreach ($apiEndpoints as $endpoint) {
+            $apiRoute = $db->table('route_registry')
+                ->select('id')
+                ->where('module', 'RouteRegistry')
+                ->where('endpoint', $endpoint)
+                ->get()
+                ->getRowArray();
+            if ($apiRoute === null) {
+                continue;
+            }
+            $db->table('route_registry_permissions')
+                ->where('route_id', (int) $apiRoute['id'])
+                ->whereIn('permission', $apiPermissions)
+                ->where('created_at', self::MIGRATION_TIMESTAMP)
+                ->delete();
+        }
+
         $db->table('route_registry_verbs')
             ->where('route_id', $routeId)
             ->where('http_verb', 'POST')
