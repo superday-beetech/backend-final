@@ -268,6 +268,43 @@ final class NavigationManagementService
         return $this->menus->getSyncMenuPreview();
     }
 
+    public function getRouteRegistryRecords(): array
+    {
+        return $this->menus->getRouteRegistryRecords();
+    }
+
+    public function syncRouteRegistry(): array
+    {
+        $createdOrRestored = \\App\\Libraries\\DynamicRouter\\RouteRegistrySynchronizer::syncRouteRegistry();
+        $this->clearRouteRegistryCache();
+        return [
+            'created_or_restored' => $createdOrRestored,
+            'records' => $this->menus->getRouteRegistryRecords(),
+        ];
+    }
+
+    public function updateRouteRegistry(int $id, array $input): void
+    {
+        $routable = filter_var($input['is_routable'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $allowed = filter_var($input['is_allowed'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if ($routable === null || $allowed === null) {
+            throw new InvalidArgumentException('Status routable dan allowed wajib berupa boolean.');
+        }
+        $this->menus->updateRouteRegistryPolicy($id, $routable, $allowed);
+        $this->clearRouteRegistryCache();
+    }
+
+    public function deleteRouteRegistry(int $id): void
+    {
+        $this->menus->deleteRouteRegistryRecord($id);
+        $this->clearRouteRegistryCache();
+    }
+
+    private function clearRouteRegistryCache(): void
+    {
+        service('routeRegistryAccess')->clearCache();
+    }
+
     public function syncMenu(array $items, string $section): array
     {
         if (! in_array($section, self::SECTIONS, true)) {
