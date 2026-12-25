@@ -1556,24 +1556,24 @@ class ReturnsService
             }
 
             $summaryRow = $this->db->query(
-                "SELECT COUNT(*) AS total_count, COALESCE(SUM(r.total_amount), 0) AS total_amount,
-                        COALESCE((SELECT SUM(ri.quantity) FROM {$itemTable} ri
-                                  INNER JOIN {$table} rx ON rx.id = ri.{$fk}
-                                  WHERE rx.organization_id = ? AND rx.organization_unit_id = ?
-                                    AND rx.status = IF(? = '', rx.status, ?)
-                                    AND (? = '' OR rx.return_date >= ?)
-                                    AND (? = '' OR rx.return_date <= ?)), 0) AS total_quantity
+                "SELECT COUNT(*) AS total_count, COALESCE(SUM(r.total_amount), 0) AS total_amount
                  FROM {$table} r {$source['counterparty_join']} {$source['source_join']}
                  WHERE {$where}",
-                array_merge([
-                    $tenant['organization_id'], $tenant['organization_unit_id'],
-                    $status, $status, $dateFrom, $dateFrom, $dateTo, $dateTo,
-                ], $binds)
+                $binds
+            )->getRowArray() ?? [];
+
+            $quantityRow = $this->db->query(
+                "SELECT COALESCE(SUM(ri.quantity), 0) AS total_quantity
+                 FROM {$itemTable} ri
+                 INNER JOIN {$table} r ON r.id = ri.{$fk}
+                 {$source['counterparty_join']} {$source['source_join']}
+                 WHERE {$where}",
+                $binds
             )->getRowArray() ?? [];
 
             $count = (int) ($summaryRow['total_count'] ?? 0);
             $amount = (float) ($summaryRow['total_amount'] ?? 0);
-            $quantity = (float) ($summaryRow['total_quantity'] ?? 0);
+            $quantity = (float) ($quantityRow['total_quantity'] ?? 0);
             $summary['total_returns'] += $count;
             $summary['total_amount'] += $amount;
             $summary['total_quantity'] += $quantity;
@@ -1589,7 +1589,8 @@ class ReturnsService
                         (SELECT COALESCE(SUM(ri.quantity), 0) FROM {$itemTable} ri WHERE ri.{$fk} = r.id) AS total_quantity
                  FROM {$table} r {$source['counterparty_join']} {$source['source_join']}
                  WHERE {$where}
-                 ORDER BY r.return_date DESC, r.id DESC",
+                 ORDER BY r.return_date DESC, r.id DESC
+                 LIMIT " . ($page * $perPage),
                 $binds
             )->getResultArray();
 
@@ -1607,7 +1608,7 @@ class ReturnsService
             return $dateCompare !== 0 ? $dateCompare : ((int) $b['id'] <=> (int) $a['id']);
         });
 
-        $total = count($allRows);
+        $total = (int) $summary['total_returns'];
         $summary['total_amount'] = round($summary['total_amount'], 2);
         $summary['purchase_amount'] = round($summary['purchase_amount'], 2);
         $summary['sales_amount'] = round($summary['sales_amount'], 2);
