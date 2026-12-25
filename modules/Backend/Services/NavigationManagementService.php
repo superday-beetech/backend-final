@@ -416,15 +416,19 @@ final class NavigationManagementService
 
     private function assertMenuUrl(string $url): void
     {
-        if ($url === '' || preg_match('/[\\\\\\r\\\\\\n\\\\\\t\\\\\\s]/', $url)) {
-            throw new InvalidArgumentException('URL menu wajib diisi dan tidak boleh mengandung spasi atau karakter kontrol.');
+        if ($url === '' || preg_match('/[\x00-\x20\x7F]/', $url) === 1 || str_contains($url, '\\')) {
+            throw new InvalidArgumentException('URL menu wajib diisi dan tidak boleh mengandung spasi, backslash, atau karakter kontrol.');
         }
 
-        if (preg_match('/^(javascript|data|vbscript):/i', $url)) {
+        if ($url === '#') {
+            return;
+        }
+
+        if (preg_match('/^(javascript|data|vbscript):/i', $url) === 1) {
             throw new InvalidArgumentException('Skema URL tersebut tidak diizinkan.');
         }
 
-        if (preg_match('/^https?:\\\\/\\\\//i', $url)) {
+        if (preg_match('/^https?:\/\//i', $url) === 1) {
             $parts = parse_url($url);
             if (!is_array($parts) || empty($parts['host'])) {
                 throw new InvalidArgumentException('URL eksternal tidak valid.');
@@ -432,19 +436,8 @@ final class NavigationManagementService
             return;
         }
 
-        if ($url !== '#' && !preg_match('/^(?:\\\\/|[A-Za-z0-9][A-Za-z0-9._~!    private function assertGroupsExist(array $groups): void
-    {
-        $validGroups = array_column($this->menus->getAllGroups(), 'name');
-
-        foreach ($groups as $group) {
-            if (! in_array($group, $validGroups, true)) {
-                throw new InvalidArgumentException('Terdapat group akses yang tidak terdaftar.');
-            }
-        }
-    }
-
-    private function validateParent\\\\'()*+,;=:@%\\\\/?#-]*)$/', $url)) {
-            throw new InvalidArgumentException('Format URL menu tidak valid.');
+        if (str_starts_with($url, '//') || preg_match('/^[a-z][a-z0-9+.-]*:/i', $url) === 1) {
+            throw new InvalidArgumentException('Hanya URL internal atau HTTP(S) yang diizinkan.');
         }
     }
 
