@@ -164,7 +164,7 @@ final class PrinterDevicesController extends ApiController
                     || in_array($profile['id'], $profileIds, true)
                     || !is_string($profile['name'] ?? null) || trim($profile['name']) === '' || mb_strlen($profile['name']) > 120
                     || !is_string($profile['deviceName'] ?? null) || trim($profile['deviceName']) === '' || mb_strlen($profile['deviceName']) > 255
-                    || !in_array($profile['adapter'] ?? null, ['browser', 'electron', 'qz'], true)
+                    || !is_string($profile['adapter'] ?? null) || preg_match('/^[a-z][a-z0-9._-]{1,63}$/', $profile['adapter']) !== 1
                     || !in_array($profile['connection'] ?? null, ['system', 'usb', 'bluetooth', 'network'], true)
                     || !in_array($profile['protocol'] ?? null, ['html', 'pdf'], true)
                     || !is_numeric($profile['paperWidthMm'] ?? null) || (float) $profile['paperWidthMm'] < 1 || (float) $profile['paperWidthMm'] > 1000
@@ -185,11 +185,8 @@ final class PrinterDevicesController extends ApiController
                     && ($profilesById[$route]['protocol'] ?? null) !== 'html') {
                     throw new InvalidArgumentException('Printer ' . $purpose . ' wajib menggunakan protokol HTML.');
                 }
-                if ($route !== '' && in_array($purpose, ['report', 'invoice'], true)
-                    && ($profilesById[$route]['adapter'] ?? null) !== 'browser'
-                    && ($profilesById[$route]['protocol'] ?? null) !== 'pdf') {
-                    throw new InvalidArgumentException('Printer ' . $purpose . ' non-Browser wajib menggunakan protokol PDF.');
-                }
+                // The adapter owns protocol conversion and delivery. Do not bind
+                // business purposes to browser/electron/QZ or another runtime.
             }
 
             $db = Database::connect('apps');
