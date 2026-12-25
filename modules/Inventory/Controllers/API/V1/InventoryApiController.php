@@ -8,7 +8,7 @@ use App\Core\ApiController;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
 use Modules\Inventory\Services\InventoryService;
-use Modules\Master\Services\ProductRecallService;
+use Modules\Inventory\Services\ProductRecallService;
 use RuntimeException;
 use Throwable;
 use Dompdf\Dompdf;
