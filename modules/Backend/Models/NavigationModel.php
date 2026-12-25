@@ -740,7 +740,7 @@ class NavigationModel extends Model
                 }
                 if (
                     preg_match('/[\\x00-\\x20\\x7F]/', $url) === 1
-                    || str_contains($url, '\\\\')
+                    || str_contains($url, chr(92))
                     || preg_match('/^(javascript|data|vbscript):/i', $url) === 1
                     || str_starts_with($url, '//')
                 ) {
