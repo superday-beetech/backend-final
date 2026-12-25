@@ -26,6 +26,22 @@ class ReturnApiController extends ApiController
     /**
      * Daftar Purchase Return.
      */
+    /**
+     * GET /return/returns-api/report
+     */
+    public function report(): ResponseInterface
+    {
+        try {
+            $data = $this->returnsService->getReturnReport($this->request->getGet());
+            return $this->apiOk($data, 'Laporan retur berhasil dimuat.');
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[ReturnApiController::report] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat laporan retur.', 500);
+        }
+    }
+
     public function listPurchase(): ResponseInterface
     {
         try {
