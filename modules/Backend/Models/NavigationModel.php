@@ -721,6 +721,16 @@ class NavigationModel extends Model
                     throw new \RuntimeException("Kandidat menu ID {$routeMenuId} tidak ditemukan.");
                 }
 
+                $route = $db->table('route_registry')
+                    ->where('id', (int) $candidate['route_id'])
+                    ->get()
+                    ->getRowArray();
+                if (!$route || (int) ($route['is_routable'] ?? 0) !== 1 || (int) ($route['is_allowed'] ?? 0) !== 1) {
+                    throw new \InvalidArgumentException(
+                        "Route kandidat '{$candidate['title']}' belum routable atau belum diizinkan di Route Registry."
+                    );
+                }
+
                 $title       = trim((string) $candidate['title']);
                 $url         = trim((string) ($candidate['url'] ?? ''));
                 $description = trim((string) ($candidate['description'] ?? ''));
