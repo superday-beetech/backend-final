@@ -293,7 +293,8 @@ final class SalesOrderService
                 "SELECT b.id, b.location_id, b.product_id, b.batch_id, b.quantity_reserved, b.quantity_available
                  FROM inventory_balances b
                  LEFT JOIN product_batches pb ON pb.id=b.batch_id
-                    AND pb.organization_id=b.organization_id AND pb.organization_unit_id=b.organization_unit_id
+                    AND pb.organization_id=b.organization_id
+                    AND (pb.organization_unit_id=b.organization_unit_id OR pb.organization_unit_id IS NULL)
                  WHERE b.organization_id = ? AND b.organization_unit_id = ? AND b.location_id = ?
                    AND b.product_id = ? AND b.quantity_available > 0
                  ORDER BY {$balanceOrder} FOR UPDATE",
