@@ -148,8 +148,30 @@ final class SalesOrderService
 
     public function approve(int $id): void
     {
-        $this->transition($id, 'approve', 'approved', null);
-        $this->reserve($id);
+        $t = $this->tenant();
+        $this->db->transBegin();
+        try {
+            $order = $this->lockOrder($id, $t);
+            if ($order['status'] !== 'draft') {
+                throw new \\DomainException('Hanya Sales Order draft yang dapat disetujui.');
+            }
+            $now = date('Y-m-d H:i:s');
+            $this->db->table('sales_orders')->where('id', $id)->update([
+                'status' => 'approved', 'approved_by' => $t['user_id'],
+                'approved_at' => $now, 'updated_by' => $t['user_id'], 'updated_at' => $now,
+            ]);
+            $this->db->table('sales_order_approvals')->insert([
+                'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                'sales_order_id' => $id, 'action' => 'approve', 'actor_id' => $t['user_id'],
+                'created_at' => $now,
+            ]);
+            $this->reserveWithinTransaction($id, $order, $t);
+            if ($this->db->transStatus() === false) throw new \\RuntimeException('Gagal menyetujui dan mereservasi pesanan.');
+            $this->db->transCommit();
+        } catch (\\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
     }
 
     public function reject(int $id, string $reason): void
@@ -191,11 +213,8 @@ final class SalesOrderService
         } catch(Throwable $e) {$this->db->transRollback();throw $e;}
     }
 
-    private function reserve(int $id): void
+    private function reserveWithinTransaction(int $id, array $order, array $t): void
     {
-        $t=$this->tenant(); $this->db->transBegin();
-        try {
-            $order=$this->lockOrder($id,$t);
             if ($order['status']!=='approved') throw new \DomainException('Reservasi hanya dapat dibuat untuk pesanan yang disetujui.');
             $items=$this->db->table('sales_order_items')->where('sales_order_id',$id)->where('organization_id',$t['organization_id'])->where('organization_unit_id',$t['organization_unit_id'])->get()->getResultArray();
             foreach($items as $item) {
