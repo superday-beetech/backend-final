@@ -7,6 +7,7 @@ namespace Modules\Sales\Services;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Exceptions\Exceptions\ConflictException;
 use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 use Throwable;
@@ -108,8 +109,36 @@ final class CashierShiftService
             return $this->get($id, $userId);
         } catch (Throwable $e) {
             $this->db->transRollback();
+            if ($this->isDuplicateKeyError($e)) {
+                throw new ConflictException(
+                    'Shift aktif sudah dibuka pada kasir ini atau nomor shift bertabrakan. Muat ulang status shift sebelum mencoba kembali.',
+                    0,
+                    $e
+                );
+            }
             throw $e;
         }
+    }
+
+    private function isDuplicateKeyError(Throwable $error): bool
+    {
+        for ($current = $error; $current !== null; $current = $current->getPrevious()) {
+            if ((int) $current->getCode() === 1062) {
+                return true;
+            }
+
+            $message = strtolower($current->getMessage());
+            if (
+                str_contains($message, 'duplicate entry')
+                || str_contains($message, 'duplicate key')
+                || str_contains($message, 'uq_cashier_active_shift')
+                || str_contains($message, 'uq_cashier_shift_number')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function close(array $data, int $userId): array
