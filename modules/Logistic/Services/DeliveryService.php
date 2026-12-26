@@ -242,8 +242,7 @@ class DeliveryService
                 ->join('products p', 'p.id=sfi.product_id', 'left')
                 ->join(
                     'product_batches pb',
-                    'pb.id=di.batch_id AND pb.organization_id=' . (int) $tenant['organization_id']
-                        . ' AND (pb.organization_unit_id=' . (int) $tenant['organization_unit_id'] . ' OR pb.organization_unit_id IS NULL)',
+                    'pb.id=di.batch_id AND pb.product_id=sfi.product_id',
                     'left',
                     false
                 )
