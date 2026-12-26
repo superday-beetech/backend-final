@@ -1067,6 +1067,28 @@ class FinanceService
             return $paymentId;
         } catch (Throwable $e) {
             $this->db->transRollback();
+
+            // A concurrent retry can win the unique idempotency key while this
+            // request waits on the invoice lock. Resolve that winner after rollback.
+            if ($invoiceId !== null && isset($idempotencyKey) && $idempotencyKey !== '') {
+                $winner = $this->db->table('customer_payments')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->get()->getRowArray();
+                if ($winner !== null) {
+                    $same = (int) ($winner['sales_invoice_id'] ?? 0) === $invoiceId
+                        && (int) $winner['customer_id'] === $customerId
+                        && bccomp((string) $winner['amount'], (string) ($amount ?? '0.00'), 2) === 0
+                        && (string) $winner['payment_date'] === (string) ($data['payment_date'] ?? '')
+                        && (string) $winner['payment_method'] === (string) ($data['payment_method'] ?? '')
+                        && (string) ($winner['reference_number'] ?? '') === (string) ($data['reference_number'] ?? '');
+                    if ($same) {
+                        return (int) $winner['id'];
+                    }
+                }
+            }
+
             throw $e;
         }
     }
