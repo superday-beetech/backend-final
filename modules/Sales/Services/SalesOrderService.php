@@ -121,7 +121,9 @@ final class SalesOrderService
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $duplicate = $this->db->table('sales_orders')->where('organization_id', $t['organization_id'])
                 ->where('organization_unit_id', $t['organization_unit_id'])->where('order_number', $number)->countAllResults();
@@ -174,7 +176,9 @@ final class SalesOrderService
             unset($row);
             $this->db->table('sales_order_items')->insertBatch($normalized);
             if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menyimpan Sales Order.');
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
             return $id;
         } catch (Throwable $e) {
             $this->db->transRollback();
@@ -185,7 +189,9 @@ final class SalesOrderService
     public function approve(int $id): void
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $order = $this->lockOrder($id, $t);
             if ($order['status'] !== 'draft') {
@@ -205,7 +211,9 @@ final class SalesOrderService
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Gagal menyetujui dan mereservasi pesanan.');
             }
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -221,7 +229,9 @@ final class SalesOrderService
     public function cancel(int $id, string $reason = ''): void
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $order = $this->lockOrder($id, $t);
             if (!in_array($order['status'], ['draft', 'pending_approval', 'approved', 'partially_fulfilled'], true)) {
@@ -239,7 +249,9 @@ final class SalesOrderService
                 'sales_order_id' => $id, 'action' => 'cancel', 'actor_id' => $t['user_id'],
                 'notes' => $reason, 'created_at' => $now,
             ]);
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -249,7 +261,9 @@ final class SalesOrderService
     private function transition(int $id, string $action, string $status, ?string $notes): void
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $order = $this->lockOrder($id, $t);
             if ($order['status'] !== 'draft') throw new \DomainException('Hanya Sales Order draft yang dapat diproses persetujuannya.');
@@ -266,7 +280,9 @@ final class SalesOrderService
                 'sales_order_id' => $id, 'action' => $action, 'actor_id' => $t['user_id'],
                 'notes' => $notes, 'created_at' => $now,
             ]);
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -277,7 +293,8 @@ final class SalesOrderService
     {
         $items = $this->db->table('sales_order_items')
             ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+            ->where('organization_unit_id', $t['organization_unit_id'])
+            ->orderBy('product_id', 'ASC')->orderBy('id', 'ASC')->get()->getResultArray();
         foreach ($items as $item) {
             $remaining = (float) $item['quantity'];
             $policy = $this->db->table('product_inventory_settings')
