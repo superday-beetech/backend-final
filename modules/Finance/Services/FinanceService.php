@@ -94,7 +94,9 @@ class FinanceService
             throw new RuntimeException('Kunci idempotensi wajib valid untuk pembayaran uang muka supplier.');
         }
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi keuangan.');
+        }
         try {
             $existingPayment = $this->db->table('supplier_payments')
                 ->where('organization_id', $tenant['organization_id'])
@@ -313,7 +315,9 @@ class FinanceService
             throw new RuntimeException('Kunci idempotensi wajib valid untuk setiap pembayaran supplier, termasuk pembayaran yang seluruhnya dialokasikan.');
         }
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi keuangan.');
+        }
         try {
             if ($idempotencyKey !== '') {
                 $existingPayment = $this->db->table('supplier_payments')
@@ -730,7 +734,9 @@ class FinanceService
             throw new RuntimeException('ID pembayaran dan alasan pembatalan wajib diisi (maksimal 500 karakter).');
         }
         $tenant = $this->currentTenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi keuangan.');
+        }
         try {
             $payment = $this->db->query(
                 'SELECT * FROM supplier_payments
@@ -820,7 +826,9 @@ class FinanceService
             throw new RuntimeException('Pembayaran hanya boleh mengacu ke satu dokumen.');
         }
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi keuangan.');
+        }
 
         try {
             if ($cashierShiftId !== null) {
@@ -1149,7 +1157,9 @@ class FinanceService
             ? trim((string) $rawNotes)
             : '';
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi keuangan.');
+        }
         try {
             $context = (new OrganizationContextService())->getCurrentContext($userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
@@ -1313,11 +1323,13 @@ class FinanceService
             throw new RuntimeException('Nominal pengeluaran harus lebih besar dari nol.');
         }
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi keuangan.');
+        }
 
         try {
             if ($cashierShiftId !== null) {
-                (new CashierShiftService())->requireActive($userId, $cashierShiftId);
+                (new CashierShiftService($this->db))->requireActive($userId, $cashierShiftId);
             }
             $context = (new OrganizationContextService())->getCurrentContext($userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
@@ -1719,7 +1731,9 @@ class FinanceService
             throw new RuntimeException('Transaksi database gagal.');
         }
 
-        $this->db->transCommit();
+        if (!$this->db->transCommit()) {
+            throw new RuntimeException('Gagal melakukan commit transaksi keuangan.');
+        }
     }
 }
 
