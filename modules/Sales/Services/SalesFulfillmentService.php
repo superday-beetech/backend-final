@@ -1,0 +1,289 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Sales\Services;
+
+use Config\Database;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\OrganizationContextService;
+use Modules\Accounting\Services\AccountingService;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Posts reserved Sales Order quantities into fulfillment and a matching invoice.
+ * Stock, source documents and accounting journal share one DB transaction.
+ */
+final class SalesFulfillmentService
+{
+    private $db;
+
+    public function __construct()
+    {
+        $config = config(DatabaseConnect::class);
+        $this->db = Database::connect($config->con);
+    }
+
+    private function context(): array
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) {
+            throw new RuntimeException('Autentikasi diperlukan.');
+        }
+        $ctx = (new OrganizationContextService())->getCurrentContext($userId);
+        $org = (int) ($ctx['organization']['id'] ?? 0);
+        $unit = (int) ($ctx['unit']['id'] ?? 0);
+        if ($org < 1 || $unit < 1) {
+            throw new RuntimeException('Organisasi dan unit aktif wajib dipilih.');
+        }
+        return [
+            'organization_id' => $org,
+            'organization_unit_id' => $unit,
+            'user_id' => $userId,
+            'unit_code' => strtoupper((string) ($ctx['unit']['code'] ?? 'UNIT')),
+        ];
+    }
+
+    public function list(array $filters = []): array
+    {
+        $t = $this->context();
+        $builder = $this->db->table('sales_fulfillments')
+            ->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id']);
+        if (!empty($filters['sales_order_id'])) {
+            $builder->where('sales_order_id', (int) $filters['sales_order_id']);
+        }
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
+        $total = (clone $builder)->countAllResults();
+        $items = $builder->orderBy('id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        return ['items' => $items, 'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)]];
+    }
+
+    public function create(int $orderId, array $data): array
+    {
+        $t = $this->context();
+        $key = trim((string) ($data['idempotency_key'] ?? ''));
+        if ($key === '' || strlen($key) > 128) {
+            throw new \InvalidArgumentException('Kunci idempotensi fulfillment wajib diisi (maksimal 128 karakter).');
+        }
+        $requested = $data['items'] ?? [];
+        if (!is_array($requested)) {
+            throw new \InvalidArgumentException('Daftar item fulfillment tidak valid.');
+        }
+        $quantities = [];
+        foreach ($requested as $row) {
+            if (!is_array($row)) throw new \InvalidArgumentException('Item fulfillment tidak valid.');
+            $itemId = filter_var($row['sales_order_item_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $qty = filter_var($row['quantity'] ?? null, FILTER_VALIDATE_FLOAT);
+            if ($itemId === false || $qty === false || !is_finite((float) $qty) || (float) $qty <= 0) {
+                throw new \InvalidArgumentException('Item fulfillment harus memiliki item pesanan dan kuantitas positif.');
+            }
+            if (isset($quantities[(int) $itemId])) throw new \InvalidArgumentException('Item pesanan tidak boleh diduplikasi.');
+            $quantities[(int) $itemId] = round((float) $qty, 3);
+        }
+        if ($quantities === []) throw new \InvalidArgumentException('Minimal satu item fulfillment wajib diisi.');
+
+        $this->db->transBegin();
+        try {
+            $existing = $this->db->table('sales_fulfillments')
+                ->where('organization_id', $t['organization_id'])
+                ->where('organization_unit_id', $t['organization_unit_id'])
+                ->where('idempotency_key', $key)->get()->getRowArray();
+            if ($existing) {
+                if ((int) $existing['sales_order_id'] !== $orderId) {
+                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk Sales Order lain.');
+                }
+                $invoice = $this->db->table('sales_invoices')->where('sales_fulfillment_id', $existing['id'])
+                    ->where('organization_id', $t['organization_id'])->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+                $this->db->transCommit();
+                return ['fulfillment_id' => (int) $existing['id'], 'invoice_id' => (int) ($invoice['id'] ?? 0), 'replayed' => true];
+            }
+
+            $order = $this->db->query(
+                'SELECT * FROM sales_orders WHERE id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+                [$orderId, $t['organization_id'], $t['organization_unit_id']]
+            )->getRowArray();
+            if (!$order || !in_array($order['status'], ['approved', 'partially_fulfilled'], true)) {
+                throw new RuntimeException('Sales Order tidak ditemukan atau belum disetujui.');
+            }
+
+            $now = date('Y-m-d H:i:s');
+            $fulfillmentNumber = 'TMP-SOF-' . bin2hex(random_bytes(10));
+            $this->db->table('sales_fulfillments')->insert([
+                'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                'sales_order_id' => $orderId, 'fulfillment_number' => $fulfillmentNumber,
+                'status' => 'posted', 'fulfilled_at' => $now, 'notes' => $data['notes'] ?? null,
+                'idempotency_key' => $key, 'created_by' => $t['user_id'], 'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $fulfillmentId = (int) $this->db->insertID();
+            if ($fulfillmentId < 1) throw new RuntimeException('Gagal membuat dokumen fulfillment.');
+            $fulfillmentNumber = sprintf('SOF-%s-%s-%06d', $t['unit_code'], date('Ymd'), $fulfillmentId);
+            $this->db->table('sales_fulfillments')->where('id', $fulfillmentId)->update(['fulfillment_number' => $fulfillmentNumber]);
+
+            $orderItems = $this->db->query(
+                'SELECT * FROM sales_order_items WHERE sales_order_id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+                [$orderId, $t['organization_id'], $t['organization_unit_id']]
+            )->getResultArray();
+            $byId = [];
+            foreach ($orderItems as $item) $byId[(int) $item['id']] = $item;
+            $cogs = '0.00';
+            $grossLines = '0.00';
+            $fulfilledAny = false;
+
+            foreach ($quantities as $itemId => $qty) {
+                $item = $byId[$itemId] ?? null;
+                if (!$item) throw new RuntimeException('Item fulfillment bukan bagian dari Sales Order ini.');
+                $remaining = round((float) $item['quantity'] - (float) $item['fulfilled_quantity'], 3);
+                if ($qty - $remaining > 0.000001) throw new RuntimeException('Kuantitas fulfillment melebihi sisa pesanan.');
+                $reservations = $this->db->query(
+                    "SELECT r.*, b.quantity_on_hand, b.quantity_reserved, b.quantity_available, b.unit_cost
+                     FROM sales_order_reservations r
+                     INNER JOIN inventory_balances b ON b.id=r.inventory_balance_id
+                     WHERE r.sales_order_id=? AND r.sales_order_item_id=? AND r.organization_id=? AND r.organization_unit_id=?
+                       AND r.status='active' AND (r.reserved_quantity-r.fulfilled_quantity-r.released_quantity)>0
+                     ORDER BY r.id FOR UPDATE",
+                    [$orderId, $itemId, $t['organization_id'], $t['organization_unit_id']]
+                )->getResultArray();
+                $left = $qty;
+                foreach ($reservations as $reservation) {
+                    if ($left <= 0.000001) break;
+                    $availableReserved = (float) $reservation['reserved_quantity'] - (float) $reservation['fulfilled_quantity'] - (float) $reservation['released_quantity'];
+                    $take = min($left, $availableReserved);
+                    if ($take <= 0) continue;
+
+                    $policy = $this->db->table('product_inventory_settings')->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
+                    $costMethod = strtolower((string) ($policy['costing_method'] ?? 'fifo'));
+                    $issue = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
+                    if (!in_array($costMethod, ['fifo', 'weighted_average'], true)) $costMethod = 'fifo';
+                    if (!in_array($issue, ['fifo', 'fefo', 'manual'], true)) $issue = 'fifo';
+
+                    $layerOrder = $issue === 'fefo'
+                        ? '(expired_at IS NULL) ASC, expired_at ASC, received_at ASC, id ASC'
+                        : 'received_at ASC, id ASC';
+                    $layers = $this->db->query(
+                        "SELECT id, quantity_on_hand, unit_cost, expired_at FROM inventory_layers
+                         WHERE organization_id=? AND organization_unit_id=? AND location_id=? AND product_id=?
+                           AND batch_id <=> ? AND quantity_on_hand>0 AND (expired_at IS NULL OR expired_at>=?)
+                         ORDER BY {$layerOrder} FOR UPDATE",
+                        [$t['organization_id'], $t['organization_unit_id'], $reservation['location_id'], $item['product_id'], $reservation['batch_id'], date('Y-m-d')]
+                    )->getResultArray();
+                    $layerLeft = $take;
+                    $balanceCost = (float) $reservation['unit_cost'];
+                    foreach ($layers as $layer) {
+                        if ($layerLeft <= 0.000001) break;
+                        $layerTake = min($layerLeft, (float) $layer['quantity_on_hand']);
+                        $unitCost = $costMethod === 'weighted_average' ? $balanceCost : (float) $layer['unit_cost'];
+                        $cogs = bcadd($cogs, number_format($layerTake * $unitCost, 2, '.', ''), 2);
+                        $this->db->table('inventory_layers')->where('id', $layer['id'])->update([
+                            'quantity_on_hand' => max(0, round((float) $layer['quantity_on_hand'] - $layerTake, 3)),
+                            'updated_at' => $now,
+                        ]);
+                        $layerLeft -= $layerTake;
+                    }
+                    if ($layerLeft > 0.000001) throw new RuntimeException('Lapisan valuasi stok tidak mencukupi untuk fulfillment. Proses dibatalkan.');
+
+                    $updated = $this->db->query(
+                        'UPDATE inventory_balances SET quantity_on_hand=quantity_on_hand-?, quantity_reserved=quantity_reserved-?, updated_at=?
+                         WHERE id=? AND quantity_on_hand>=? AND quantity_reserved>=?',
+                        [$take, $take, $now, $reservation['inventory_balance_id'], $take, $take]
+                    );
+                    if ($updated === false || $this->db->affectedRows() !== 1) throw new RuntimeException('Saldo stok reservasi berubah. Silakan ulangi fulfillment.');
+
+                    $newFulfilled = (float) $reservation['fulfilled_quantity'] + $take;
+                    $newStatus = ($newFulfilled + (float) $reservation['released_quantity'] >= (float) $reservation['reserved_quantity'] - 0.000001) ? 'fulfilled' : 'active';
+                    $this->db->table('sales_order_reservations')->where('id', $reservation['id'])->update([
+                        'fulfilled_quantity' => $newFulfilled, 'status' => $newStatus, 'updated_at' => $now,
+                    ]);
+                    $this->db->table('stock_movements')->insert([
+                        'product_id' => $item['product_id'], 'batch_id' => $reservation['batch_id'],
+                        'movement_date' => $now, 'movement_type' => 'out', 'reference_type' => 'sales_fulfillment',
+                        'reference_id' => $fulfillmentId, 'quantity_in' => 0, 'quantity_out' => $take,
+                        'unit_cost' => $balanceCost, 'notes' => 'Fulfillment ' . $fulfillmentNumber,
+                        'created_by' => $t['user_id'], 'created_at' => $now,
+                        'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                        'location_id' => $reservation['location_id'],
+                    ]);
+                    $this->db->table('sales_fulfillment_items')->insert([
+                        'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                        'sales_fulfillment_id' => $fulfillmentId, 'sales_order_item_id' => $itemId,
+                        'product_id' => $item['product_id'], 'batch_id' => $reservation['batch_id'],
+                        'quantity' => $take, 'unit_price' => $item['unit_price'], 'created_at' => $now,
+                    ]);
+                    $left -= $take;
+                }
+                if ($left > 0.000001) throw new RuntimeException('Reservasi stok tidak mencukupi untuk kuantitas fulfillment.');
+                $this->db->table('sales_order_items')->where('id', $itemId)->update([
+                    'fulfilled_quantity' => (float) $item['fulfilled_quantity'] + $qty, 'updated_at' => $now,
+                ]);
+                $grossLines = bcadd($grossLines, number_format($qty * (float) $item['unit_price'], 2, '.', ''), 2);
+                $fulfilledAny = true;
+            }
+
+            if (!$fulfilledAny) throw new RuntimeException('Tidak ada barang yang dipenuhi.');
+            $remainingCount = $this->db->query(
+                'SELECT COUNT(*) AS total FROM sales_order_items WHERE sales_order_id=? AND fulfilled_quantity<quantity',
+                [$orderId]
+            )->getRowArray();
+            $this->db->table('sales_orders')->where('id', $orderId)->update([
+                'status' => ((int) $remainingCount['total'] === 0) ? 'fulfilled' : 'partially_fulfilled',
+                'fulfilled_amount' => (float) $order['fulfilled_amount'] + (float) $grossLines,
+                'updated_by' => $t['user_id'], 'updated_at' => $now,
+            ]);
+
+            // Invoice amounts are derived only from this fulfillment's actual quantities.
+            $orderGross = (float) $order['subtotal'];
+            $discountRatio = $orderGross > 0 ? (float) $order['discount_amount'] / $orderGross : 0;
+            $taxRatio = $orderGross > 0 ? (float) $order['tax_amount'] / $orderGross : 0;
+            $discount = round((float) $grossLines * $discountRatio, 2);
+            $tax = round(((float) $grossLines - $discount) * $taxRatio, 2);
+            $net = round((float) $grossLines - $discount, 2);
+            $total = round($net + $tax, 2);
+            $invoiceNumber = 'TMP-SI-' . bin2hex(random_bytes(10));
+            $dueDate = isset($data['due_date']) && $data['due_date'] !== '' ? (string) $data['due_date'] : null;
+            if ($dueDate !== null) {
+                $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $dueDate);
+                if (!$date || $date->format('Y-m-d') !== $dueDate) throw new \InvalidArgumentException('Tanggal jatuh tempo tidak valid.');
+            }
+            $this->db->table('sales_invoices')->insert([
+                'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                'sales_order_id' => $orderId, 'sales_fulfillment_id' => $fulfillmentId,
+                'invoice_number' => $invoiceNumber, 'customer_id' => $order['customer_id'],
+                'invoice_date' => date('Y-m-d'), 'due_date' => $dueDate, 'status' => 'unpaid',
+                'subtotal' => $grossLines, 'discount_amount' => $discount, 'tax_amount' => $tax,
+                'total_amount' => $total, 'paid_amount' => '0.00',
+                'created_by' => $t['user_id'], 'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $invoiceId = (int) $this->db->insertID();
+            if ($invoiceId < 1) throw new RuntimeException('Gagal membuat Sales Invoice.');
+            $invoiceNumber = sprintf('SI-%s-%s-%06d', $t['unit_code'], date('Ymd'), $invoiceId);
+            $this->db->table('sales_invoices')->where('id', $invoiceId)->update(['invoice_number' => $invoiceNumber]);
+
+            $invoiceItems = $this->db->table('sales_fulfillment_items')->where('sales_fulfillment_id', $fulfillmentId)
+                ->where('organization_id', $t['organization_id'])->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+            foreach ($invoiceItems as $invoiceItem) {
+                $lineAmount = round((float) $invoiceItem['quantity'] * (float) $invoiceItem['unit_price'], 2);
+                $this->db->table('sales_invoice_items')->insert([
+                    'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                    'sales_invoice_id' => $invoiceId, 'sales_fulfillment_item_id' => $invoiceItem['id'],
+                    'sales_order_item_id' => $invoiceItem['sales_order_item_id'], 'product_id' => $invoiceItem['product_id'],
+                    'quantity' => $invoiceItem['quantity'], 'unit_price' => $invoiceItem['unit_price'],
+                    'subtotal' => $lineAmount, 'created_at' => $now,
+                ]);
+            }
+            (new AccountingService($this->db))->postSalesInvoice(
+                $invoiceId, $invoiceNumber, date('Y-m-d'), (int) $order['customer_id'],
+                number_format($net, 2, '.', ''), number_format($tax, 2, '.', ''),
+                $cogs, $t['user_id'], $t
+            );
+
+            if ($this->db->transStatus() === false) throw new RuntimeException('Transaksi fulfillment dan invoice gagal disimpan.');
+            $this->db->transCommit();
+            return ['fulfillment_id' => $fulfillmentId, 'fulfillment_number' => $fulfillmentNumber, 'invoice_id' => $invoiceId, 'invoice_number' => $invoiceNumber, 'total_amount' => number_format($total, 2, '.', ''), 'cogs_amount' => $cogs, 'replayed' => false];
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+}
