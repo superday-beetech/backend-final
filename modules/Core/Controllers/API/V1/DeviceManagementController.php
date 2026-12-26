@@ -483,9 +483,33 @@ final class DeviceManagementController extends ApiController
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
             if ($db !== null && $transactionActive) $db->transRollback();
+
+            if ($this->isDuplicateKeyError($e)) {
+                return $this->apiFail('IP tersebut sudah ditetapkan ke perangkat lain dalam unit ini.', 409);
+            }
+
             log_message('error', '[DeviceManagementController::updateNetworkAssignment] ' . $e->getMessage());
             return $this->apiFail('Gagal memperbarui pemetaan IP.', 500);
         }
+    }
+
+    private function isDuplicateKeyError(Throwable $exception): bool
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ((int) $current->getCode() === 1062) {
+                return true;
+            }
+
+            $message = strtolower($current->getMessage());
+            if (
+                str_contains($message, 'duplicate entry')
+                || str_contains($message, 'uq_managed_device_assigned_ip')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function clientIp(): ?string
