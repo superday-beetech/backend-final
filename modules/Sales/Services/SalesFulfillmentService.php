@@ -189,7 +189,10 @@ final class SalesFulfillmentService
                     $costMethod = strtolower((string) ($policy['costing_method'] ?? 'fifo'));
                     $issue = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
                     if (!in_array($costMethod, ['fifo', 'weighted_average'], true)) $costMethod = 'fifo';
-                    if (!in_array($issue, ['fifo', 'fefo', 'manual'], true)) $issue = 'fifo';
+                    if ($issue === 'manual') {
+                        throw new RuntimeException('Produk menggunakan strategi batch manual; fulfillment otomatis tidak diizinkan.');
+                    }
+                    if (!in_array($issue, ['fifo', 'fefo'], true)) $issue = 'fifo';
 
                     $layerOrder = $issue === 'fefo'
                         ? '(expired_at IS NULL) ASC, expired_at ASC, received_at ASC, id ASC'
