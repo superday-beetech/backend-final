@@ -287,7 +287,7 @@ final class SalesOrderService
             }
             $issueStrategy = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
             if ($issueStrategy === 'manual') {
-                throw new \\RuntimeException('Produk ini membutuhkan alokasi batch manual. Pilih strategi FIFO atau FEFO sebelum menyetujui Sales Order.');
+                throw new \RuntimeException('Produk ini membutuhkan alokasi batch manual. Pilih strategi FIFO atau FEFO sebelum menyetujui Sales Order.');
             }
             $balanceOrder = $issueStrategy === 'fefo'
                 ? '(pb.expired_at IS NULL) ASC, pb.expired_at ASC, b.id ASC'
