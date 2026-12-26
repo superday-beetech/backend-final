@@ -148,6 +148,7 @@ final class SalesFulfillmentService
             foreach ($orderItems as $item) $byId[(int) $item['id']] = $item;
             $cogs = '0.00';
             $grossLines = '0.00';
+            $itemDiscountTotal = '0.00';
             $fulfilledAny = false;
 
             foreach ($quantities as $itemId => $qty) {
@@ -155,6 +156,19 @@ final class SalesFulfillmentService
                 if (!$item) throw new RuntimeException('Item fulfillment bukan bagian dari Sales Order ini.');
                 $remaining = round((float) $item['quantity'] - (float) $item['fulfilled_quantity'], 3);
                 if ($qty - $remaining > 0.000001) throw new RuntimeException('Kuantitas fulfillment melebihi sisa pesanan.');
+                $priorDiscountRow = $this->db->query(
+                    'SELECT COALESCE(SUM(discount_amount), 0) AS allocated
+                       FROM sales_fulfillment_items
+                      WHERE sales_order_item_id=? AND organization_id=? AND organization_unit_id=?',
+                    [$itemId, $t['organization_id'], $t['organization_unit_id']]
+                )->getRowArray();
+                $itemDiscountRemaining = bcsub((string) $item['discount_amount'], (string) ($priorDiscountRow['allocated'] ?? '0.00'), 2);
+                if (bccomp($itemDiscountRemaining, '0.00', 2) < 0) $itemDiscountRemaining = '0.00';
+                $itemDiscountForThis = $qty >= $remaining - 0.000001
+                    ? $itemDiscountRemaining
+                    : bcdiv(bcmul((string) $item['discount_amount'], number_format($qty, 3, '.', ''), 4), (string) $item['quantity'], 2);
+                if (bccomp($itemDiscountForThis, $itemDiscountRemaining, 2) > 0) $itemDiscountForThis = $itemDiscountRemaining;
+                $discountAllocated = '0.00';
                 $reservations = $this->db->query(
                     "SELECT r.*, b.quantity_on_hand, b.quantity_reserved, b.quantity_available, b.unit_cost
                      FROM sales_order_reservations r
@@ -223,11 +237,17 @@ final class SalesFulfillmentService
                         'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
                         'location_id' => $reservation['location_id'],
                     ]);
+                    $takeDiscount = ($left - $take <= 0.000001)
+                        ? bcsub($itemDiscountForThis, $discountAllocated, 2)
+                        : bcdiv(bcmul($itemDiscountForThis, number_format($take, 3, '.', ''), 4), number_format($qty, 3, '.', ''), 2);
+                    if (bccomp($takeDiscount, '0.00', 2) < 0) $takeDiscount = '0.00';
+                    $discountAllocated = bcadd($discountAllocated, $takeDiscount, 2);
                     $this->db->table('sales_fulfillment_items')->insert([
                         'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
                         'sales_fulfillment_id' => $fulfillmentId, 'sales_order_item_id' => $itemId,
                         'product_id' => $item['product_id'], 'batch_id' => $reservation['batch_id'],
-                        'quantity' => $take, 'unit_price' => $item['unit_price'], 'created_at' => $now,
+                        'quantity' => $take, 'unit_price' => $item['unit_price'],
+                        'discount_amount' => $takeDiscount, 'created_at' => $now,
                     ]);
                     $left -= $take;
                 }
@@ -236,6 +256,7 @@ final class SalesFulfillmentService
                     'fulfilled_quantity' => (float) $item['fulfilled_quantity'] + $qty, 'updated_at' => $now,
                 ]);
                 $grossLines = bcadd($grossLines, number_format($qty * (float) $item['unit_price'], 2, '.', ''), 2);
+                $itemDiscountTotal = bcadd($itemDiscountTotal, $itemDiscountForThis, 2);
                 $fulfilledAny = true;
             }
 
@@ -251,13 +272,21 @@ final class SalesFulfillmentService
             ]);
 
             // Invoice amounts are derived only from this fulfillment's actual quantities.
-            $orderGross = (float) $order['subtotal'];
-            $discountRatio = $orderGross > 0 ? (float) $order['discount_amount'] / $orderGross : 0;
-            $netOrderBase = max(0, $orderGross - (float) $order['discount_amount']);
-            $taxRatio = $netOrderBase > 0 ? (float) $order['tax_amount'] / $netOrderBase : 0;
-            $discount = round((float) $grossLines * $discountRatio, 2);
-            $tax = round(((float) $grossLines - $discount) * $taxRatio, 2);
-            $net = round((float) $grossLines - $discount, 2);
+            // Sales Order subtotal already excludes item-level discounts.
+            // Apply the header discount only after those line discounts, then
+            // allocate output tax against the final taxable base.
+            $orderNetBase = max(0, (float) $order['subtotal']);
+            $headerDiscountRatio = $orderNetBase > 0
+                ? (float) $order['discount_amount'] / $orderNetBase
+                : 0;
+            $fulfilledNetBeforeHeaderDiscount = max(0, (float) bcsub($grossLines, $itemDiscountTotal, 2));
+            $headerDiscount = round($fulfilledNetBeforeHeaderDiscount * $headerDiscountRatio, 2);
+            $discount = round((float) bcadd($itemDiscountTotal, number_format($headerDiscount, 2, '.', ''), 2), 2);
+            $taxableBase = max(0, $fulfilledNetBeforeHeaderDiscount - $headerDiscount);
+            $orderTaxableBase = max(0, (float) $order['subtotal'] - (float) $order['discount_amount']);
+            $taxRatio = $orderTaxableBase > 0 ? (float) $order['tax_amount'] / $orderTaxableBase : 0;
+            $tax = round($taxableBase * $taxRatio, 2);
+            $net = round($taxableBase, 2);
             $total = round($net + $tax, 2);
             $invoiceNumber = 'TMP-SI-' . bin2hex(random_bytes(10));
             $dueDate = isset($data['due_date']) && $data['due_date'] !== '' ? (string) $data['due_date'] : null;
@@ -288,6 +317,7 @@ final class SalesFulfillmentService
                     'sales_invoice_id' => $invoiceId, 'sales_fulfillment_item_id' => $invoiceItem['id'],
                     'sales_order_item_id' => $invoiceItem['sales_order_item_id'], 'product_id' => $invoiceItem['product_id'],
                     'quantity' => $invoiceItem['quantity'], 'unit_price' => $invoiceItem['unit_price'],
+                    'discount_amount' => $invoiceItem['discount_amount'],
                     'subtotal' => $lineAmount, 'created_at' => $now,
                 ]);
             }
