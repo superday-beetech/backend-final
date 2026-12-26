@@ -66,12 +66,47 @@ class DeliveryService
                 'd.*',
                 'o.order_number',
                 'o.customer_id',
+                'so.order_number AS sales_order_number',
+                'so.customer_id AS sales_customer_id',
+                'sf.fulfillment_number',
             ])
             ->join(
                 'distribution_orders o',
                 'o.id = d.distribution_order_id'
                     . ' AND o.organization_id = d.organization_id'
                     . ' AND o.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_fulfillments sf',
+                'sf.id = d.sales_fulfillment_id'
+                    . ' AND sf.organization_id = d.organization_id'
+                    . ' AND sf.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_orders so',
+                'so.id = sf.sales_order_id'
+                    . ' AND so.organization_id = sf.organization_id'
+                    . ' AND so.organization_unit_id = sf.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_fulfillments sf',
+                'sf.id = d.sales_fulfillment_id'
+                    . ' AND sf.organization_id = d.organization_id'
+                    . ' AND sf.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_orders so',
+                'so.id = sf.sales_order_id'
+                    . ' AND so.organization_id = sf.organization_id'
+                    . ' AND so.organization_unit_id = sf.organization_unit_id',
                 'left',
                 false
             );
@@ -93,6 +128,8 @@ class DeliveryService
             $builder->groupStart()
                 ->like('d.delivery_number', $search)
                 ->orLike('o.order_number', $search)
+                ->orLike('so.order_number', $search)
+                ->orLike('sf.fulfillment_number', $search)
                 ->orLike('d.recipient_name', $search)
                 ->groupEnd();
         }
@@ -108,6 +145,22 @@ class DeliveryService
                 'o.id = d.distribution_order_id'
                     . ' AND o.organization_id = d.organization_id'
                     . ' AND o.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_fulfillments sf',
+                'sf.id = d.sales_fulfillment_id'
+                    . ' AND sf.organization_id = d.organization_id'
+                    . ' AND sf.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_orders so',
+                'so.id = sf.sales_order_id'
+                    . ' AND so.organization_id = sf.organization_id'
+                    . ' AND so.organization_unit_id = sf.organization_unit_id',
                 'left',
                 false
             );
@@ -129,6 +182,8 @@ class DeliveryService
             $countBuilder->groupStart()
                 ->like('d.delivery_number', $search)
                 ->orLike('o.order_number', $search)
+                ->orLike('so.order_number', $search)
+                ->orLike('sf.fulfillment_number', $search)
                 ->orLike('d.recipient_name', $search)
                 ->groupEnd();
         }
@@ -174,6 +229,10 @@ class DeliveryService
                 'o.customer_id',
                 'o.order_date',
                 'o.status AS order_status',
+                'sf.fulfillment_number',
+                'sf.sales_order_id',
+                'so.order_number AS sales_order_number',
+                'so.customer_id AS sales_customer_id',
             ])
             ->join(
                 'distribution_orders o',
@@ -193,6 +252,48 @@ class DeliveryService
             throw new RuntimeException(
                 'Dokumen pengiriman tidak ditemukan.'
             );
+        }
+
+        if (!empty($delivery['sales_fulfillment_id'])) {
+            $orderItems = $this->db->table('sales_order_items soi')
+                ->select('soi.*, p.name AS product_name, p.sku')
+                ->join('products p', 'p.id=soi.product_id', 'left')
+                ->where('soi.sales_order_id', (int) $delivery['sales_order_id'])
+                ->where('soi.organization_id', $tenant['organization_id'])
+                ->where('soi.organization_unit_id', $tenant['organization_unit_id'])
+                ->orderBy('soi.id', 'ASC')->get()->getResultArray();
+
+            $items = $this->db->table('delivery_items di')
+                ->select([
+                    'di.id', 'di.delivery_id', 'di.sales_fulfillment_item_id',
+                    'di.batch_id', 'di.quantity_dispatched', 'di.unit_price',
+                    'sfi.product_id', 'p.name AS product_name', 'p.sku',
+                    'pb.batch_number', 'pb.expired_at',
+                ])
+                ->join('sales_fulfillment_items sfi', 'sfi.id=di.sales_fulfillment_item_id', 'left')
+                ->join('products p', 'p.id=sfi.product_id', 'left')
+                ->join(
+                    'product_batches pb',
+                    'pb.id=di.batch_id AND pb.organization_id=' . (int) $tenant['organization_id']
+                        . ' AND (pb.organization_unit_id=' . (int) $tenant['organization_unit_id'] . ' OR pb.organization_unit_id IS NULL)',
+                    'left',
+                    false
+                )
+                ->where('di.delivery_id', $id)
+                ->where('di.organization_id', $tenant['organization_id'])
+                ->where('di.organization_unit_id', $tenant['organization_unit_id'])
+                ->orderBy('di.id', 'ASC')->get()->getResultArray();
+
+            return [
+                'delivery' => $delivery,
+                'order_items' => $orderItems,
+                'items' => $items,
+                'events' => $this->db->table('delivery_events')
+                    ->where('delivery_id', $id)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->orderBy('id', 'ASC')->get()->getResultArray(),
+            ];
         }
 
         // Produk dan kuantitas dari pesanan distribusi.
@@ -465,6 +566,11 @@ class DeliveryService
             if (!$delivery) {
                 throw new InvalidArgumentException(
                     'Dokumen pengiriman tidak ditemukan.'
+                );
+            }
+            if (!empty($delivery['sales_fulfillment_id'])) {
+                throw new InvalidArgumentException(
+                    'Pengiriman Sales Order hanya untuk proses logistik. Stok dan jurnal telah diposting oleh Sales Fulfillment.'
                 );
             }
 
