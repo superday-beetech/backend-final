@@ -153,7 +153,7 @@ final class SalesOrderService
         try {
             $order = $this->lockOrder($id, $t);
             if ($order['status'] !== 'draft') {
-                throw new \\DomainException('Hanya Sales Order draft yang dapat disetujui.');
+                throw new \DomainException('Hanya Sales Order draft yang dapat disetujui.');
             }
             $now = date('Y-m-d H:i:s');
             $this->db->table('sales_orders')->where('id', $id)->update([
@@ -166,9 +166,11 @@ final class SalesOrderService
                 'created_at' => $now,
             ]);
             $this->reserveWithinTransaction($id, $order, $t);
-            if ($this->db->transStatus() === false) throw new \\RuntimeException('Gagal menyetujui dan mereservasi pesanan.');
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Gagal menyetujui dan mereservasi pesanan.');
+            }
             $this->db->transCommit();
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
         }
@@ -186,60 +188,94 @@ final class SalesOrderService
         $this->db->transBegin();
         try {
             $order = $this->lockOrder($id, $t);
-            if (!in_array($order['status'], ['draft','pending_approval','approved','partially_fulfilled'], true)) {
+            if (!in_array($order['status'], ['draft', 'pending_approval', 'approved', 'partially_fulfilled'], true)) {
                 throw new \DomainException('Pesanan pada status ini tidak dapat dibatalkan.');
             }
-            if (in_array($order['status'], ['approved','partially_fulfilled'], true)) $this->releaseReservations($id, $t);
+            if (in_array($order['status'], ['approved', 'partially_fulfilled'], true)) {
+                $this->releaseReservations($id, $t);
+            }
             $now = date('Y-m-d H:i:s');
-            $this->db->table('sales_orders')->where('id',$id)->update(['status'=>'cancelled','updated_by'=>$t['user_id'],'updated_at'=>$now]);
-            $this->db->table('sales_order_approvals')->insert(['organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],'sales_order_id'=>$id,'action'=>'cancel','actor_id'=>$t['user_id'],'notes'=>$reason,'created_at'=>$now]);
+            $this->db->table('sales_orders')->where('id', $id)->update([
+                'status' => 'cancelled', 'updated_by' => $t['user_id'], 'updated_at' => $now,
+            ]);
+            $this->db->table('sales_order_approvals')->insert([
+                'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                'sales_order_id' => $id, 'action' => 'cancel', 'actor_id' => $t['user_id'],
+                'notes' => $reason, 'created_at' => $now,
+            ]);
             $this->db->transCommit();
-        } catch (Throwable $e) { $this->db->transRollback(); throw $e; }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
     }
 
     private function transition(int $id, string $action, string $status, ?string $notes): void
     {
-        $t=$this->tenant(); $this->db->transBegin();
+        $t = $this->tenant();
+        $this->db->transBegin();
         try {
-            $order=$this->lockOrder($id,$t);
+            $order = $this->lockOrder($id, $t);
             if ($order['status'] !== 'draft') throw new \DomainException('Hanya Sales Order draft yang dapat diproses persetujuannya.');
-            $now=date('Y-m-d H:i:s');
-            $changes=['status'=>$status,'updated_by'=>$t['user_id'],'updated_at'=>$now];
-            if ($action==='approve') {$changes['approved_by']=$t['user_id'];$changes['approved_at']=$now;}
-            else {$changes['rejected_by']=$t['user_id'];$changes['rejected_at']=$now;$changes['rejection_reason']=$notes;}
-            $this->db->table('sales_orders')->where('id',$id)->update($changes);
-            $this->db->table('sales_order_approvals')->insert(['organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],'sales_order_id'=>$id,'action'=>$action,'actor_id'=>$t['user_id'],'notes'=>$notes,'created_at'=>$now]);
+            $now = date('Y-m-d H:i:s');
+            $changes = ['status' => $status, 'updated_by' => $t['user_id'], 'updated_at' => $now];
+            if ($action === 'reject') {
+                $changes['rejected_by'] = $t['user_id'];
+                $changes['rejected_at'] = $now;
+                $changes['rejection_reason'] = $notes;
+            }
+            $this->db->table('sales_orders')->where('id', $id)->update($changes);
+            $this->db->table('sales_order_approvals')->insert([
+                'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                'sales_order_id' => $id, 'action' => $action, 'actor_id' => $t['user_id'],
+                'notes' => $notes, 'created_at' => $now,
+            ]);
             $this->db->transCommit();
-        } catch(Throwable $e) {$this->db->transRollback();throw $e;}
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
     }
 
     private function reserveWithinTransaction(int $id, array $order, array $t): void
     {
-            if ($order['status']!=='approved') throw new \DomainException('Reservasi hanya dapat dibuat untuk pesanan yang disetujui.');
-            $items=$this->db->table('sales_order_items')->where('sales_order_id',$id)->where('organization_id',$t['organization_id'])->where('organization_unit_id',$t['organization_unit_id'])->get()->getResultArray();
-            foreach($items as $item) {
-                $remaining=(float)$item['quantity'];
-                $balances=$this->db->query('SELECT id,location_id,product_id,batch_id,quantity_available FROM inventory_balances WHERE organization_id=? AND organization_unit_id=? AND location_id=? AND product_id=? AND quantity_available>0 ORDER BY id ASC FOR UPDATE',[$t['organization_id'],$t['organization_unit_id'],$order['location_id'],$item['product_id']])->getResultArray();
-                foreach($balances as $balance) {
-                    if($remaining<=0.000001) break;
-                    $take=min($remaining,(float)$balance['quantity_available']);
-                    if($take<=0) continue;
-                    $this->db->table('inventory_balances')->where('id',$balance['id'])->update([
-                        'quantity_reserved'=>(float)($this->db->table('inventory_balances')->select('quantity_reserved')->where('id',$balance['id'])->get()->getRow('quantity_reserved') ?? 0)+$take,
-                        'quantity_available'=>(float)$balance['quantity_available']-$take,'updated_at'=>date('Y-m-d H:i:s')
-                    ]);
-                    $this->db->table('sales_order_reservations')->insert([
-                        'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
-                        'sales_order_id'=>$id,'sales_order_item_id'=>$item['id'],'inventory_balance_id'=>$balance['id'],
-                        'location_id'=>$balance['location_id'],'product_id'=>$balance['product_id'],'batch_id'=>$balance['batch_id'],
-                        'reserved_quantity'=>$take,'created_at'=>date('Y-m-d H:i:s'),'updated_at'=>date('Y-m-d H:i:s')
-                    ]);
-                    $remaining-=$take;
-                }
-                if($remaining>0.000001) throw new \RuntimeException('Stok tersedia tidak mencukupi untuk seluruh pesanan. Persetujuan dibatalkan.');
+        $items = $this->db->table('sales_order_items')
+            ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+        foreach ($items as $item) {
+            $remaining = (float) $item['quantity'];
+            $balances = $this->db->query(
+                'SELECT id, location_id, product_id, batch_id, quantity_reserved, quantity_available
+                 FROM inventory_balances
+                 WHERE organization_id = ? AND organization_unit_id = ? AND location_id = ?
+                   AND product_id = ? AND quantity_available > 0
+                 ORDER BY id ASC FOR UPDATE',
+                [$t['organization_id'], $t['organization_unit_id'], $order['location_id'], $item['product_id']]
+            )->getResultArray();
+            foreach ($balances as $balance) {
+                if ($remaining <= 0.000001) break;
+                $take = min($remaining, (float) $balance['quantity_available']);
+                if ($take <= 0) continue;
+                $newReserved = (float) $balance['quantity_reserved'] + $take;
+                $newAvailable = (float) $balance['quantity_available'] - $take;
+                $this->db->table('inventory_balances')->where('id', $balance['id'])->update([
+                    'quantity_reserved' => $newReserved, 'quantity_available' => $newAvailable,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $this->db->table('sales_order_reservations')->insert([
+                    'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                    'sales_order_id' => $id, 'sales_order_item_id' => $item['id'],
+                    'inventory_balance_id' => $balance['id'], 'location_id' => $balance['location_id'],
+                    'product_id' => $balance['product_id'], 'batch_id' => $balance['batch_id'],
+                    'reserved_quantity' => $take, 'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $remaining -= $take;
             }
-            $this->db->transCommit();
-        } catch(Throwable $e) {$this->db->transRollback();throw $e;}
+            if ($remaining > 0.000001) {
+                throw new \RuntimeException('Stok tersedia tidak mencukupi untuk seluruh pesanan. Persetujuan dibatalkan.');
+            }
+        }
     }
 
     private function releaseReservations(int $id,array $t): void
