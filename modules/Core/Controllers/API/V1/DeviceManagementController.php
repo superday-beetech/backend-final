@@ -100,7 +100,7 @@ final class DeviceManagementController extends ApiController
 
             $db = Database::connect('apps');
             if (!$db->transBegin()) {
-                throw new \\RuntimeException('Transaksi pendaftaran perangkat gagal dimulai.');
+                throw new \RuntimeException('Transaksi pendaftaran perangkat gagal dimulai.');
             }
             $transactionActive = true;
 
@@ -142,7 +142,7 @@ final class DeviceManagementController extends ApiController
             )->getRowArray();
 
             if (!$row) {
-                throw new \\RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
+                throw new \RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
             }
 
             $isNewRegistration = hash_equals($deviceTokenHash, (string) $row['device_token_hash']);
@@ -178,7 +178,7 @@ final class DeviceManagementController extends ApiController
                     ]);
 
                 if ($updated === false) {
-                    throw new \\RuntimeException('Gagal memperbarui identitas perangkat.');
+                    throw new \RuntimeException('Gagal memperbarui identitas perangkat.');
                 }
 
                 $row = array_merge($row, [
@@ -209,7 +209,7 @@ final class DeviceManagementController extends ApiController
             ]);
 
             if (!$eventInserted || $db->transStatus() === false || !$db->transCommit()) {
-                throw new \\RuntimeException('Pendaftaran perangkat dan audit trail gagal disimpan.');
+                throw new \RuntimeException('Pendaftaran perangkat dan audit trail gagal disimpan.');
             }
             $transactionActive = false;
 
