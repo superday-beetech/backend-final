@@ -55,7 +55,7 @@ final class SalesOrderService
     {
         $t = $this->tenant();
         $builder = $this->db->table('sales_orders so')
-            ->select('so.*, c.name AS customer_name, il.name AS location_name')
+            ->select('so.*, c.name AS customer_name, il.location_name AS location_name')
             ->join('customers c', 'c.id=so.customer_id AND (c.organization_id IS NULL OR c.organization_id=so.organization_id)', 'left')
             ->join('inventory_locations il', 'il.id=so.location_id AND il.organization_id=so.organization_id AND il.organization_unit_id=so.organization_unit_id', 'left')
             ->where('so.organization_id', $t['organization_id'])
@@ -80,7 +80,7 @@ final class SalesOrderService
     {
         $t = $this->tenant();
         $order = $this->db->table('sales_orders so')
-            ->select('so.*, c.name AS customer_name, il.name AS location_name')
+            ->select('so.*, c.name AS customer_name, il.location_name AS location_name')
             ->join('customers c', 'c.id=so.customer_id AND (c.organization_id IS NULL OR c.organization_id=so.organization_id)', 'left')
             ->join('inventory_locations il', 'il.id=so.location_id AND il.organization_id=so.organization_id AND il.organization_unit_id=so.organization_unit_id', 'left')
             ->where('so.id', $id)->where('so.organization_id', $t['organization_id'])
