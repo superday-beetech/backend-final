@@ -67,6 +67,7 @@ final class SalesOrderService
             $builder->groupStart()
                 ->like('so.order_number', $filters['search'])
                 ->orLike('so.notes', $filters['search'])
+                ->orLike('c.name', $filters['search'])
                 ->groupEnd();
         }
         $page = max(1, (int) ($filters['page'] ?? 1));
