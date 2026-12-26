@@ -106,6 +106,18 @@ final class SalesOrderService
             ->where('organization_unit_id', $t['organization_unit_id'])->where('is_active', 1)->get()->getRowArray();
         if (!$location) throw new \InvalidArgumentException('Lokasi stok tidak aktif atau bukan milik unit aktif.');
 
+        $orderDate = (string) ($data['order_date'] ?? date('Y-m-d'));
+        $deliveryDate = isset($data['requested_delivery_date']) && $data['requested_delivery_date'] !== ''
+            ? (string) $data['requested_delivery_date']
+            : null;
+        $validDate = static function (string $value): bool {
+            $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+            return $date !== false && $date->format('Y-m-d') === $value;
+        };
+        if (!$validDate($orderDate) || ($deliveryDate !== null && (!$validDate($deliveryDate) || $deliveryDate < $orderDate))) {
+            throw new \\InvalidArgumentException('Tanggal pesanan atau tanggal pengiriman tidak valid.');
+        }
+
         $now = date('Y-m-d H:i:s');
         $this->db->transBegin();
         try {
@@ -140,7 +152,7 @@ final class SalesOrderService
             $header = [
                 'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
                 'order_number'=>'TMP-SO-' . bin2hex(random_bytes(12)),'customer_id'=>$customerId,'location_id'=>$locationId,
-                'order_date'=>$data['order_date'] ?? date('Y-m-d'),'requested_delivery_date'=>$data['requested_delivery_date'] ?? null,
+                'order_date'=>$orderDate,'requested_delivery_date'=>$deliveryDate,
                 'status'=>'draft','subtotal'=>$subtotal,'discount_amount'=>$headerDiscount,
                 'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$data['notes'] ?? null,
                 'created_by'=>$t['user_id'],'created_at'=>$now,'updated_at'=>$now,
