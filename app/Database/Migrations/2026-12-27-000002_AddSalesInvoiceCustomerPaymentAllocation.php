@@ -220,6 +220,13 @@ final class AddSalesInvoiceCustomerPaymentAllocation extends Migration
         ];
         foreach ($tables as $table => $columnList) {
             if (!$core->tableExists($table) || !$apps->tableExists($table)) continue;
+            if ($core->fieldExists('discount_amount', $table) && $apps->fieldExists('discount_amount', $table)) {
+                if ($table === 'sales_fulfillment_items') {
+                    $columnList = str_replace('unit_price, created_at', 'unit_price, discount_amount, created_at', $columnList);
+                } elseif ($table === 'sales_invoice_items') {
+                    $columnList = str_replace('unit_price, subtotal', 'unit_price, discount_amount, subtotal', $columnList);
+                }
+            }
             $apps->query("INSERT IGNORE INTO {$table} ({$columnList}) SELECT {$columnList} FROM {$coreName}.{$table}");
         }
     }
