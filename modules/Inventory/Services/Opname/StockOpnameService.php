@@ -546,12 +546,12 @@ class StockOpnameService
                 throw new RuntimeException('Stock opname tidak dapat diposting pada lokasi induk yang sekarang memiliki sublokasi. Buat opname pada rak/bin penyimpanan.');
             }
 
-            // Lock item dengan urutan batch_id agar konsisten.
+            // Lock identitas stok dengan urutan produk/batch yang konsisten lintas proses inventory.
             $items = $this->db->query(
                 'SELECT *
              FROM stock_opname_items
              WHERE stock_opname_id = ?
-             ORDER BY batch_id ASC, id ASC
+             ORDER BY product_id ASC, batch_id ASC, id ASC
              FOR UPDATE',
                 [$opnameId]
             )->getResultArray();
