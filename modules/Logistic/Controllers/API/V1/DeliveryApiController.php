@@ -20,7 +20,7 @@ class DeliveryApiController extends ApiController
     }
 
     /**
-     * GET /pharmacy/delivery-api
+     * GET /logistic/delivery-api
      *
      * Daftar dokumen pengiriman.
      */
@@ -55,7 +55,7 @@ class DeliveryApiController extends ApiController
     }
 
     /**
-     * GET /pharmacy/delivery-api/show/{id}
+     * GET /logistic/delivery-api/show/{id}
      *
      * Detail dokumen pengiriman.
      */
@@ -101,7 +101,7 @@ class DeliveryApiController extends ApiController
     }
 
     /**
-     * POST /pharmacy/delivery-api/create
+     * POST /logistic/delivery-api/create
      *
      * Membuat dokumen pengiriman berstatus draft.
      */
@@ -157,7 +157,7 @@ class DeliveryApiController extends ApiController
     }
 
     /**
-     * POST /pharmacy/delivery-api/post/{id}
+     * POST /logistic/delivery-api/post/{id}
      *
      * Memposting pengiriman dan mengurangi stok batch.
      */
