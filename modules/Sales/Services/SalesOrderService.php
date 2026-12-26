@@ -98,6 +98,13 @@ final class SalesOrderService
         if ($number === '' || strlen($number) > 50 || $customerId < 1 || $locationId < 1 || !is_array($items) || count($items) < 1) {
             throw new \InvalidArgumentException('Nomor, pelanggan, lokasi, dan minimal satu item wajib diisi.');
         }
+        $customer = $this->db->table('customers')->where('id', $customerId)->where('is_active', 1)->get()->getRowArray();
+        if (!$customer) throw new \InvalidArgumentException('Pelanggan tidak ditemukan atau tidak aktif.');
+        $location = $this->db->table('inventory_locations')
+            ->where('id', $locationId)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->where('is_active', 1)->get()->getRowArray();
+        if (!$location) throw new \InvalidArgumentException('Lokasi stok tidak aktif atau bukan milik unit aktif.');
+
         $now = date('Y-m-d H:i:s');
         $this->db->transBegin();
         try {
@@ -114,6 +121,13 @@ final class SalesOrderService
                 $discount = (float) ($item['discount_amount'] ?? 0);
                 if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || $discount < 0 || $discount > $qty * $price) {
                     throw new \InvalidArgumentException('Item Sales Order tidak valid.');
+                }
+                $product = $this->db->table('products')->where('id', $productId)->where('is_active', 1)->get()->getRowArray();
+                if (!$product) throw new \InvalidArgumentException('Produk tidak ditemukan atau tidak aktif: ' . $productId);
+                $productUnit = $this->db->table('product_units')->where('product_id', $productId)
+                    ->where('unit_id', $unitId)->where('is_active', 1)->get()->getRowArray();
+                if (!$productUnit && (int) ($product['unit_id'] ?? 0) !== $unitId) {
+                    throw new \InvalidArgumentException('Satuan tidak valid untuk produk: ' . $productId);
                 }
                 $line = round($qty * $price - $discount, 2);
                 $subtotal += $line;
