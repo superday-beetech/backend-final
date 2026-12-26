@@ -14,5 +14,6 @@ class DynamicRouter extends DynamicRouterBase
 
     protected array $customActions = [
         'SalesOrderApiController' => ['approve', 'reject', 'cancel'],
+        'SalesFulfillmentApiController' => ['create'],
     ];
 }
