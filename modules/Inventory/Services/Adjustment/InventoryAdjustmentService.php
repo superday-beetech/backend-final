@@ -228,6 +228,10 @@ final class InventoryAdjustmentService
             if (isset($identities[$identity])) {
                 throw new InvalidArgumentException('Produk/batch yang sama tidak boleh diinput lebih dari sekali dalam satu dokumen.');
             }
+            $normalizedQuantity = round($quantity, 3);
+            if ($normalizedQuantity <= 0) {
+                throw new InvalidArgumentException('Kuantitas penyesuaian minimal 0,001.');
+            }
             $identities[$identity] = true;
 
             $normalized[] = [
@@ -236,7 +240,7 @@ final class InventoryAdjustmentService
                 'serial_number' => $tracking === 'serial' ? $serialNumber : null,
                 'tracking_method' => $tracking,
                 'direction' => $direction,
-                'quantity' => round($quantity, 3),
+                'quantity' => $normalizedQuantity,
                 'unit_cost' => $unitCost,
                 'notes' => trim((string) ($item['notes'] ?? '')) ?: null,
             ];
