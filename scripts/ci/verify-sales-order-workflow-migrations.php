@@ -112,6 +112,80 @@ if ($triggerCount !== 2) {
     throw new RuntimeException('Customer payment allocation validation triggers were not recreated.');
 }
 
+// Exercise the new Sales Invoice target through the real MySQL allocation trigger.
+// All fixture rows are rolled back so the CI database remains unchanged.
+$customer = $apps->table('customers')
+    ->where('organization_id', 2)
+    ->where('is_active', 1)
+    ->get()->getRowArray();
+if (!$customer) {
+    throw new RuntimeException('Sales migration smoke test requires an active organization customer fixture.');
+}
+$testToken = strtoupper(bin2hex(random_bytes(5)));
+$now = date('Y-m-d H:i:s');
+$apps->transBegin();
+try {
+    $apps->table('sales_invoices')->insert([
+        'organization_id' => 2,
+        'organization_unit_id' => 3,
+        'sales_order_id' => 999999,
+        'sales_fulfillment_id' => 999999,
+        'invoice_number' => 'CI-SI-' . $testToken,
+        'customer_id' => (int) $customer['id'],
+        'invoice_date' => date('Y-m-d'),
+        'status' => 'unpaid',
+        'subtotal' => 1,
+        'discount_amount' => 0,
+        'tax_amount' => 0,
+        'total_amount' => 1,
+        'paid_amount' => 0,
+        'created_by' => 1,
+        'created_at' => $now,
+        'updated_at' => $now,
+    ]);
+    $testInvoiceId = (int) $apps->insertID();
+    $apps->table('customer_payments')->insert([
+        'payment_number' => 'CI-CP-' . $testToken,
+        'customer_id' => (int) $customer['id'],
+        'sales_invoice_id' => $testInvoiceId,
+        'payment_date' => date('Y-m-d'),
+        'amount' => 1,
+        'payment_method' => 'cash',
+        'reference_number' => 'CI-SALES-INVOICE-ALLOCATION',
+        'created_by' => 1,
+        'created_at' => $now,
+        'updated_at' => $now,
+        'organization_id' => 2,
+        'organization_unit_id' => 3,
+        'idempotency_key' => 'CI-' . $testToken,
+    ]);
+    $testPaymentId = (int) $apps->insertID();
+    $apps->table('customer_payment_allocations')->insert([
+        'customer_payment_id' => $testPaymentId,
+        'sale_id' => null,
+        'distribution_order_id' => null,
+        'sales_invoice_id' => $testInvoiceId,
+        'allocated_amount' => 1,
+        'allocation_date' => date('Y-m-d'),
+        'created_by' => 1,
+        'organization_id' => 2,
+        'organization_unit_id' => 3,
+        'created_at' => $now,
+        'updated_at' => $now,
+    ]);
+    $target = $apps->table('customer_payment_allocations')
+        ->select('target_type, target_id')
+        ->where('customer_payment_id', $testPaymentId)
+        ->get()->getRowArray();
+    if (($target['target_type'] ?? null) !== 'sales_invoice' || (int) ($target['target_id'] ?? 0) !== $testInvoiceId) {
+        throw new RuntimeException('Sales Invoice payment allocation generated target is incorrect.');
+    }
+    $apps->transRollback();
+} catch (Throwable $e) {
+    $apps->transRollback();
+    throw $e;
+}
+
 $afterPayments = (int) $apps->table('customer_payments')->countAllResults();
 $afterAllocations = (int) $apps->table('customer_payment_allocations')->countAllResults();
 if ($afterPayments !== $beforePayments || $afterAllocations !== $beforeAllocations) {
