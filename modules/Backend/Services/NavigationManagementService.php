@@ -67,6 +67,10 @@ final class NavigationManagementService
         $title = trim($this->stringValue($input['title'] ?? '', 'Judul menu'));
         $url = trim($this->stringValue($input['url'] ?? '', 'URL menu'));
         $icon = trim($this->stringValue($input['icon'] ?? '', 'Ikon menu'));
+        $componentKeyProvided = array_key_exists('component_key', $input);
+        $componentKey = $componentKeyProvided && $input['component_key'] !== null
+            ? trim($this->stringValue($input['component_key'], 'Komponen menu'))
+            : null;
 
         $parentId = $this->nonNegativeId($input['parent_id'] ?? 0, 'Parent menu');
         $position = $this->stringValue($input['position'] ?? 'sidebar', 'Posisi menu');
@@ -91,6 +95,12 @@ final class NavigationManagementService
         if (mb_strlen($url) > 255 || mb_strlen($icon) > 50) {
             throw new InvalidArgumentException('URL maksimal 255 karakter dan ikon maksimal 50 karakter.');
         }
+        if ($componentKey !== null && (
+            mb_strlen($componentKey) > 160
+            || ($componentKey !== '' && preg_match('/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/', $componentKey) !== 1)
+        )) {
+            throw new InvalidArgumentException('Komponen menu harus berupa key modul/view yang valid dan maksimal 160 karakter.');
+        }
 
         $this->assertGroupsExist($groups);
         if ($groups === []) {
@@ -113,6 +123,7 @@ final class NavigationManagementService
                 'title'     => $title,
                 'url'       => $url,
                 'icon'      => $icon,
+                'component_key' => $componentKeyProvided ? ($componentKey !== '' ? $componentKey : null) : null,
                 'parent_id' => $parentId,
                 'position'  => $position,
                 'section'   => $section,
@@ -146,6 +157,10 @@ final class NavigationManagementService
 
                 if (! $existing) {
                     throw new InvalidArgumentException('Menu tidak ditemukan.');
+                }
+
+                if (!$componentKeyProvided) {
+                    unset($data['component_key']);
                 }
 
                 $scopeChanged = $existing['position'] !== $position
