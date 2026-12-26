@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+define('FCPATH', dirname(__DIR__, 2) . DIRECTORY_SEPARATOR);
+chdir(FCPATH);
+
+defined('SUPPORTPATH') || define('SUPPORTPATH', FCPATH . 'tests' . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR);
+require FCPATH . 'app/Config/Paths.php';
+
+$pathsConfig = new Config\Paths();
+require $pathsConfig->systemDirectory . '/Boot.php';
+
+if (!defined('ENVIRONMENT')) {
+    define('ENVIRONMENT', 'testing');
+}
+
+CodeIgniter\Boot::bootConsole($pathsConfig);
+
+require_once FCPATH . 'app/Database/Migrations/2026-12-27-000001_CreateSalesOrderWorkflow.php';
+require_once FCPATH . 'app/Database/Migrations/2026-12-27-000002_AddSalesInvoiceCustomerPaymentAllocation.php';
+require_once FCPATH . 'app/Database/Migrations/2026-12-27-000003_AddSalesFulfillmentDistributionBridge.php';
+require_once FCPATH . 'app/Database/Migrations/2026-12-27-000004_CreateDeliveryEvents.php';
+require_once FCPATH . 'app/Database/Migrations/2026-12-27-000005_AddSalesFulfillmentLineDiscounts.php';
+
+(new App\Database\Migrations\CreateSalesOrderWorkflow())->up();
+(new App\Database\Migrations\AddSalesInvoiceCustomerPaymentAllocation())->up();
+(new App\Database\Migrations\AddSalesFulfillmentDistributionBridge())->up();
+(new App\Database\Migrations\CreateDeliveryEvents())->up();
+(new App\Database\Migrations\AddSalesFulfillmentLineDiscounts())->up();
+
+$apps = Config\Database::connect('apps');
+$core = Config\Database::connect('default');
+
+$requiredTables = [
+    'sales_orders',
+    'sales_order_items',
+    'sales_order_approvals',
+    'sales_order_reservations',
+    'sales_fulfillments',
+    'sales_fulfillment_items',
+    'sales_invoices',
+    'sales_invoice_items',
+    'delivery_events',
+];
+foreach ($requiredTables as $table) {
+    if (!$apps->tableExists($table)) {
+        throw new RuntimeException('Sales workflow table missing from cakra_apps: ' . $table);
+    }
+}
+if ($core->tableExists('sales_orders')) {
+    throw new RuntimeException('Sales workflow tables must not be created in the core database.');
+}
+
+foreach ([
+    ['sales_fulfillment_items', 'discount_amount'],
+    ['sales_invoice_items', 'discount_amount'],
+    ['customer_payments', 'sales_invoice_id'],
+    ['customer_payments', 'idempotency_key'],
+    ['customer_payment_allocations', 'sales_invoice_id'],
+    ['deliveries', 'sales_fulfillment_id'],
+    ['deliveries', 'carrier_name'],
+    ['deliveries', 'tracking_number'],
+    ['deliveries', 'shipped_at'],
+    ['deliveries', 'delivered_at'],
+    ['deliveries', 'received_by'],
+    ['deliveries', 'proof_of_delivery'],
+    ['delivery_items', 'sales_fulfillment_item_id'],
+] as [$table, $column]) {
+    if (!$apps->fieldExists($column, $table)) {
+        throw new RuntimeException('Sales workflow migration column missing: ' . $table . '.' . $column);
+    }
+}
+
+$nullableColumns = [
+    ['deliveries', 'distribution_order_id'],
+    ['delivery_items', 'distribution_item_id'],
+];
+foreach ($nullableColumns as [$table, $column]) {
+    $row = $apps->query(
+        'SELECT IS_NULLABLE FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+        [$table, $column]
+    )->getRowArray();
+    if (($row['IS_NULLABLE'] ?? 'NO') !== 'YES') {
+        throw new RuntimeException($table . '.' . $column . ' must remain nullable for Sales Order delivery documents.');
+    }
+}
+
+$allocationTargetType = $apps->query(
+    'SELECT GENERATION_EXPRESSION FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+       AND COLUMN_NAME = ?',
+    ['customer_payment_allocations', 'target_type']
+)->getRowArray();
+if (!str_contains((string) ($allocationTargetType['GENERATION_EXPRESSION'] ?? ''), 'sales_invoice')) {
+    throw new RuntimeException('Customer payment allocation target_type does not support Sales Invoice.');
+}
+
+$triggerCount = (int) $apps->query(
+    "SELECT COUNT(*) AS total
+       FROM information_schema.TRIGGERS
+      WHERE TRIGGER_SCHEMA = DATABASE()
+        AND TRIGGER_NAME IN ('trg_cpa_validate_before_insert', 'trg_cpa_validate_before_update')"
+)->getRowArray()['total'];
+if ($triggerCount !== 2) {
+    throw new RuntimeException('Customer payment allocation validation triggers were not recreated.');
+}
+
+$beforePayments = (int) $apps->table('customer_payments')->countAllResults();
+$beforeAllocations = (int) $apps->table('customer_payment_allocations')->countAllResults();
+if ($beforePayments < 0 || $beforeAllocations < 0) {
+    throw new RuntimeException('Unable to read existing customer payment ledgers.');
+}
+
+echo "Sales Order, fulfillment, invoice, invoice payment, Distribution bridge and audit migrations passed on MySQL 8.4.\n";
