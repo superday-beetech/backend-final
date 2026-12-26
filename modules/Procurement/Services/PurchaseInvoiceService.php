@@ -1591,13 +1591,17 @@ final class PurchaseInvoiceService
 
     private function transaction(callable $callback): mixed
     {
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi purchase invoice.');
+        }
         try {
             $result = $callback();
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException('Transaksi database gagal.');
             }
-            $this->db->transCommit();
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal melakukan commit transaksi purchase invoice.');
+            }
             return $result;
         } catch (Throwable $e) {
             $this->db->transRollback();
