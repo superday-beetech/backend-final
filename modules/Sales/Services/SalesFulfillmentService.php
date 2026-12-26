@@ -171,6 +171,10 @@ final class SalesFulfillmentService
                 $discountAllocated = '0.00';
                 $policy = $this->db->table('product_inventory_settings')
                     ->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
+                if ((int) ($policy['stock_managed'] ?? 1) === 1
+                    && strtolower((string) ($policy['tracking_method'] ?? 'none')) === 'serial') {
+                    throw new RuntimeException('Produk berseri tidak dapat dipenuhi tanpa alokasi serial yang tervalidasi.');
+                }
                 if ((int) ($policy['stock_managed'] ?? 1) !== 1) {
                     $this->db->table('sales_fulfillment_items')->insert([
                         'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
