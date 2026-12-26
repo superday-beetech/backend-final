@@ -34,8 +34,9 @@ final class SalesInvoiceService
     {
         $t = $this->tenant();
         $builder = $this->db->table('sales_invoices si')
-            ->select('si.*, so.order_number')
+            ->select('si.*, so.order_number, c.name AS customer_name')
             ->join('sales_orders so', 'so.id=si.sales_order_id AND so.organization_id=si.organization_id AND so.organization_unit_id=si.organization_unit_id')
+            ->join('customers c', 'c.id=si.customer_id AND (c.organization_id IS NULL OR c.organization_id=si.organization_id)', 'left')
             ->where('si.organization_id', $t['organization_id'])
             ->where('si.organization_unit_id', $t['organization_unit_id']);
         if (!empty($filters['status'])) $builder->where('si.status', $filters['status']);
@@ -63,13 +64,18 @@ final class SalesInvoiceService
     public function detail(int $id): ?array
     {
         $t = $this->tenant();
-        $invoice = $this->db->table('sales_invoices')
-            ->where('id', $id)->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+        $invoice = $this->db->table('sales_invoices si')
+            ->select('si.*, c.name AS customer_name, so.order_number')
+            ->join('customers c', 'c.id=si.customer_id AND (c.organization_id IS NULL OR c.organization_id=si.organization_id)', 'left')
+            ->join('sales_orders so', 'so.id=si.sales_order_id AND so.organization_id=si.organization_id AND so.organization_unit_id=si.organization_unit_id', 'left')
+            ->where('si.id', $id)->where('si.organization_id', $t['organization_id'])
+            ->where('si.organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
         if (!$invoice) return null;
-        $invoice['items'] = $this->db->table('sales_invoice_items')
-            ->where('sales_invoice_id', $id)->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+        $invoice['items'] = $this->db->table('sales_invoice_items sii')
+            ->select('sii.*, p.name AS product_name, p.sku AS sku')
+            ->join('products p', 'p.id=sii.product_id', 'left')
+            ->where('sii.sales_invoice_id', $id)->where('sii.organization_id', $t['organization_id'])
+            ->where('sii.organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
         $invoice['payments'] = $this->db->table('customer_payment_allocations cpa')
             ->select('cpa.*, cp.payment_number, cp.payment_date, cp.payment_method')
             ->join('customer_payments cp', 'cp.id=cpa.customer_payment_id AND cp.organization_id=cpa.organization_id AND cp.organization_unit_id=cpa.organization_unit_id')
