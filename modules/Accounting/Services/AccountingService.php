@@ -562,6 +562,75 @@ final class AccountingService
      * captured by the delivery service. Source document and journal share
      * the caller's transaction.
      */
+    /**
+     * Post a Sales Order invoice. Fulfillment has already relieved inventory;
+     * this journal recognizes receivable, revenue, output tax and the matching COGS.
+     */
+    public function postSalesInvoice(
+        int $invoiceId,
+        string $invoiceNumber,
+        string $invoiceDate,
+        int $customerId,
+        string $netRevenue,
+        string $taxAmount,
+        string $cogsAmount,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $revenue = $this->money($netRevenue);
+        $tax = $this->money($taxAmount);
+        $cogs = $this->money($cogsAmount);
+        $receivable = bcadd($revenue, $tax, self::MONEY_SCALE);
+
+        if (
+            $invoiceId < 1 || $customerId < 1 || $userId < 1
+            || bccomp($revenue, '0.00', self::MONEY_SCALE) <= 0
+            || bccomp($tax, '0.00', self::MONEY_SCALE) < 0
+            || bccomp($cogs, '0.00', self::MONEY_SCALE) < 0
+        ) {
+            throw DomainException::validation('Nilai Sales Invoice tidak valid untuk jurnal.');
+        }
+
+        $invoice = $this->db->query(
+            'SELECT id, customer_id, status, total_amount
+               FROM sales_invoices
+              WHERE id = ? AND organization_id = ? AND organization_unit_id = ?
+              FOR UPDATE',
+            [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        if (!$invoice || (int) $invoice['customer_id'] !== $customerId) {
+            throw DomainException::notFound('Sales Invoice tidak ditemukan pada tenant aktif.');
+        }
+        if (bccomp($this->money($invoice['total_amount']), $receivable, self::MONEY_SCALE) !== 0) {
+            throw DomainException::conflict('Nilai jurnal tidak sama dengan total Sales Invoice.');
+        }
+
+        $lines = [
+            $this->line($this->accountId('accounts_receivable', $tenant), $receivable, '0.00', 'Piutang Sales Invoice ' . $invoiceNumber, 'customer', $customerId),
+            $this->line($this->accountId('sales_revenue', $tenant), '0.00', $revenue, 'Pendapatan Sales Invoice ' . $invoiceNumber),
+        ];
+        if (bccomp($tax, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line($this->accountId('output_tax', $tenant), '0.00', $tax, 'Pajak keluaran Sales Invoice ' . $invoiceNumber);
+        }
+        if (bccomp($cogs, '0.00', self::MONEY_SCALE) > 0) {
+            $lines[] = $this->line($this->accountId('cogs', $tenant), $cogs, '0.00', 'HPP Sales Invoice ' . $invoiceNumber);
+            $lines[] = $this->line($this->accountId('inventory_asset', $tenant), '0.00', $cogs, 'Pengurangan persediaan Sales Invoice ' . $invoiceNumber);
+        }
+
+        return $this->postJournal(
+            'sales_invoice',
+            $invoiceId,
+            'sales_invoice_post',
+            $invoiceNumber,
+            substr($invoiceDate, 0, 10),
+            'Pengakuan piutang, pendapatan dan HPP ' . $invoiceNumber,
+            $lines,
+            $userId,
+            $tenant
+        );
+    }
+
     public function postDistributionDelivery(
         int $deliveryId,
         string $deliveryNumber,
