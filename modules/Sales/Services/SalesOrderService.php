@@ -285,6 +285,9 @@ final class SalesOrderService
             if ((int) ($policy['stock_managed'] ?? 1) !== 1) {
                 continue;
             }
+            if (strtolower((string) ($policy['tracking_method'] ?? 'none')) === 'serial') {
+                throw new \\RuntimeException('Produk berseri membutuhkan pemilihan nomor serial pada tahap pesanan; reservasi otomatis Sales Order dihentikan agar identitas serial tidak hilang.');
+            }
             $issueStrategy = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
             if ($issueStrategy === 'manual') {
                 throw new \RuntimeException('Produk ini membutuhkan alokasi batch manual. Pilih strategi FIFO atau FEFO sebelum menyetujui Sales Order.');
