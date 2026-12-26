@@ -79,6 +79,9 @@ final class InventoryBalanceService
     ): void {
         $this->assertIdentity($organizationId, $unitId, $locationId, $productId, $batchId);
         $this->assertNonNegative($quantity, $unitCost);
+        if (round($quantity, 3) <= 0) {
+            throw new InvalidArgumentException('Kuantitas penerimaan inventory minimal 0,001.');
+        }
 
         $quantity = round($quantity, 3);
         $cost = round($unitCost, 6);
