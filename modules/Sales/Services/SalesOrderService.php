@@ -286,7 +286,7 @@ final class SalesOrderService
                 continue;
             }
             if (strtolower((string) ($policy['tracking_method'] ?? 'none')) === 'serial') {
-                throw new \\RuntimeException('Produk berseri membutuhkan pemilihan nomor serial pada tahap pesanan; reservasi otomatis Sales Order dihentikan agar identitas serial tidak hilang.');
+                throw new \RuntimeException('Produk berseri membutuhkan pemilihan nomor serial pada tahap pesanan; reservasi otomatis Sales Order dihentikan agar identitas serial tidak hilang.');
             }
             $issueStrategy = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
             if ($issueStrategy === 'manual') {
