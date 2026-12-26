@@ -169,6 +169,24 @@ final class SalesFulfillmentService
                     : bcdiv(bcmul((string) $item['discount_amount'], number_format($qty, 3, '.', ''), 4), (string) $item['quantity'], 2);
                 if (bccomp($itemDiscountForThis, $itemDiscountRemaining, 2) > 0) $itemDiscountForThis = $itemDiscountRemaining;
                 $discountAllocated = '0.00';
+                $policy = $this->db->table('product_inventory_settings')
+                    ->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
+                if ((int) ($policy['stock_managed'] ?? 1) !== 1) {
+                    $this->db->table('sales_fulfillment_items')->insert([
+                        'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
+                        'sales_fulfillment_id' => $fulfillmentId, 'sales_order_item_id' => $itemId,
+                        'product_id' => $item['product_id'], 'batch_id' => null,
+                        'quantity' => $qty, 'unit_price' => $item['unit_price'],
+                        'discount_amount' => $itemDiscountForThis, 'created_at' => $now,
+                    ]);
+                    $this->db->table('sales_order_items')->where('id', $itemId)->update([
+                        'fulfilled_quantity' => (float) $item['fulfilled_quantity'] + $qty, 'updated_at' => $now,
+                    ]);
+                    $grossLines = bcadd($grossLines, number_format($qty * (float) $item['unit_price'], 2, '.', ''), 2);
+                    $itemDiscountTotal = bcadd($itemDiscountTotal, $itemDiscountForThis, 2);
+                    $fulfilledAny = true;
+                    continue;
+                }
                 $reservations = $this->db->query(
                     "SELECT r.*, b.quantity_on_hand, b.quantity_reserved, b.quantity_available, b.unit_cost
                      FROM sales_order_reservations r
@@ -185,7 +203,6 @@ final class SalesFulfillmentService
                     $take = min($left, $availableReserved);
                     if ($take <= 0) continue;
 
-                    $policy = $this->db->table('product_inventory_settings')->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
                     $costMethod = strtolower((string) ($policy['costing_method'] ?? 'fifo'));
                     $issue = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
                     if (!in_array($costMethod, ['fifo', 'weighted_average'], true)) $costMethod = 'fifo';
