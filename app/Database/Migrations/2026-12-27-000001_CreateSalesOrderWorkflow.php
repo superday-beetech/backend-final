@@ -43,7 +43,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_order_customer (organization_id, organization_unit_id, customer_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_order_items (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_order_items (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -63,7 +63,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_order_item_product (organization_id, organization_unit_id, product_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_order_approvals (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_order_approvals (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -76,7 +76,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_order_approval_history (organization_id, organization_unit_id, sales_order_id, id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_order_reservations (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_order_reservations (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -97,7 +97,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_reservation_balance (inventory_balance_id, status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_fulfillments (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_fulfillments (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -116,7 +116,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_fulfillment_order (organization_id, organization_unit_id, sales_order_id, id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_fulfillment_items (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_fulfillment_items (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -132,7 +132,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_fulfillment_item_order (organization_id, organization_unit_id, sales_order_item_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_invoices (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_invoices (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -157,7 +157,7 @@ final class CreateSalesOrderWorkflow extends Migration
             KEY idx_sales_invoice_customer (organization_id, organization_unit_id, customer_id, invoice_date)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_invoice_items (
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_invoice_items (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -187,7 +187,7 @@ final class CreateSalesOrderWorkflow extends Migration
             'sales_order_items',
             'sales_orders',
         ] as $table) {
-            $this->db->query('DROP TABLE IF EXISTS ' . $table);
+            $apps->query('DROP TABLE IF EXISTS ' . $table);
         }
     }
 }
