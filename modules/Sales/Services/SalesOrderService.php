@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Sales\Services;
+
+use Config\Database;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\OrganizationContextService;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Sales Order workflow. POS remains independent and continues using SalesService.
+ * All mutations are tenant-scoped and serialized by row locks.
+ */
+final class SalesOrderService
+{
+    private $db;
+    private ?array $tenant = null;
+
+    public function __construct()
+    {
+        $config = config(DatabaseConnect::class);
+        $this->db = Database::connect($config->con);
+    }
+
+    private function tenant(): array
+    {
+        if ($this->tenant !== null) {
+            return $this->tenant;
+        }
+
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) {
+            throw new RuntimeException('Autentikasi diperlukan.');
+        }
+
+        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+        $unitId = (int) ($context['unit']['id'] ?? 0);
+        if ($organizationId < 1 || $unitId < 1) {
+            throw new RuntimeException('Organisasi dan unit aktif wajib dipilih.');
+        }
+
+        return $this->tenant = [
+            'organization_id' => $organizationId,
+            'organization_unit_id' => $unitId,
+            'user_id' => $userId,
+        ];
+    }
+
+    public function list(array $filters = []): array
+    {
+        $t = $this->tenant();
+        $builder = $this->db->table('sales_orders')
+            ->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id']);
+        if (!empty($filters['status'])) {
+            $builder->where('status', $filters['status']);
+        }
+        if (!empty($filters['search'])) {
+            $builder->groupStart()
+                ->like('order_number', $filters['search'])
+                ->orLike('notes', $filters['search'])
+                ->groupEnd();
+        }
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
+        $total = (clone $builder)->countAllResults();
+        $rows = $builder->orderBy('id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        return ['items' => $rows, 'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)]];
+    }
+
+    public function detail(int $id): ?array
+    {
+        $t = $this->tenant();
+        $order = $this->db->table('sales_orders')
+            ->where('id', $id)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+        if (!$order) return null;
+        $order['items'] = $this->db->table('sales_order_items')
+            ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+        $order['approvals'] = $this->db->table('sales_order_approvals')
+            ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->orderBy('id', 'ASC')->get()->getResultArray();
+        return $order;
+    }
+
+    public function create(array $data): int
+    {
+        $t = $this->tenant();
+        $items = $data['items'] ?? [];
+        $number = trim((string) ($data['order_number'] ?? ''));
+        $customerId = (int) ($data['customer_id'] ?? 0);
+        $locationId = (int) ($data['location_id'] ?? 0);
+        if ($number === '' || strlen($number) > 50 || $customerId < 1 || $locationId < 1 || !is_array($items) || count($items) < 1) {
+            throw new \InvalidArgumentException('Nomor, pelanggan, lokasi, dan minimal satu item wajib diisi.');
+        }
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            $duplicate = $this->db->table('sales_orders')->where('organization_id', $t['organization_id'])
+                ->where('organization_unit_id', $t['organization_unit_id'])->where('order_number', $number)->countAllResults();
+            if ($duplicate) throw new \InvalidArgumentException('Nomor Sales Order sudah digunakan.');
+            $subtotal = 0.0;
+            $normalized = [];
+            foreach ($items as $item) {
+                $productId = (int) ($item['product_id'] ?? 0);
+                $unitId = (int) ($item['unit_id'] ?? 0);
+                $qty = (float) ($item['quantity'] ?? 0);
+                $price = (float) ($item['unit_price'] ?? 0);
+                $discount = (float) ($item['discount_amount'] ?? 0);
+                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || $discount < 0 || $discount > $qty * $price) {
+                    throw new \InvalidArgumentException('Item Sales Order tidak valid.');
+                }
+                $line = round($qty * $price - $discount, 2);
+                $subtotal += $line;
+                $normalized[] = ['product_id'=>$productId,'unit_id'=>$unitId,'quantity'=>$qty,'unit_price'=>$price,'discount_amount'=>$discount,'subtotal'=>$line,'notes'=>$item['notes'] ?? null,'created_at'=>$now,'updated_at'=>$now];
+            }
+            $headerDiscount = (float) ($data['discount_amount'] ?? 0);
+            $tax = (float) ($data['tax_amount'] ?? 0);
+            if ($headerDiscount < 0 || $tax < 0 || $headerDiscount > $subtotal) throw new \InvalidArgumentException('Diskon atau pajak tidak valid.');
+            $header = [
+                'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
+                'order_number'=>$number,'customer_id'=>$customerId,'location_id'=>$locationId,
+                'order_date'=>$data['order_date'] ?? date('Y-m-d'),'requested_delivery_date'=>$data['requested_delivery_date'] ?? null,
+                'status'=>'draft','subtotal'=>$subtotal,'discount_amount'=>$headerDiscount,
+                'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$data['notes'] ?? null,
+                'created_by'=>$t['user_id'],'created_at'=>$now,'updated_at'=>$now,
+            ];
+            $this->db->table('sales_orders')->insert($header);
+            $id = (int) $this->db->insertID();
+            foreach ($normalized as &$row) {
+                $row['organization_id']=$t['organization_id']; $row['organization_unit_id']=$t['organization_unit_id']; $row['sales_order_id']=$id;
+            }
+            unset($row);
+            $this->db->table('sales_order_items')->insertBatch($normalized);
+            if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menyimpan Sales Order.');
+            $this->db->transCommit();
+            return $id;
+        } catch (Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function approve(int $id): void
+    {
+        $this->transition($id, 'approve', 'approved', null);
+        $this->reserve($id);
+    }
+
+    public function reject(int $id, string $reason): void
+    {
+        if (trim($reason) === '') throw new \InvalidArgumentException('Alasan penolakan wajib diisi.');
+        $this->transition($id, 'reject', 'rejected', $reason);
+    }
+
+    public function cancel(int $id, string $reason = ''): void
+    {
+        $t = $this->tenant();
+        $this->db->transBegin();
+        try {
+            $order = $this->lockOrder($id, $t);
+            if (!in_array($order['status'], ['draft','pending_approval','approved','partially_fulfilled'], true)) {
+                throw new \DomainException('Pesanan pada status ini tidak dapat dibatalkan.');
+            }
+            if (in_array($order['status'], ['approved','partially_fulfilled'], true)) $this->releaseReservations($id, $t);
+            $now = date('Y-m-d H:i:s');
+            $this->db->table('sales_orders')->where('id',$id)->update(['status'=>'cancelled','updated_by'=>$t['user_id'],'updated_at'=>$now]);
+            $this->db->table('sales_order_approvals')->insert(['organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],'sales_order_id'=>$id,'action'=>'cancel','actor_id'=>$t['user_id'],'notes'=>$reason,'created_at'=>$now]);
+            $this->db->transCommit();
+        } catch (Throwable $e) { $this->db->transRollback(); throw $e; }
+    }
+
+    private function transition(int $id, string $action, string $status, ?string $notes): void
+    {
+        $t=$this->tenant(); $this->db->transBegin();
+        try {
+            $order=$this->lockOrder($id,$t);
+            if ($order['status'] !== 'draft') throw new \DomainException('Hanya Sales Order draft yang dapat diproses persetujuannya.');
+            $now=date('Y-m-d H:i:s');
+            $changes=['status'=>$status,'updated_by'=>$t['user_id'],'updated_at'=>$now];
+            if ($action==='approve') {$changes['approved_by']=$t['user_id'];$changes['approved_at']=$now;}
+            else {$changes['rejected_by']=$t['user_id'];$changes['rejected_at']=$now;$changes['rejection_reason']=$notes;}
+            $this->db->table('sales_orders')->where('id',$id)->update($changes);
+            $this->db->table('sales_order_approvals')->insert(['organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],'sales_order_id'=>$id,'action'=>$action,'actor_id'=>$t['user_id'],'notes'=>$notes,'created_at'=>$now]);
+            $this->db->transCommit();
+        } catch(Throwable $e) {$this->db->transRollback();throw $e;}
+    }
+
+    private function reserve(int $id): void
+    {
+        $t=$this->tenant(); $this->db->transBegin();
+        try {
+            $order=$this->lockOrder($id,$t);
+            if ($order['status']!=='approved') throw new \DomainException('Reservasi hanya dapat dibuat untuk pesanan yang disetujui.');
+            $items=$this->db->table('sales_order_items')->where('sales_order_id',$id)->where('organization_id',$t['organization_id'])->where('organization_unit_id',$t['organization_unit_id'])->get()->getResultArray();
+            foreach($items as $item) {
+                $remaining=(float)$item['quantity'];
+                $balances=$this->db->query('SELECT id,location_id,product_id,batch_id,quantity_available FROM inventory_balances WHERE organization_id=? AND organization_unit_id=? AND location_id=? AND product_id=? AND quantity_available>0 ORDER BY id ASC FOR UPDATE',[$t['organization_id'],$t['organization_unit_id'],$order['location_id'],$item['product_id']])->getResultArray();
+                foreach($balances as $balance) {
+                    if($remaining<=0.000001) break;
+                    $take=min($remaining,(float)$balance['quantity_available']);
+                    if($take<=0) continue;
+                    $this->db->table('inventory_balances')->where('id',$balance['id'])->update([
+                        'quantity_reserved'=>(float)($this->db->table('inventory_balances')->select('quantity_reserved')->where('id',$balance['id'])->get()->getRow('quantity_reserved') ?? 0)+$take,
+                        'quantity_available'=>(float)$balance['quantity_available']-$take,'updated_at'=>date('Y-m-d H:i:s')
+                    ]);
+                    $this->db->table('sales_order_reservations')->insert([
+                        'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
+                        'sales_order_id'=>$id,'sales_order_item_id'=>$item['id'],'inventory_balance_id'=>$balance['id'],
+                        'location_id'=>$balance['location_id'],'product_id'=>$balance['product_id'],'batch_id'=>$balance['batch_id'],
+                        'reserved_quantity'=>$take,'created_at'=>date('Y-m-d H:i:s'),'updated_at'=>date('Y-m-d H:i:s')
+                    ]);
+                    $remaining-=$take;
+                }
+                if($remaining>0.000001) throw new \RuntimeException('Stok tersedia tidak mencukupi untuk seluruh pesanan. Persetujuan dibatalkan.');
+            }
+            $this->db->transCommit();
+        } catch(Throwable $e) {$this->db->transRollback();throw $e;}
+    }
+
+    private function releaseReservations(int $id,array $t): void
+    {
+        $rows=$this->db->query("SELECT r.*, b.quantity_reserved, b.quantity_on_hand FROM sales_order_reservations r JOIN inventory_balances b ON b.id=r.inventory_balance_id WHERE r.sales_order_id=? AND r.organization_id=? AND r.organization_unit_id=? AND r.status='active' FOR UPDATE",[$id,$t['organization_id'],$t['organization_unit_id']])->getResultArray();
+        foreach($rows as $row) {
+            $release=(float)$row['reserved_quantity']-(float)$row['fulfilled_quantity'];
+            if($release<=0) continue;
+            $this->db->table('inventory_balances')->where('id',$row['inventory_balance_id'])->update([
+                'quantity_reserved'=>max(0,(float)$row['quantity_reserved']-$release),
+                'quantity_available'=>(float)$row['quantity_on_hand']-max(0,(float)$row['quantity_reserved']-$release),
+                'updated_at'=>date('Y-m-d H:i:s')
+            ]);
+            $this->db->table('sales_order_reservations')->where('id',$row['id'])->update(['released_quantity'=>$release,'status'=>'released','updated_at'=>date('Y-m-d H:i:s')]);
+        }
+    }
+
+    private function lockOrder(int $id,array $t): array
+    {
+        $row=$this->db->query('SELECT * FROM sales_orders WHERE id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',[$id,$t['organization_id'],$t['organization_unit_id']])->getRowArray();
+        if(!$row) throw new \RuntimeException('Sales Order tidak ditemukan.');
+        return $row;
+    }
+}
