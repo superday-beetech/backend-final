@@ -302,6 +302,42 @@ final class SalesFulfillmentService
             return ['fulfillment_id' => $fulfillmentId, 'fulfillment_number' => $fulfillmentNumber, 'invoice_id' => $invoiceId, 'invoice_number' => $invoiceNumber, 'total_amount' => number_format($total, 2, '.', ''), 'cogs_amount' => $cogs, 'replayed' => false];
         } catch (Throwable $e) {
             $this->db->transRollback();
+
+            // Recover the committed winner when two identical requests race
+            // on the tenant-scoped unique idempotency key.
+            $winner = $this->db->table('sales_fulfillments')
+                ->where('organization_id', $t['organization_id'])
+                ->where('organization_unit_id', $t['organization_unit_id'])
+                ->where('idempotency_key', $key)->get()->getRowArray();
+            if ($winner !== null && (int) $winner['sales_order_id'] === $orderId) {
+                $savedRows = $this->db->table('sales_fulfillment_items')
+                    ->select('sales_order_item_id, SUM(quantity) AS quantity')
+                    ->where('sales_fulfillment_id', (int) $winner['id'])
+                    ->where('organization_id', $t['organization_id'])
+                    ->where('organization_unit_id', $t['organization_unit_id'])
+                    ->groupBy('sales_order_item_id')->get()->getResultArray();
+                $saved = [];
+                foreach ($savedRows as $savedRow) $saved[(int) $savedRow['sales_order_item_id']] = round((float) $savedRow['quantity'], 3);
+                ksort($saved);
+                ksort($quantities);
+                $same = count($saved) === count($quantities);
+                foreach ($quantities as $itemId => $quantity) {
+                    if (!isset($saved[$itemId]) || abs($saved[$itemId] - $quantity) > 0.000001) $same = false;
+                }
+                if ($same) {
+                    $invoice = $this->db->table('sales_invoices')->where('sales_fulfillment_id', $winner['id'])
+                        ->where('organization_id', $t['organization_id'])
+                        ->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+                    return [
+                        'fulfillment_id' => (int) $winner['id'],
+                        'fulfillment_number' => (string) $winner['fulfillment_number'],
+                        'invoice_id' => (int) ($invoice['id'] ?? 0),
+                        'invoice_number' => (string) ($invoice['invoice_number'] ?? ''),
+                        'replayed' => true,
+                    ];
+                }
+            }
+
             throw $e;
         }
     }
