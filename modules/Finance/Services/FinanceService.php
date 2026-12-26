@@ -831,13 +831,6 @@ class FinanceService
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
             }
-            $paymentNumber = service('DocumentNumberService')->next(
-                'customer_payment',
-                $locationCode,
-                $tenant['organization_id'],
-                $tenant['organization_unit_id']
-            );
-
             $customer = $this->db->table('customers')
                 ->where('id', $customerId)
                 ->groupStart()
@@ -873,6 +866,13 @@ class FinanceService
                     return (int) $existing['id'];
                 }
             }
+
+            $paymentNumber = service('DocumentNumberService')->next(
+                'customer_payment',
+                $locationCode,
+                $tenant['organization_id'],
+                $tenant['organization_unit_id']
+            );
 
             if ($orderId !== null) {
                 $order = $this->db->query(
