@@ -44,7 +44,20 @@ final class SalesInvoiceService
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $total = (clone $builder)->countAllResults();
         $items = $builder->orderBy('si.id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
-        return ['items' => $items, 'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)]];
+        $summary = $this->db->query(
+            "SELECT COALESCE(SUM(total_amount), 0) AS invoiced_total,
+                    COALESCE(SUM(paid_amount), 0) AS paid_total,
+                    COALESCE(SUM(total_amount - paid_amount), 0) AS outstanding_total,
+                    COALESCE(SUM(CASE WHEN status IN ('unpaid', 'partial') THEN 1 ELSE 0 END), 0) AS open_count
+               FROM sales_invoices
+              WHERE organization_id=? AND organization_unit_id=?",
+            [$t['organization_id'], $t['organization_unit_id']]
+        )->getRowArray();
+        return [
+            'items' => $items,
+            'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)],
+            'summary' => $summary ?? ['invoiced_total' => '0.00', 'paid_total' => '0.00', 'outstanding_total' => '0.00', 'open_count' => 0],
+        ];
     }
 
     public function detail(int $id): ?array
