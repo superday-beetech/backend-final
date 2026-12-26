@@ -49,9 +49,11 @@ final class SalesFulfillmentDeliveryApiController extends ApiController
             return $this->apiOk(['id' => $id], 'Dokumen Distribution/Delivery berhasil dibuat.', 201);
         } catch (\InvalidArgumentException $e) {
             return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
+        } catch (\RuntimeException $e) {
+            return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
         } catch (Throwable $e) {
             log_message('error', 'Sales fulfillment delivery create: ' . $e->getMessage());
-            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, $e->getMessage());
+            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, 'Gagal membuat dokumen pengiriman.');
         }
     }
 
@@ -81,9 +83,11 @@ final class SalesFulfillmentDeliveryApiController extends ApiController
             return $this->apiOk($this->service->updateStatus((int) $deliveryId, $action, $data), 'Status pengiriman berhasil diperbarui.');
         } catch (\InvalidArgumentException $e) {
             return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
+        } catch (\RuntimeException $e) {
+            return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
         } catch (Throwable $e) {
             log_message('error', 'Sales fulfillment delivery action: ' . $e->getMessage());
-            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, $e->getMessage());
+            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, 'Gagal memperbarui dokumen pengiriman.');
         }
     }
 }
