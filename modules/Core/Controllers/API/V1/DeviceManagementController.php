@@ -45,46 +45,192 @@ final class DeviceManagementController extends ApiController
 
     public function register(): ResponseInterface
     {
+        $db = null;
+        $transactionActive = false;
+
         try {
             $scope = $this->scope();
-            if ($scope instanceof ResponseInterface) return $scope;
+            if ($scope instanceof ResponseInterface) {
+                return $scope;
+            }
+
             $data = $this->getRequestData();
-            if (!is_array($data)) throw new InvalidArgumentException('Payload perangkat tidak valid.');
-            $allowed = ['device_key', 'device_name', 'device_type', 'platform', 'browser', 'capabilities', 'network'];
-            if (array_diff(array_keys($data), $allowed) !== []) throw new InvalidArgumentException('Payload memuat field yang tidak diizinkan.');
+            if (!is_array($data)) {
+                throw new InvalidArgumentException('Payload perangkat tidak valid.');
+            }
+
+            $allowed = [
+                'device_key',
+                'device_token',
+                'device_name',
+                'device_type',
+                'platform',
+                'browser',
+                'capabilities',
+                'network',
+            ];
+            if (array_diff(array_keys($data), $allowed) !== []) {
+                throw new InvalidArgumentException('Payload memuat field yang tidak diizinkan.');
+            }
+
             $hash = $this->keyHash($data['device_key'] ?? null);
-            $deviceToken = bin2hex(random_bytes(32));
-            $deviceTokenHash = hash('sha256', $deviceToken);
             $name = trim((string) ($data['device_name'] ?? ''));
             $type = (string) ($data['device_type'] ?? 'workstation');
-            if ($name === '' || mb_strlen($name) > 120) throw new InvalidArgumentException('Nama perangkat wajib diisi (maksimal 120 karakter).');
-            if (!in_array($type, self::TYPES, true)) throw new InvalidArgumentException('Jenis perangkat tidak valid.');
+            if ($name === '' || mb_strlen($name) > 120) {
+                throw new InvalidArgumentException('Nama perangkat wajib diisi (maksimal 120 karakter).');
+            }
+            if (!in_array($type, self::TYPES, true)) {
+                throw new InvalidArgumentException('Jenis perangkat tidak valid.');
+            }
+
+            $suppliedToken = $data['device_token'] ?? null;
+            if ($suppliedToken !== null && (
+                !is_string($suppliedToken)
+                || preg_match('/^[a-f0-9]{64}$/i', $suppliedToken) !== 1
+            )) {
+                throw new InvalidArgumentException('Token perangkat tidak valid.');
+            }
+
             $capabilities = $this->jsonArray($data['capabilities'] ?? []);
             $network = $this->jsonArray($data['network'] ?? []);
-            $db = Database::connect('apps');
+            $deviceToken = bin2hex(random_bytes(32));
+            $deviceTokenHash = hash('sha256', $deviceToken);
             $now = date('Y-m-d H:i:s');
             $clientIp = $this->clientIp();
+
+            $db = Database::connect('apps');
+            if (!$db->transBegin()) {
+                throw new \\RuntimeException('Transaksi pendaftaran perangkat gagal dimulai.');
+            }
+            $transactionActive = true;
+
+            // Unique key (organization_id, unit_id, device_key_hash) arbitrates
+            // simultaneous first registrations. Existing credentials are never overwritten.
             $db->query(
-                "INSERT INTO managed_devices (organization_id, unit_id, device_key_hash, device_token_hash, device_name, device_type, platform, browser, status, capabilities, network, current_ip, ip_last_seen_at, last_seen_at, created_by, created_at, updated_at)
+                "INSERT INTO managed_devices
+                    (organization_id, unit_id, device_key_hash, device_token_hash,
+                     device_name, device_type, platform, browser, status, capabilities,
+                     network, current_ip, ip_last_seen_at, last_seen_at, created_by,
+                     created_at, updated_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), device_token_hash = VALUES(device_token_hash), device_name = VALUES(device_name), device_type = VALUES(device_type), platform = VALUES(platform), browser = VALUES(browser), capabilities = VALUES(capabilities), network = VALUES(network), current_ip = VALUES(current_ip), ip_last_seen_at = VALUES(ip_last_seen_at), last_seen_at = VALUES(last_seen_at), updated_at = VALUES(updated_at)",
-                [$scope['organization_id'], $scope['unit_id'], $hash, $deviceTokenHash, $name, $type, mb_substr((string) ($data['platform'] ?? ''), 0, 120), mb_substr((string) ($data['browser'] ?? ''), 0, 120), json_encode($capabilities, JSON_THROW_ON_ERROR), json_encode($network, JSON_THROW_ON_ERROR), $clientIp, $now, $now, $scope['user_id'], $now, $now]
+                 ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
+                [
+                    $scope['organization_id'],
+                    $scope['unit_id'],
+                    $hash,
+                    $deviceTokenHash,
+                    $name,
+                    $type,
+                    mb_substr((string) ($data['platform'] ?? ''), 0, 120),
+                    mb_substr((string) ($data['browser'] ?? ''), 0, 120),
+                    json_encode($capabilities, JSON_THROW_ON_ERROR),
+                    json_encode($network, JSON_THROW_ON_ERROR),
+                    $clientIp,
+                    $now,
+                    $now,
+                    $scope['user_id'],
+                    $now,
+                    $now,
+                ]
             );
-            $row = $db->table('managed_devices')->where('organization_id', $scope['organization_id'])->where('unit_id', $scope['unit_id'])->where('device_key_hash', $hash)->get()->getRowArray();
-            if (!$row) throw new \RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
-            $db->table('managed_device_events')->insert([
+
+            $row = $db->query(
+                'SELECT * FROM managed_devices
+                 WHERE organization_id = ? AND unit_id = ? AND device_key_hash = ?
+                 FOR UPDATE',
+                [$scope['organization_id'], $scope['unit_id'], $hash]
+            )->getRowArray();
+
+            if (!$row) {
+                throw new \\RuntimeException('Perangkat gagal dimuat setelah pendaftaran.');
+            }
+
+            $isNewRegistration = hash_equals($deviceTokenHash, (string) $row['device_token_hash']);
+            if (!$isNewRegistration) {
+                $providedHash = is_string($suppliedToken)
+                    ? hash('sha256', strtolower($suppliedToken))
+                    : '';
+
+                if ($providedHash === '' || !hash_equals((string) $row['device_token_hash'], $providedHash)) {
+                    $db->transRollback();
+                    $transactionActive = false;
+                    return $this->apiFail(
+                        'Perangkat sudah terdaftar. Token lama wajib disertakan untuk memperbarui identitas terminal.',
+                        409
+                    );
+                }
+
+                $updated = $db->table('managed_devices')
+                    ->where('id', (int) $row['id'])
+                    ->where('organization_id', $scope['organization_id'])
+                    ->where('unit_id', $scope['unit_id'])
+                    ->update([
+                        'device_name' => $name,
+                        'device_type' => $type,
+                        'platform' => mb_substr((string) ($data['platform'] ?? ''), 0, 120),
+                        'browser' => mb_substr((string) ($data['browser'] ?? ''), 0, 120),
+                        'capabilities' => json_encode($capabilities, JSON_THROW_ON_ERROR),
+                        'network' => json_encode($network, JSON_THROW_ON_ERROR),
+                        'current_ip' => $clientIp,
+                        'ip_last_seen_at' => $now,
+                        'last_seen_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+
+                if ($updated === false) {
+                    throw new \\RuntimeException('Gagal memperbarui identitas perangkat.');
+                }
+
+                $row = array_merge($row, [
+                    'device_name' => $name,
+                    'device_type' => $type,
+                    'platform' => mb_substr((string) ($data['platform'] ?? ''), 0, 120),
+                    'browser' => mb_substr((string) ($data['browser'] ?? ''), 0, 120),
+                    'capabilities' => json_encode($capabilities, JSON_THROW_ON_ERROR),
+                    'network' => json_encode($network, JSON_THROW_ON_ERROR),
+                    'current_ip' => $clientIp,
+                    'ip_last_seen_at' => $now,
+                    'last_seen_at' => $now,
+                ]);
+                $deviceToken = '';
+            }
+
+            $eventInserted = $db->table('managed_device_events')->insert([
                 'device_id' => (int) $row['id'],
                 'organization_id' => $scope['organization_id'],
                 'unit_id' => $scope['unit_id'],
                 'actor_id' => $scope['user_id'],
-                'event_type' => 'registration_requested',
+                'event_type' => $isNewRegistration ? 'registration_requested' : 'registration_refreshed',
                 'to_status' => (string) $row['status'],
-                'metadata' => json_encode(['platform' => $data['platform'] ?? null, 'browser' => $data['browser'] ?? null], JSON_THROW_ON_ERROR),
+                'metadata' => json_encode([
+                    'platform' => $data['platform'] ?? null,
+                    'browser' => $data['browser'] ?? null,
+                ], JSON_THROW_ON_ERROR),
             ]);
-            return $this->apiOk($this->present($row) + ['device_token' => $deviceToken], 'Perangkat terdaftar. Persetujuan admin tetap diperlukan sebelum POS dapat digunakan.');
+
+            if (!$eventInserted || $db->transStatus() === false || !$db->transCommit()) {
+                throw new \\RuntimeException('Pendaftaran perangkat dan audit trail gagal disimpan.');
+            }
+            $transactionActive = false;
+
+            $response = $this->present($row);
+            if ($isNewRegistration) {
+                $response['device_token'] = $deviceToken;
+            }
+
+            return $this->apiOk(
+                $response,
+                'Perangkat terdaftar. Persetujuan admin tetap diperlukan sebelum POS dapat digunakan.'
+            );
         } catch (InvalidArgumentException $e) {
+            if ($db !== null && $transactionActive) {
+                $db->transRollback();
+            }
             return $this->apiFail($e->getMessage(), 422);
         } catch (Throwable $e) {
+            if ($db !== null && $transactionActive) {
+                $db->transRollback();
+            }
             log_message('error', '[DeviceManagementController::register] ' . $e->getMessage());
             return $this->apiFail('Pendaftaran perangkat gagal.', 500);
         }
