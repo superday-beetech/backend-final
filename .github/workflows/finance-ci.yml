@@ -106,6 +106,9 @@ jobs:
           echo "Cash transfer document prefix: [$cash_transfer_prefix]"
           test "$cash_transfer_prefix" = "CFT"
 
+      - name: Verify Sales Order, fulfillment, invoice and Distribution migrations on MySQL 8.4
+        run: php scripts/ci/verify-sales-order-workflow-migrations.php
+
       - name: Run generic inventory migration against MySQL 8.4
         run: php scripts/run-generalized-inventory-migration.php
 
