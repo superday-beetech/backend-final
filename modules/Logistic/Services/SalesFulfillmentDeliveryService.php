@@ -121,6 +121,18 @@ final class SalesFulfillmentDeliveryService
                     'created_at' => $now, 'updated_at' => $now,
                 ]);
             }
+            $this->db->table('delivery_events')->insert([
+                'organization_id' => $t['organization_id'],
+                'organization_unit_id' => $t['organization_unit_id'],
+                'delivery_id' => $deliveryId,
+                'action' => 'created',
+                'from_status' => null,
+                'to_status' => 'draft',
+                'actor_id' => $t['user_id'],
+                'notes' => $data['notes'] ?? null,
+                'metadata' => json_encode(['sales_fulfillment_id' => $fulfillmentId], JSON_THROW_ON_ERROR),
+                'created_at' => $now,
+            ]);
             if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menyimpan detail pengiriman.');
             $this->db->transCommit();
             return $deliveryId;
@@ -168,6 +180,22 @@ final class SalesFulfillmentDeliveryService
                 throw new \InvalidArgumentException('Aksi pengiriman tidak dikenal.');
             }
             $this->db->table('deliveries')->where('id', $deliveryId)->update($changes);
+            $this->db->table('delivery_events')->insert([
+                'organization_id' => $t['organization_id'],
+                'organization_unit_id' => $t['organization_unit_id'],
+                'delivery_id' => $deliveryId,
+                'action' => $action,
+                'from_status' => $delivery['status'],
+                'to_status' => $changes['status'],
+                'actor_id' => $t['user_id'],
+                'notes' => $action === 'deliver' ? ($data['proof_of_delivery'] ?? null) : ($data['notes'] ?? null),
+                'metadata' => json_encode([
+                    'carrier_name' => $changes['carrier_name'] ?? $delivery['carrier_name'] ?? null,
+                    'tracking_number' => $changes['tracking_number'] ?? $delivery['tracking_number'] ?? null,
+                    'received_by' => $changes['received_by'] ?? null,
+                ], JSON_THROW_ON_ERROR),
+                'created_at' => $now,
+            ]);
             if ($this->db->transStatus() === false) throw new RuntimeException('Gagal memperbarui status pengiriman.');
             $this->db->transCommit();
             return $this->db->table('deliveries')->where('id', $deliveryId)->get()->getRowArray() ?? [];
