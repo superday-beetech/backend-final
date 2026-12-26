@@ -397,7 +397,9 @@ class DeliveryService
 
         $now = date('Y-m-d H:i:s');
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi pengiriman.');
+        }
 
         try {
             // Kunci pesanan untuk mencegah proses pembuatan delivery
@@ -520,7 +522,9 @@ class DeliveryService
         );
         $now = date('Y-m-d H:i:s');
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi pengiriman.');
+        }
 
         try {
             $delivery = $this->db->query(
@@ -1078,6 +1082,8 @@ class DeliveryService
             );
         }
 
-        $this->db->transCommit();
+        if (!$this->db->transCommit()) {
+            throw new RuntimeException('Gagal melakukan commit transaksi pengiriman.');
+        }
     }
 }
