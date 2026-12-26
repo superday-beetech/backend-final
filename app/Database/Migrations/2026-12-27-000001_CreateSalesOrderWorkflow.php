@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class CreateSalesOrderWorkflow extends Migration
 {
     public function up(): void
     {
-        $this->db->query("CREATE TABLE IF NOT EXISTS sales_orders (
+        $apps = Database::connect('apps');
+        $apps->query("CREATE TABLE IF NOT EXISTS sales_orders (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -174,6 +176,7 @@ final class CreateSalesOrderWorkflow extends Migration
 
     public function down(): void
     {
+        $apps = Database::connect('apps');
         foreach ([
             'sales_invoice_items',
             'sales_invoices',
