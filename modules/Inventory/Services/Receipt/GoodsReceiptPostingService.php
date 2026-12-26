@@ -57,7 +57,9 @@ class GoodsReceiptPostingService
             throw DomainException::validation('ID dan alasan pembatalan Goods Receipt wajib diisi.');
         }
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $receiptRef = $this->db->table('goods_receipts')
                 ->select('id, purchase_order_id')
@@ -265,7 +267,9 @@ class GoodsReceiptPostingService
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException('Transaksi pembatalan Goods Receipt gagal.');
             }
-            $this->db->transCommit();
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan pembatalan Goods Receipt.');
+            }
             return ['receipt_id' => $receiptId, 'status' => 'cancelled'];
         } catch (Throwable $e) {
             $this->db->transRollback();
@@ -281,7 +285,9 @@ class GoodsReceiptPostingService
     ): array {
         $tenant = $this->tenant->current();
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Resolve parent PO without locking the child receipt first.
@@ -962,7 +968,9 @@ class GoodsReceiptPostingService
                 );
             }
 
-            $this->db->transCommit();
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan posting Goods Receipt.');
+            }
 
             // Notify the PO creator after the inventory/accounting transaction commits.
             $poCreatorId = (int) ($purchaseOrder['created_by'] ?? 0);
