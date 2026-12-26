@@ -157,11 +157,16 @@ final class SalesFulfillmentService
             $this->db->table('sales_fulfillments')->where('id', $fulfillmentId)->update(['fulfillment_number' => $fulfillmentNumber]);
 
             $orderItems = $this->db->query(
-                'SELECT * FROM sales_order_items WHERE sales_order_id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+                'SELECT * FROM sales_order_items WHERE sales_order_id=? AND organization_id=? AND organization_unit_id=? ORDER BY product_id ASC, id ASC FOR UPDATE',
                 [$orderId, $t['organization_id'], $t['organization_unit_id']]
             )->getResultArray();
             $byId = [];
             foreach ($orderItems as $item) $byId[(int) $item['id']] = $item;
+            uksort($quantities, static function (int $leftId, int $rightId) use ($byId): int {
+                $leftProduct = (int) ($byId[$leftId]['product_id'] ?? 0);
+                $rightProduct = (int) ($byId[$rightId]['product_id'] ?? 0);
+                return [$leftProduct, $leftId] <=> [$rightProduct, $rightId];
+            });
             $cogsPrecise = '0.000000';
             $grossLines = '0.00';
             $itemDiscountTotal = '0.00';
