@@ -353,7 +353,7 @@ final class SalesOrderService
 
     private function releaseReservations(int $id,array $t): void
     {
-        $rows=$this->db->query("SELECT r.*, b.quantity_reserved, b.quantity_on_hand FROM sales_order_reservations r JOIN inventory_balances b ON b.id=r.inventory_balance_id WHERE r.sales_order_id=? AND r.organization_id=? AND r.organization_unit_id=? AND r.status='active' FOR UPDATE",[$id,$t['organization_id'],$t['organization_unit_id']])->getResultArray();
+        $rows=$this->db->query("SELECT r.*, b.quantity_reserved, b.quantity_on_hand FROM sales_order_reservations r JOIN inventory_balances b ON b.id=r.inventory_balance_id WHERE r.sales_order_id=? AND r.organization_id=? AND r.organization_unit_id=? AND r.status='active' ORDER BY r.id ASC FOR UPDATE",[$id,$t['organization_id'],$t['organization_unit_id']])->getResultArray();
         foreach($rows as $row) {
             $release=(float)$row['reserved_quantity']-(float)$row['fulfilled_quantity'];
             if($release<=0) continue;
