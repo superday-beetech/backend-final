@@ -63,7 +63,9 @@ class DistributionService
 
         $now = date('Y-m-d H:i:s');
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi distribusi.');
+        }
 
         try {
             $customerId = (int) $data['customer_id'];
@@ -466,7 +468,9 @@ class DistributionService
             );
         }
 
-        $this->db->transCommit();
+        if (!$this->db->transCommit()) {
+            throw new RuntimeException('Gagal melakukan commit transaksi distribusi.');
+        }
     }
 
     private function validateDate(
