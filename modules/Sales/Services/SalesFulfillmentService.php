@@ -95,6 +95,24 @@ final class SalesFulfillmentService
                 if ((int) $existing['sales_order_id'] !== $orderId) {
                     throw new RuntimeException('Kunci idempotensi sudah digunakan untuk Sales Order lain.');
                 }
+                $savedRows = $this->db->table('sales_fulfillment_items')
+                    ->select('sales_order_item_id, SUM(quantity) AS quantity')
+                    ->where('sales_fulfillment_id', (int) $existing['id'])
+                    ->where('organization_id', $t['organization_id'])
+                    ->where('organization_unit_id', $t['organization_unit_id'])
+                    ->groupBy('sales_order_item_id')->get()->getResultArray();
+                $saved = [];
+                foreach ($savedRows as $savedRow) $saved[(int) $savedRow['sales_order_item_id']] = round((float) $savedRow['quantity'], 3);
+                ksort($saved);
+                ksort($quantities);
+                if (count($saved) !== count($quantities)) {
+                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload fulfillment yang berbeda.');
+                }
+                foreach ($quantities as $itemId => $quantity) {
+                    if (!isset($saved[$itemId]) || abs($saved[$itemId] - $quantity) > 0.000001) {
+                        throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload fulfillment yang berbeda.');
+                    }
+                }
                 $invoice = $this->db->table('sales_invoices')->where('sales_fulfillment_id', $existing['id'])
                     ->where('organization_id', $t['organization_id'])->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
                 $this->db->transCommit();
@@ -235,7 +253,8 @@ final class SalesFulfillmentService
             // Invoice amounts are derived only from this fulfillment's actual quantities.
             $orderGross = (float) $order['subtotal'];
             $discountRatio = $orderGross > 0 ? (float) $order['discount_amount'] / $orderGross : 0;
-            $taxRatio = $orderGross > 0 ? (float) $order['tax_amount'] / $orderGross : 0;
+            $netOrderBase = max(0, $orderGross - (float) $order['discount_amount']);
+            $taxRatio = $netOrderBase > 0 ? (float) $order['tax_amount'] / $netOrderBase : 0;
             $discount = round((float) $grossLines * $discountRatio, 2);
             $tax = round(((float) $grossLines - $discount) * $taxRatio, 2);
             $net = round((float) $grossLines - $discount, 2);
