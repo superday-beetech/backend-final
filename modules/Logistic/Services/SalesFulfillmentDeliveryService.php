@@ -59,6 +59,11 @@ final class SalesFulfillmentDeliveryService
         $date = (string) ($data['delivery_date'] ?? date('Y-m-d'));
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
         if (!$parsed || $parsed->format('Y-m-d') !== $date) throw new \InvalidArgumentException('Tanggal pengiriman tidak valid.');
+        $recipientName = trim((string) ($data['recipient_name'] ?? ''));
+        $shippingAddress = trim((string) ($data['shipping_address'] ?? ''));
+        if ($recipientName === '' || $shippingAddress === '') {
+            throw new \InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
+        }
         $this->db->transBegin();
         try {
             $fulfillment = $this->db->query(
@@ -93,9 +98,9 @@ final class SalesFulfillmentDeliveryService
                 'delivery_date' => $date,
                 'status' => 'draft',
                 'location_id' => (int) $fulfillment['location_id'],
-                'recipient_name' => $data['recipient_name'] ?? null,
+                'recipient_name' => $recipientName,
                 'recipient_phone' => $data['recipient_phone'] ?? null,
-                'shipping_address' => $data['shipping_address'] ?? null,
+                'shipping_address' => $shippingAddress,
                 'carrier_name' => $data['carrier_name'] ?? null,
                 'tracking_number' => $data['tracking_number'] ?? null,
                 'notes' => $data['notes'] ?? null,
