@@ -115,8 +115,13 @@ final class SalesFulfillmentService
                 }
                 $invoice = $this->db->table('sales_invoices')->where('sales_fulfillment_id', $existing['id'])
                     ->where('organization_id', $t['organization_id'])->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+                $requestedDueDate = isset($data['due_date']) && $data['due_date'] !== '' ? (string) $data['due_date'] : null;
+                if ((string) ($existing['notes'] ?? '') !== (string) ($data['notes'] ?? '')
+                    || (string) ($invoice['due_date'] ?? '') !== (string) ($requestedDueDate ?? '')) {
+                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk data fulfillment/invoice yang berbeda.');
+                }
                 $this->db->transCommit();
-                return ['fulfillment_id' => (int) $existing['id'], 'invoice_id' => (int) ($invoice['id'] ?? 0), 'replayed' => true];
+                return ['fulfillment_id' => (int) $existing['id'], 'fulfillment_number' => (string) $existing['fulfillment_number'], 'invoice_id' => (int) ($invoice['id'] ?? 0), 'invoice_number' => (string) ($invoice['invoice_number'] ?? ''), 'replayed' => true];
             }
 
             $order = $this->db->query(
@@ -427,6 +432,11 @@ final class SalesFulfillmentService
                     $invoice = $this->db->table('sales_invoices')->where('sales_fulfillment_id', $winner['id'])
                         ->where('organization_id', $t['organization_id'])
                         ->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+                    $requestedDueDate = isset($data['due_date']) && $data['due_date'] !== '' ? (string) $data['due_date'] : null;
+                    if ((string) ($winner['notes'] ?? '') !== (string) ($data['notes'] ?? '')
+                        || (string) ($invoice['due_date'] ?? '') !== (string) ($requestedDueDate ?? '')) {
+                        throw $e;
+                    }
                     return [
                         'fulfillment_id' => (int) $winner['id'],
                         'fulfillment_number' => (string) $winner['fulfillment_number'],
