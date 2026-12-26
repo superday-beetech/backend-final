@@ -17,7 +17,7 @@ if (!defined('ENVIRONMENT')) {
 
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
-$apps = Config\\Database::connect('apps');
+$apps = Config\Database::connect('apps');
 $beforePayments = (int) $apps->table('customer_payments')->countAllResults();
 $beforeAllocations = (int) $apps->table('customer_payment_allocations')->countAllResults();
 
