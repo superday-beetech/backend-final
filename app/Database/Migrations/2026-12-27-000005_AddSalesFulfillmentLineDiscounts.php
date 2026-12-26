@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Database\Migrations;
+
+use CodeIgniter\Database\Migration;
+
+final class AddSalesFulfillmentLineDiscounts extends Migration
+{
+    public function up(): void
+    {
+        $this->db->query("ALTER TABLE sales_fulfillment_items
+            ADD COLUMN discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0 AFTER unit_price");
+        $this->db->query("ALTER TABLE sales_invoice_items
+            ADD COLUMN discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0 AFTER unit_price");
+    }
+
+    public function down(): void
+    {
+        $this->db->query("ALTER TABLE sales_invoice_items DROP COLUMN discount_amount");
+        $this->db->query("ALTER TABLE sales_fulfillment_items DROP COLUMN discount_amount");
+    }
+}
