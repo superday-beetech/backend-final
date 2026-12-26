@@ -280,12 +280,36 @@ final class SalesFulfillmentService
                 ? (float) $order['discount_amount'] / $orderNetBase
                 : 0;
             $fulfilledNetBeforeHeaderDiscount = max(0, (float) bcsub($grossLines, $itemDiscountTotal, 2));
-            $headerDiscount = round($fulfilledNetBeforeHeaderDiscount * $headerDiscountRatio, 2);
+            $previousInvoiceTotals = $this->db->query(
+                'SELECT COALESCE(SUM(si.discount_amount), 0) AS total_discount,
+                        COALESCE(SUM(si.tax_amount), 0) AS total_tax,
+                        COALESCE((
+                            SELECT SUM(sii.discount_amount)
+                              FROM sales_invoice_items sii
+                              INNER JOIN sales_invoices si2 ON si2.id=sii.sales_invoice_id
+                               AND si2.organization_id=sii.organization_id
+                               AND si2.organization_unit_id=sii.organization_unit_id
+                             WHERE si2.sales_order_id=?
+                               AND sii.organization_id=? AND sii.organization_unit_id=?
+                        ), 0) AS line_discount
+                   FROM sales_invoices si
+                  WHERE si.sales_order_id=? AND si.organization_id=? AND si.organization_unit_id=?',
+                [$orderId, $t['organization_id'], $t['organization_unit_id'], $orderId, $t['organization_id'], $t['organization_unit_id']]
+            )->getRowArray();
+            $previousHeaderDiscount = max(0, (float) $previousInvoiceTotals['total_discount'] - (float) $previousInvoiceTotals['line_discount']);
+            $remainingHeaderDiscount = max(0, (float) $order['discount_amount'] - $previousHeaderDiscount);
+            $isFinalFulfillment = (int) $remainingCount['total'] === 0;
+            $headerDiscount = $isFinalFulfillment
+                ? round($remainingHeaderDiscount, 2)
+                : min($remainingHeaderDiscount, round($fulfilledNetBeforeHeaderDiscount * $headerDiscountRatio, 2));
             $discount = round((float) bcadd($itemDiscountTotal, number_format($headerDiscount, 2, '.', ''), 2), 2);
             $taxableBase = max(0, $fulfilledNetBeforeHeaderDiscount - $headerDiscount);
             $orderTaxableBase = max(0, (float) $order['subtotal'] - (float) $order['discount_amount']);
             $taxRatio = $orderTaxableBase > 0 ? (float) $order['tax_amount'] / $orderTaxableBase : 0;
-            $tax = round($taxableBase * $taxRatio, 2);
+            $remainingTax = max(0, (float) $order['tax_amount'] - (float) $previousInvoiceTotals['total_tax']);
+            $tax = $isFinalFulfillment
+                ? round($remainingTax, 2)
+                : min($remainingTax, round($taxableBase * $taxRatio, 2));
             $net = round($taxableBase, 2);
             $total = round($net + $tax, 2);
             $invoiceNumber = 'TMP-SI-' . bin2hex(random_bytes(10));
