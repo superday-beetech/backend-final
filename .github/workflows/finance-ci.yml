@@ -78,6 +78,9 @@ jobs:
       - name: Verify PO workflow RBAC migration and Route Registry
         run: php scripts/ci/verify-po-workflow-rbac-migration.php
 
+      - name: Verify Sales database-driven navigation migration
+        run: php scripts/ci/verify-sales-navigation-migration.php
+
       - name: Verify phpMyAdmin SQL companion is idempotent
         run: mysql --host=127.0.0.1 --user=root --database=cakra < app/Database/Migrations/2026-12-24-000001_AddPurchaseOrderWorkflowPermissions.sql
 
