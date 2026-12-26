@@ -314,12 +314,12 @@ class InventoryTransferService
                         [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
                     )->getRowArray();
 
-                    if ($policy['tracking_method'] === 'lot' && !empty($batch['serial_number'])) {
-                        throw new RuntimeException('Identitas serial tidak dapat diproses sebagai lot biasa.');
-                    }
-
                     if ($batch === null || $batch['status'] !== 'available') {
                         throw new RuntimeException('Lot/serial transfer tidak lagi valid pada organisasi/unit aktif.');
+                    }
+
+                    if ($policy['tracking_method'] === 'lot' && !empty($batch['serial_number'])) {
+                        throw new RuntimeException('Identitas serial tidak dapat diproses sebagai lot biasa.');
                     }
 
                     // Batch lot yang sudah kedaluwarsa tidak boleh dipindahkan.
