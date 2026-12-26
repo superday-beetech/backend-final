@@ -148,22 +148,7 @@ class DeliveryService
                 'left',
                 false
             )
-            ->join(
-                'sales_fulfillments sf',
-                'sf.id = d.sales_fulfillment_id'
-                    . ' AND sf.organization_id = d.organization_id'
-                    . ' AND sf.organization_unit_id = d.organization_unit_id',
-                'left',
-                false
-            )
-            ->join(
-                'sales_orders so',
-                'so.id = sf.sales_order_id'
-                    . ' AND so.organization_id = sf.organization_id'
-                    . ' AND so.organization_unit_id = sf.organization_unit_id',
-                'left',
-                false
-            );
+;
 
         if (!empty($filters['status'])) {
             $countBuilder->where('d.status', $filters['status']);
@@ -239,6 +224,22 @@ class DeliveryService
                 'o.id = d.distribution_order_id'
                     . ' AND o.organization_id = d.organization_id'
                     . ' AND o.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_fulfillments sf',
+                'sf.id = d.sales_fulfillment_id'
+                    . ' AND sf.organization_id = d.organization_id'
+                    . ' AND sf.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
+            ->join(
+                'sales_orders so',
+                'so.id = sf.sales_order_id'
+                    . ' AND so.organization_id = sf.organization_id'
+                    . ' AND so.organization_unit_id = sf.organization_unit_id',
                 'left',
                 false
             )
