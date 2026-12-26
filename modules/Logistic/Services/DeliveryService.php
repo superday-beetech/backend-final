@@ -59,9 +59,26 @@ class DeliveryService
     public function getDeliveries(array $filters = []): array
     {
         $tenant = $this->currentTenant();
+        $applyFilters = static function ($builder) use ($filters): void {
+            if (!empty($filters['status'])) {
+                $builder->where('d.status', $filters['status']);
+            }
+            if (!empty($filters['distribution_order_id'])) {
+                $builder->where('d.distribution_order_id', (int) $filters['distribution_order_id']);
+            }
+            if (!empty($filters['search'])) {
+                $search = trim((string) $filters['search']);
+                $builder->groupStart()
+                    ->like('d.delivery_number', $search)
+                    ->orLike('o.order_number', $search)
+                    ->orLike('so.order_number', $search)
+                    ->orLike('sf.fulfillment_number', $search)
+                    ->orLike('d.recipient_name', $search)
+                    ->groupEnd();
+            }
+        };
+
         $builder = $this->db->table('deliveries d')
-            ->where('d.organization_id', $tenant['organization_id'])
-            ->where('d.organization_unit_id', $tenant['organization_unit_id'])
             ->select([
                 'd.*',
                 'o.order_number',
@@ -94,6 +111,19 @@ class DeliveryService
                 'left',
                 false
             )
+            ->where('d.organization_id', $tenant['organization_id'])
+            ->where('d.organization_unit_id', $tenant['organization_unit_id']);
+        $applyFilters($builder);
+
+        $countBuilder = $this->db->table('deliveries d')
+            ->join(
+                'distribution_orders o',
+                'o.id = d.distribution_order_id'
+                    . ' AND o.organization_id = d.organization_id'
+                    . ' AND o.organization_unit_id = d.organization_unit_id',
+                'left',
+                false
+            )
             ->join(
                 'sales_fulfillments sf',
                 'sf.id = d.sales_fulfillment_id'
@@ -109,78 +139,18 @@ class DeliveryService
                     . ' AND so.organization_unit_id = sf.organization_unit_id',
                 'left',
                 false
-            );
-
-        if (!empty($filters['status'])) {
-            $builder->where('d.status', $filters['status']);
-        }
-
-        if (!empty($filters['distribution_order_id'])) {
-            $builder->where(
-                'd.distribution_order_id',
-                (int) $filters['distribution_order_id']
-            );
-        }
-
-        if (!empty($filters['search'])) {
-            $search = trim((string) $filters['search']);
-
-            $builder->groupStart()
-                ->like('d.delivery_number', $search)
-                ->orLike('o.order_number', $search)
-                ->orLike('so.order_number', $search)
-                ->orLike('sf.fulfillment_number', $search)
-                ->orLike('d.recipient_name', $search)
-                ->groupEnd();
-        }
+            )
+            ->where('d.organization_id', $tenant['organization_id'])
+            ->where('d.organization_unit_id', $tenant['organization_unit_id']);
+        $applyFilters($countBuilder);
 
         $perPage = max(1, min(100, (int) ($filters['per_page'] ?? 20)));
         $page = max(1, (int) ($filters['page'] ?? 1));
-
-        $countBuilder = $this->db->table('deliveries d')
-            ->where('d.organization_id', $tenant['organization_id'])
-            ->where('d.organization_unit_id', $tenant['organization_unit_id'])
-            ->join(
-                'distribution_orders o',
-                'o.id = d.distribution_order_id'
-                    . ' AND o.organization_id = d.organization_id'
-                    . ' AND o.organization_unit_id = d.organization_unit_id',
-                'left',
-                false
-            )
-;
-
-        if (!empty($filters['status'])) {
-            $countBuilder->where('d.status', $filters['status']);
-        }
-
-        if (!empty($filters['distribution_order_id'])) {
-            $countBuilder->where(
-                'd.distribution_order_id',
-                (int) $filters['distribution_order_id']
-            );
-        }
-
-        if (!empty($filters['search'])) {
-            $search = trim((string) $filters['search']);
-
-            $countBuilder->groupStart()
-                ->like('d.delivery_number', $search)
-                ->orLike('o.order_number', $search)
-                ->orLike('so.order_number', $search)
-                ->orLike('sf.fulfillment_number', $search)
-                ->orLike('d.recipient_name', $search)
-                ->groupEnd();
-        }
-
         $total = (int) $countBuilder->countAllResults();
-
-        $items = $builder
-            ->orderBy('d.delivery_date', 'DESC')
+        $items = $builder->orderBy('d.delivery_date', 'DESC')
             ->orderBy('d.id', 'DESC')
             ->limit($perPage, ($page - 1) * $perPage)
-            ->get()
-            ->getResultArray();
+            ->get()->getResultArray();
 
         return [
             'items' => $items,
@@ -195,9 +165,6 @@ class DeliveryService
         ];
     }
 
-    /**
-     * Mengambil detail delivery beserta batch yang dialokasikan.
-     */
     public function getDeliveryDetail(int $id): array
     {
         if ($id <= 0) {
