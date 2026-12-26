@@ -115,7 +115,7 @@ final class SeedSalesNavigationMenus extends Migration
             ->select('id')
             ->where('position', self::POSITION)
             ->where('section', self::SECTION)
-            ->where('url', $menu['url'])
+            ->where('slug', $menu['slug'])
             ->limit(1)
             ->get()
             ->getRowArray();
