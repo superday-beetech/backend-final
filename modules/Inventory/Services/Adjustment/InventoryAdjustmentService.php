@@ -247,7 +247,9 @@ final class InventoryAdjustmentService
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $duplicate = $this->db->table('stock_adjustments')
                 ->where('organization_id', $tenant['organization_id'])
@@ -300,7 +302,9 @@ final class InventoryAdjustmentService
             throw new InvalidArgumentException('ID stock adjustment atau user tidak valid.');
         }
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $header = $this->db->query(
                 'SELECT id, adjustment_number, status FROM stock_adjustments
@@ -345,7 +349,9 @@ final class InventoryAdjustmentService
             throw new InvalidArgumentException('ID stock adjustment atau user tidak valid.');
         }
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $header = $this->db->query(
                 'SELECT * FROM stock_adjustments
