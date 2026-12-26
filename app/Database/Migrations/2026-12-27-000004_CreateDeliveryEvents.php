@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class CreateDeliveryEvents extends Migration
 {
     public function up(): void
     {
-        $this->db->query("CREATE TABLE IF NOT EXISTS delivery_events (
+        $apps = Database::connect('apps');
+        $apps->query("CREATE TABLE IF NOT EXISTS delivery_events (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             organization_id BIGINT UNSIGNED NOT NULL,
             organization_unit_id BIGINT UNSIGNED NOT NULL,
@@ -30,6 +32,7 @@ final class CreateDeliveryEvents extends Migration
 
     public function down(): void
     {
+        $apps = Database::connect('apps');
         $this->db->query('DROP TABLE IF EXISTS delivery_events');
     }
 }
