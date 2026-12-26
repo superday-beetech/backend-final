@@ -111,11 +111,11 @@ final class SalesOrderService
             ? (string) $data['requested_delivery_date']
             : null;
         $validDate = static function (string $value): bool {
-            $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
             return $date !== false && $date->format('Y-m-d') === $value;
         };
         if (!$validDate($orderDate) || ($deliveryDate !== null && (!$validDate($deliveryDate) || $deliveryDate < $orderDate))) {
-            throw new \\InvalidArgumentException('Tanggal pesanan atau tanggal pengiriman tidak valid.');
+            throw new \InvalidArgumentException('Tanggal pesanan atau tanggal pengiriman tidak valid.');
         }
 
         $now = date('Y-m-d H:i:s');
