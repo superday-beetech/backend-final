@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class AddSalesFulfillmentDistributionBridge extends Migration
 {
     public function up(): void
     {
-        $this->db->query("ALTER TABLE deliveries
+        $apps = Database::connect('apps');
+        $apps->query("ALTER TABLE deliveries
             MODIFY distribution_order_id BIGINT UNSIGNED NULL,
             ADD COLUMN sales_fulfillment_id BIGINT UNSIGNED NULL AFTER distribution_order_id,
             ADD COLUMN carrier_name VARCHAR(120) NULL AFTER recipient_phone,
@@ -30,6 +32,7 @@ final class AddSalesFulfillmentDistributionBridge extends Migration
 
     public function down(): void
     {
+        $apps = Database::connect('apps');
         $this->db->query("ALTER TABLE delivery_items
             DROP INDEX idx_delivery_sales_fulfillment_item,
             DROP COLUMN sales_fulfillment_item_id,
