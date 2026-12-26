@@ -282,6 +282,9 @@ final class SalesOrderService
             $remaining = (float) $item['quantity'];
             $policy = $this->db->table('product_inventory_settings')
                 ->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
+            if ((int) ($policy['stock_managed'] ?? 1) !== 1) {
+                continue;
+            }
             $issueStrategy = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
             if ($issueStrategy === 'manual') {
                 throw new \\RuntimeException('Produk ini membutuhkan alokasi batch manual. Pilih strategi FIFO atau FEFO sebelum menyetujui Sales Order.');
