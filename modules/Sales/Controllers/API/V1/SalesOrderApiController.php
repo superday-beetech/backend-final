@@ -24,7 +24,7 @@ final class SalesOrderApiController extends ApiController
 
     public function index()
     {
-        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         try {
             return $this->apiOk($this->service->list([
                 'page'=>$this->request->getGet('page'),
@@ -40,7 +40,7 @@ final class SalesOrderApiController extends ApiController
 
     public function show($id = null)
     {
-        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         $id = filter_var($id, FILTER_VALIDATE_INT);
         if (!$id || $id < 1) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'ID Sales Order tidak valid.');
         try {
@@ -56,7 +56,7 @@ final class SalesOrderApiController extends ApiController
 
     public function create()
     {
-        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         $data = $this->request->getJSON(true);
         if (!is_array($data)) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'Format request tidak valid.');
         try {
@@ -72,7 +72,7 @@ final class SalesOrderApiController extends ApiController
 
     public function approveAction($id)
     {
-        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         try {
             $this->service->approve((int) $id);
             return $this->apiOk($this->service->detail((int) $id), 'Sales Order disetujui dan stok berhasil direservasi.');
@@ -84,7 +84,7 @@ final class SalesOrderApiController extends ApiController
 
     public function rejectAction($id)
     {
-        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         $data = $this->request->getJSON(true) ?? [];
         try {
             $this->service->reject((int) $id, (string) ($data['reason'] ?? ''));
@@ -96,7 +96,7 @@ final class SalesOrderApiController extends ApiController
 
     public function cancelAction($id)
     {
-        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         $data = $this->request->getJSON(true) ?? [];
         try {
             $this->service->cancel((int) $id, (string) ($data['reason'] ?? ''));
