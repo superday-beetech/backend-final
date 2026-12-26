@@ -119,6 +119,10 @@ class InventoryTransferService
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
+            $normalizedQuantity = round((float) $quantity, 3);
+            if ($normalizedQuantity <= 0) {
+                throw new InvalidArgumentException('Kuantitas transfer minimal 0,001.');
+            }
             $lineKey = ($productId ?? 0) . ':' . ($batchId === null ? 'none' : (string) $batchId);
             if (isset($normalized[$lineKey])) {
                 throw new InvalidArgumentException('Produk/batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
@@ -130,7 +134,7 @@ class InventoryTransferService
             $normalized[$lineKey] = [
                 'batch_id' => $batchId,
                 'product_id' => $productId,
-                'quantity' => round((float) $quantity, 3),
+                'quantity' => $normalizedQuantity,
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
         }
