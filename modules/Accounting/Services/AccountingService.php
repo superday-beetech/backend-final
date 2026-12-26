@@ -631,6 +631,50 @@ final class AccountingService
         );
     }
 
+    /** Record subsequent settlement of a Sales Invoice receivable. */
+    public function postSalesInvoicePayment(
+        int $paymentId,
+        int $invoiceId,
+        string $paymentNumber,
+        string $paymentDate,
+        int $customerId,
+        string $amount,
+        string $paymentMethod,
+        int $userId,
+        array $tenant
+    ): int {
+        $this->ensureDefaultSetup($tenant);
+        $amount = $this->money($amount);
+        if ($paymentId < 1 || $invoiceId < 1 || $customerId < 1 || $userId < 1 || bccomp($amount, '0.00', 2) <= 0) {
+            throw DomainException::validation('Pembayaran Sales Invoice tidak valid.');
+        }
+        if (!$this->hasJournal('sales_invoice', $invoiceId, 'sales_invoice_post', $tenant)) {
+            throw DomainException::conflict('Jurnal Sales Invoice belum tersedia.');
+        }
+        $invoice = $this->db->query(
+            'SELECT id, customer_id FROM sales_invoices WHERE id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+            [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+        )->getRowArray();
+        if (!$invoice || (int) $invoice['customer_id'] !== $customerId) {
+            throw DomainException::notFound('Sales Invoice tidak ditemukan untuk pelanggan aktif.');
+        }
+        $methodKey = $this->normalizeCashMethod($paymentMethod);
+        return $this->postJournal(
+            'customer_payment',
+            $paymentId,
+            'customer_payment_post',
+            $paymentNumber,
+            $paymentDate,
+            'Pelunasan Sales Invoice ' . $paymentNumber,
+            [
+                $this->line($this->accountId('cash_account:' . $methodKey, $tenant), $amount, '0.00', 'Penerimaan pembayaran Sales Invoice', 'customer', $customerId),
+                $this->line($this->accountId('accounts_receivable', $tenant), '0.00', $amount, 'Pengurangan piutang Sales Invoice', 'customer', $customerId),
+            ],
+            $userId,
+            $tenant
+        );
+    }
+
     public function postDistributionDelivery(
         int $deliveryId,
         string $deliveryNumber,
