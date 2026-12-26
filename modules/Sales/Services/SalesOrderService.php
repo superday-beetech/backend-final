@@ -99,8 +99,10 @@ final class SalesOrderService
         if ($customerId < 1 || $locationId < 1 || !is_array($items) || count($items) < 1 || count($items) > 500) {
             throw new \InvalidArgumentException('Pelanggan, lokasi, dan 1–500 item wajib diisi.');
         }
-        $customer = $this->db->table('customers')->where('id', $customerId)->where('is_active', 1)->get()->getRowArray();
-        if (!$customer) throw new \InvalidArgumentException('Pelanggan tidak ditemukan atau tidak aktif.');
+        $customer = $this->db->table('customers')->where('id', $customerId)->where('is_active', 1)
+            ->groupStart()->where('organization_id', null)->orWhere('organization_id', $t['organization_id'])->groupEnd()
+            ->get()->getRowArray();
+        if (!$customer) throw new \InvalidArgumentException('Pelanggan tidak ditemukan, tidak aktif, atau bukan milik organisasi aktif.');
         $location = $this->db->table('inventory_locations')
             ->where('id', $locationId)->where('organization_id', $t['organization_id'])
             ->where('organization_unit_id', $t['organization_unit_id'])->where('is_active', 1)->get()->getRowArray();
@@ -278,12 +280,23 @@ final class SalesOrderService
             ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
         foreach ($items as $item) {
             $remaining = (float) $item['quantity'];
+            $policy = $this->db->table('product_inventory_settings')
+                ->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
+            $issueStrategy = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
+            $balanceOrder = $issueStrategy === 'fefo'
+                ? '(pb.expired_at IS NULL) ASC, pb.expired_at ASC, b.id ASC'
+                : '(SELECT MIN(il.received_at) FROM inventory_layers il
+                     WHERE il.organization_id=b.organization_id AND il.organization_unit_id=b.organization_unit_id
+                       AND il.location_id=b.location_id AND il.product_id=b.product_id
+                       AND il.batch_id <=> b.batch_id AND il.quantity_on_hand>0) ASC, b.id ASC';
             $balances = $this->db->query(
-                'SELECT id, location_id, product_id, batch_id, quantity_reserved, quantity_available
-                 FROM inventory_balances
-                 WHERE organization_id = ? AND organization_unit_id = ? AND location_id = ?
-                   AND product_id = ? AND quantity_available > 0
-                 ORDER BY id ASC FOR UPDATE',
+                "SELECT b.id, b.location_id, b.product_id, b.batch_id, b.quantity_reserved, b.quantity_available
+                 FROM inventory_balances b
+                 LEFT JOIN product_batches pb ON pb.id=b.batch_id
+                    AND pb.organization_id=b.organization_id AND pb.organization_unit_id=b.organization_unit_id
+                 WHERE b.organization_id = ? AND b.organization_unit_id = ? AND b.location_id = ?
+                   AND b.product_id = ? AND b.quantity_available > 0
+                 ORDER BY {$balanceOrder} FOR UPDATE",
                 [$t['organization_id'], $t['organization_unit_id'], $order['location_id'], $item['product_id']]
             )->getResultArray();
             foreach ($balances as $balance) {
