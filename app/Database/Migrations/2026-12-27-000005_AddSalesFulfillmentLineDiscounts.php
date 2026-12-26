@@ -14,14 +14,14 @@ final class AddSalesFulfillmentLineDiscounts extends Migration
         $apps = Database::connect('apps');
         $apps->query("ALTER TABLE sales_fulfillment_items
             ADD COLUMN discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0 AFTER unit_price");
-        $this->db->query("ALTER TABLE sales_invoice_items
+        $apps->query("ALTER TABLE sales_invoice_items
             ADD COLUMN discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0 AFTER unit_price");
     }
 
     public function down(): void
     {
         $apps = Database::connect('apps');
-        $this->db->query("ALTER TABLE sales_invoice_items DROP COLUMN discount_amount");
-        $this->db->query("ALTER TABLE sales_fulfillment_items DROP COLUMN discount_amount");
+        $apps->query("ALTER TABLE sales_invoice_items DROP COLUMN discount_amount");
+        $apps->query("ALTER TABLE sales_fulfillment_items DROP COLUMN discount_amount");
     }
 }
