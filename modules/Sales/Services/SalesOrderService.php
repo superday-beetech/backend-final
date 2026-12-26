@@ -54,35 +54,43 @@ final class SalesOrderService
     public function list(array $filters = []): array
     {
         $t = $this->tenant();
-        $builder = $this->db->table('sales_orders')
-            ->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id']);
+        $builder = $this->db->table('sales_orders so')
+            ->select('so.*, c.name AS customer_name, il.name AS location_name')
+            ->join('customers c', 'c.id=so.customer_id AND (c.organization_id IS NULL OR c.organization_id=so.organization_id)', 'left')
+            ->join('inventory_locations il', 'il.id=so.location_id AND il.organization_id=so.organization_id AND il.organization_unit_id=so.organization_unit_id', 'left')
+            ->where('so.organization_id', $t['organization_id'])
+            ->where('so.organization_unit_id', $t['organization_unit_id']);
         if (!empty($filters['status'])) {
-            $builder->where('status', $filters['status']);
+            $builder->where('so.status', $filters['status']);
         }
         if (!empty($filters['search'])) {
             $builder->groupStart()
-                ->like('order_number', $filters['search'])
-                ->orLike('notes', $filters['search'])
+                ->like('so.order_number', $filters['search'])
+                ->orLike('so.notes', $filters['search'])
                 ->groupEnd();
         }
         $page = max(1, (int) ($filters['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $total = (clone $builder)->countAllResults();
-        $rows = $builder->orderBy('id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        $rows = $builder->orderBy('so.id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
         return ['items' => $rows, 'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)]];
     }
 
     public function detail(int $id): ?array
     {
         $t = $this->tenant();
-        $order = $this->db->table('sales_orders')
-            ->where('id', $id)->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+        $order = $this->db->table('sales_orders so')
+            ->select('so.*, c.name AS customer_name, il.name AS location_name')
+            ->join('customers c', 'c.id=so.customer_id AND (c.organization_id IS NULL OR c.organization_id=so.organization_id)', 'left')
+            ->join('inventory_locations il', 'il.id=so.location_id AND il.organization_id=so.organization_id AND il.organization_unit_id=so.organization_unit_id', 'left')
+            ->where('so.id', $id)->where('so.organization_id', $t['organization_id'])
+            ->where('so.organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
         if (!$order) return null;
-        $order['items'] = $this->db->table('sales_order_items')
-            ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+        $order['items'] = $this->db->table('sales_order_items soi')
+            ->select('soi.*, p.name AS product_name, p.sku AS sku')
+            ->join('products p', 'p.id=soi.product_id', 'left')
+            ->where('soi.sales_order_id', $id)->where('soi.organization_id', $t['organization_id'])
+            ->where('soi.organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
         $order['approvals'] = $this->db->table('sales_order_approvals')
             ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
             ->where('organization_unit_id', $t['organization_unit_id'])->orderBy('id', 'ASC')->get()->getResultArray();
