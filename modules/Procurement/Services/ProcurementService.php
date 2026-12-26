@@ -641,6 +641,8 @@ class ProcurementService
                 );
             }
 
+            // Configured workflows require delegated actors; prevent self-approval and same-user stage completion.
+            $this->assertWorkflowActorSeparation($order, $current, $userId, $tenant);
             $this->assertWorkflowPermission($userId, $current);
 
             $now = date('Y-m-d H:i:s');
@@ -707,6 +709,40 @@ class ProcurementService
     }
 
     /**
+     * Enforce separation of duties for explicitly configured approval workflows.
+     * Legacy/default one-step approvals remain backward compatible when no
+     * workflow configuration snapshot exists.
+     */
+    private function assertWorkflowActorSeparation(
+        array $order,
+        array $currentStep,
+        int $userId,
+        array $tenant
+    ): void {
+        if ((int) ($currentStep['workflow_config_id'] ?? 0) < 1) {
+            return;
+        }
+
+        $previousActors = $this->db->table('purchase_order_workflow_steps')
+            ->select('actor_id')
+            ->where('purchase_order_id', (int) $order['id'])
+            ->where('organization_id', (int) $tenant['organization_id'])
+            ->where('organization_unit_id', (int) $tenant['organization_unit_id'])
+            ->where('workflow_round', (int) $currentStep['workflow_round'])
+            ->where('step_order <', (int) $currentStep['step_order'])
+            ->where('status', 'approved')
+            ->where('actor_id IS NOT NULL', null, false)
+            ->get()->getResultArray();
+
+        PurchaseOrderWorkflowDutyPolicy::assertCanAct(
+            $order,
+            $currentStep,
+            $userId,
+            array_map(static fn (array $row): int => (int) $row['actor_id'], $previousActors)
+        );
+    }
+
+    /**
      * Reject the current step. Resubmission starts a fresh immutable workflow round.
      */
     public function rejectPurchaseOrder(int $orderId, string $reason, int $userId): bool
@@ -763,6 +799,8 @@ class ProcurementService
             if (!$current) {
                 throw DomainException::conflict('Tahap persetujuan aktif tidak ditemukan.');
             }
+            // Rejection is also an approval-stage action and follows the same duty separation.
+            $this->assertWorkflowActorSeparation($order, $current, $userId, $tenant);
             $this->assertPurchaseOrderPermission($userId, 'procurement.purchase-api.reject');
             $this->assertWorkflowPermission($userId, $current);
 
