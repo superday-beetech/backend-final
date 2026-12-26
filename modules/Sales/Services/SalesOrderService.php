@@ -131,12 +131,25 @@ final class SalesOrderService
             $subtotal = 0.0;
             $normalized = [];
             foreach ($items as $item) {
+                if (!is_array($item)) {
+                    throw new \InvalidArgumentException('Format item Sales Order tidak valid.');
+                }
                 $productId = (int) ($item['product_id'] ?? 0);
                 $unitId = (int) ($item['unit_id'] ?? 0);
-                $qty = (float) ($item['quantity'] ?? 0);
-                $price = (float) ($item['unit_price'] ?? 0);
-                $discount = (float) ($item['discount_amount'] ?? 0);
-                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || !is_finite($discount) || $discount < 0 || $discount > $qty * $price) {
+                $rawQuantity = $item['quantity'] ?? null;
+                $rawPrice = $item['unit_price'] ?? null;
+                $rawDiscount = $item['discount_amount'] ?? 0;
+                if (!is_numeric($rawQuantity) || !is_numeric($rawPrice) || !is_numeric($rawDiscount)) {
+                    throw new \InvalidArgumentException('Kuantitas, harga, dan diskon item Sales Order harus berupa angka.');
+                }
+                $qty = round((float) $rawQuantity, 3);
+                $price = round((float) $rawPrice, 2);
+                $discount = round((float) $rawDiscount, 2);
+                $itemNotes = $item['notes'] ?? null;
+                if ($itemNotes !== null && !is_string($itemNotes)) {
+                    throw new \InvalidArgumentException('Catatan item Sales Order harus berupa teks.');
+                }
+                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || !is_finite($discount) || $discount < 0 || $discount > round($qty * $price, 2)) {
                     throw new \InvalidArgumentException('Item Sales Order tidak valid.');
                 }
                 $product = $this->db->table('products')->where('id', $productId)->where('is_active', 1)->get()->getRowArray();
@@ -148,17 +161,26 @@ final class SalesOrderService
                 }
                 $line = round($qty * $price - $discount, 2);
                 $subtotal += $line;
-                $normalized[] = ['product_id'=>$productId,'unit_id'=>$unitId,'quantity'=>$qty,'unit_price'=>$price,'discount_amount'=>$discount,'subtotal'=>$line,'notes'=>$item['notes'] ?? null,'created_at'=>$now,'updated_at'=>$now];
+                $normalized[] = ['product_id'=>$productId,'unit_id'=>$unitId,'quantity'=>$qty,'unit_price'=>$price,'discount_amount'=>$discount,'subtotal'=>$line,'notes'=>$itemNotes,'created_at'=>$now,'updated_at'=>$now];
             }
-            $headerDiscount = (float) ($data['discount_amount'] ?? 0);
-            $tax = (float) ($data['tax_amount'] ?? 0);
+            $rawHeaderDiscount = $data['discount_amount'] ?? 0;
+            $rawTax = $data['tax_amount'] ?? 0;
+            if (!is_numeric($rawHeaderDiscount) || !is_numeric($rawTax)) {
+                throw new \InvalidArgumentException('Diskon dan pajak Sales Order harus berupa angka.');
+            }
+            $headerDiscount = round((float) $rawHeaderDiscount, 2);
+            $tax = round((float) $rawTax, 2);
             if (!is_finite($headerDiscount) || !is_finite($tax) || $headerDiscount < 0 || $tax < 0 || $headerDiscount > $subtotal) throw new \InvalidArgumentException('Diskon atau pajak tidak valid.');
+            $headerNotes = $data['notes'] ?? null;
+            if ($headerNotes !== null && !is_string($headerNotes)) {
+                throw new \InvalidArgumentException('Catatan Sales Order harus berupa teks.');
+            }
             $header = [
                 'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
                 'order_number'=>'TMP-SO-' . bin2hex(random_bytes(12)),'customer_id'=>$customerId,'location_id'=>$locationId,
                 'order_date'=>$orderDate,'requested_delivery_date'=>$deliveryDate,
                 'status'=>'draft','subtotal'=>$subtotal,'discount_amount'=>$headerDiscount,
-                'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$data['notes'] ?? null,
+                'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$headerNotes,
                 'created_by'=>$t['user_id'],'created_at'=>$now,'updated_at'=>$now,
             ];
             $this->db->table('sales_orders')->insert($header);
