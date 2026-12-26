@@ -228,6 +228,10 @@ final class InventoryAdjustmentService
             if (isset($identities[$identity])) {
                 throw new InvalidArgumentException('Produk/batch yang sama tidak boleh diinput lebih dari sekali dalam satu dokumen.');
             }
+            $normalizedQuantity = round($quantity, 3);
+            if ($normalizedQuantity <= 0) {
+                throw new InvalidArgumentException('Kuantitas penyesuaian minimal 0,001.');
+            }
             $identities[$identity] = true;
 
             $normalized[] = [
@@ -236,14 +240,16 @@ final class InventoryAdjustmentService
                 'serial_number' => $tracking === 'serial' ? $serialNumber : null,
                 'tracking_method' => $tracking,
                 'direction' => $direction,
-                'quantity' => round($quantity, 3),
+                'quantity' => $normalizedQuantity,
                 'unit_cost' => $unitCost,
                 'notes' => trim((string) ($item['notes'] ?? '')) ?: null,
             ];
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $duplicate = $this->db->table('stock_adjustments')
                 ->where('organization_id', $tenant['organization_id'])
@@ -296,7 +302,9 @@ final class InventoryAdjustmentService
             throw new InvalidArgumentException('ID stock adjustment atau user tidak valid.');
         }
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $header = $this->db->query(
                 'SELECT id, adjustment_number, status FROM stock_adjustments
@@ -341,7 +349,9 @@ final class InventoryAdjustmentService
             throw new InvalidArgumentException('ID stock adjustment atau user tidak valid.');
         }
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
         try {
             $header = $this->db->query(
                 'SELECT * FROM stock_adjustments

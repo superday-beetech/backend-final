@@ -77,7 +77,9 @@ class ReturnsService
             'items',
         ]);
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi retur.');
+        }
 
         try {
             $receiptId = (int) $data['goods_receipt_id'];
@@ -271,7 +273,9 @@ class ReturnsService
         int $userId
     ): array {
         $tenant = $this->currentTenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi retur.');
+        }
 
         try {
             // 1. Kunci dokumen retur.
@@ -592,7 +596,9 @@ class ReturnsService
             'items',
         ]);
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi retur.');
+        }
 
         try {
             $deliveryId = (int) $data['delivery_id'];
@@ -675,7 +681,9 @@ class ReturnsService
             $tenant['organization_id'],
             $tenant['organization_unit_id']
         );
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi retur.');
+        }
 
         try {
             $return = $this->db->query(
@@ -1672,6 +1680,8 @@ class ReturnsService
             throw new RuntimeException('Transaksi database gagal.');
         }
 
-        $this->db->transCommit();
+        if (!$this->db->transCommit()) {
+            throw new RuntimeException('Gagal melakukan commit transaksi retur.');
+        }
     }
 }

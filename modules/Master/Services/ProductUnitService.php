@@ -138,7 +138,7 @@ class ProductUnitService
         float $quantity,
         float $conversionFactor
     ): float {
-        if ($quantity <= 0 || $conversionFactor <= 0) {
+        if (!is_finite($quantity) || !is_finite($conversionFactor) || $quantity <= 0 || $conversionFactor <= 0) {
             throw new RuntimeException(
                 'Kuantitas atau faktor konversi tidak valid.'
             );
@@ -154,7 +154,7 @@ class ProductUnitService
         float $baseQuantity,
         float $conversionFactor
     ): float {
-        if ($baseQuantity < 0 || $conversionFactor <= 0) {
+        if (!is_finite($baseQuantity) || !is_finite($conversionFactor) || $baseQuantity < 0 || $conversionFactor <= 0) {
             throw new RuntimeException(
                 'Kuantitas atau faktor konversi tidak valid.'
             );
@@ -170,7 +170,7 @@ class ProductUnitService
         float $unitPrice,
         float $conversionFactor
     ): float {
-        if ($unitPrice < 0 || $conversionFactor <= 0) {
+        if (!is_finite($unitPrice) || !is_finite($conversionFactor) || $unitPrice < 0 || $conversionFactor <= 0) {
             throw new RuntimeException(
                 'Harga atau faktor konversi tidak valid.'
             );
@@ -186,7 +186,7 @@ class ProductUnitService
         float $basePrice,
         float $conversionFactor
     ): float {
-        if ($basePrice < 0 || $conversionFactor <= 0) {
+        if (!is_finite($basePrice) || !is_finite($conversionFactor) || $basePrice < 0 || $conversionFactor <= 0) {
             throw new RuntimeException(
                 'Harga atau faktor konversi tidak valid.'
             );

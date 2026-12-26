@@ -7,6 +7,7 @@ namespace Modules\Sales\Services;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Exceptions\Exceptions\ConflictException;
 use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 use Throwable;
@@ -75,7 +76,9 @@ final class CashierShiftService
         $openingCash = $this->money($data['opening_cash'] ?? null, 'Saldo awal kas', true);
         $now = date('Y-m-d H:i:s');
         $shiftNumber = sprintf('SH-%s-%s-%05d', $tenant['unit_code'], date('Ymd'), random_int(1, 99999));
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi pembukaan shift.');
+        }
         try {
             if ($this->current($userId)) {
                 throw new RuntimeException('Kasir masih memiliki shift yang terbuka.');
@@ -97,12 +100,45 @@ final class CashierShiftService
             if ($id < 1) {
                 throw new RuntimeException('Shift gagal dibuat.');
             }
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi pembukaan shift mengalami kegagalan.');
+            }
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan pembukaan shift.');
+            }
             return $this->get($id, $userId);
         } catch (Throwable $e) {
             $this->db->transRollback();
+            if ($this->isDuplicateKeyError($e)) {
+                throw new ConflictException(
+                    'Shift aktif sudah dibuka pada kasir ini atau nomor shift bertabrakan. Muat ulang status shift sebelum mencoba kembali.',
+                    0,
+                    $e
+                );
+            }
             throw $e;
         }
+    }
+
+    private function isDuplicateKeyError(Throwable $error): bool
+    {
+        for ($current = $error; $current !== null; $current = $current->getPrevious()) {
+            if ((int) $current->getCode() === 1062) {
+                return true;
+            }
+
+            $message = strtolower($current->getMessage());
+            if (
+                str_contains($message, 'duplicate entry')
+                || str_contains($message, 'duplicate key')
+                || str_contains($message, 'uq_cashier_active_shift')
+                || str_contains($message, 'uq_cashier_shift_number')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function close(array $data, int $userId): array
@@ -113,7 +149,9 @@ final class CashierShiftService
             throw new RuntimeException('Shift yang akan ditutup tidak valid.');
         }
         $countedCash = $this->money($data['closing_cash'] ?? null, 'Kas aktual', true);
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi penutupan shift.');
+        }
         try {
             $shift = $this->db->query(
                 'SELECT * FROM cashier_shifts WHERE id = ? AND organization_id = ? AND organization_unit_id = ? AND cashier_user_id = ? AND status = ? FOR UPDATE',
@@ -143,7 +181,12 @@ final class CashierShiftService
             if (!$updated || $this->db->affectedRows() !== 1) {
                 throw new RuntimeException('Shift gagal ditutup.');
             }
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi penutupan shift mengalami kegagalan.');
+            }
+            if (!$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan penutupan shift.');
+            }
             return $this->get($shiftId, $userId);
         } catch (Throwable $e) {
             $this->db->transRollback();

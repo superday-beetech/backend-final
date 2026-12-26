@@ -208,7 +208,9 @@ class StockOpnameService
         if ($hasChildLocations > 0) {
             throw new InvalidArgumentException('Stock opname harus dilakukan pada lokasi penyimpanan terakhir (rak/bin), bukan lokasi induk yang memiliki sublokasi.');
         }
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Cek nomor opname di dalam transaksi.
@@ -317,7 +319,9 @@ class StockOpnameService
         }
 
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Lock header untuk mencegah save bersamaan dengan posting.
@@ -500,7 +504,9 @@ class StockOpnameService
         $tenant = $this->tenant->current();
         $adjustmentGain = '0.00';
         $adjustmentLoss = '0.00';
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Lock header agar tidak terjadi posting ganda.
@@ -540,12 +546,12 @@ class StockOpnameService
                 throw new RuntimeException('Stock opname tidak dapat diposting pada lokasi induk yang sekarang memiliki sublokasi. Buat opname pada rak/bin penyimpanan.');
             }
 
-            // Lock item dengan urutan batch_id agar konsisten.
+            // Lock identitas stok dengan urutan produk/batch yang konsisten lintas proses inventory.
             $items = $this->db->query(
                 'SELECT *
              FROM stock_opname_items
              WHERE stock_opname_id = ?
-             ORDER BY batch_id ASC, id ASC
+             ORDER BY product_id ASC, batch_id ASC, id ASC
              FOR UPDATE',
                 [$opnameId]
             )->getResultArray();

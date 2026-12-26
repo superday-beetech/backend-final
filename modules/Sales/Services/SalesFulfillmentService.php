@@ -80,13 +80,26 @@ final class SalesFulfillmentService
             if ($itemId === false || $qty === false || !is_finite((float) $qty) || (float) $qty <= 0) {
                 throw new \InvalidArgumentException('Item fulfillment harus memiliki item pesanan dan kuantitas positif.');
             }
+            $normalizedQuantity = round((float) $qty, 3);
+            if ($normalizedQuantity <= 0) {
+                throw new \InvalidArgumentException('Kuantitas fulfillment minimal 0,001.');
+            }
             if (isset($quantities[(int) $itemId])) throw new \InvalidArgumentException('Item pesanan tidak boleh diduplikasi.');
-            $quantities[(int) $itemId] = round((float) $qty, 3);
+            $quantities[(int) $itemId] = $normalizedQuantity;
         }
         if ($quantities === []) throw new \InvalidArgumentException('Minimal satu item fulfillment wajib diisi.');
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi fulfillment.');
+        }
         try {
+            // Lock the parent order before idempotency lookup. Concurrent fulfillment
+            // requests for one order then observe the first committed key and replay it.
+            $order = $this->db->query(
+                'SELECT * FROM sales_orders WHERE id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+                [$orderId, $t['organization_id'], $t['organization_unit_id']]
+            )->getRowArray();
+
             $existing = $this->db->table('sales_fulfillments')
                 ->where('organization_id', $t['organization_id'])
                 ->where('organization_unit_id', $t['organization_unit_id'])
@@ -120,14 +133,12 @@ final class SalesFulfillmentService
                     || (string) ($invoice['due_date'] ?? '') !== (string) ($requestedDueDate ?? '')) {
                     throw new RuntimeException('Kunci idempotensi sudah digunakan untuk data fulfillment/invoice yang berbeda.');
                 }
-                $this->db->transCommit();
+                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                    throw new RuntimeException('Gagal menyelesaikan replay fulfillment.');
+                }
                 return ['fulfillment_id' => (int) $existing['id'], 'fulfillment_number' => (string) $existing['fulfillment_number'], 'invoice_id' => (int) ($invoice['id'] ?? 0), 'invoice_number' => (string) ($invoice['invoice_number'] ?? ''), 'replayed' => true];
             }
 
-            $order = $this->db->query(
-                'SELECT * FROM sales_orders WHERE id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
-                [$orderId, $t['organization_id'], $t['organization_unit_id']]
-            )->getRowArray();
             if (!$order || !in_array($order['status'], ['approved', 'partially_fulfilled'], true)) {
                 throw new RuntimeException('Sales Order tidak ditemukan atau belum disetujui.');
             }
@@ -146,11 +157,16 @@ final class SalesFulfillmentService
             $this->db->table('sales_fulfillments')->where('id', $fulfillmentId)->update(['fulfillment_number' => $fulfillmentNumber]);
 
             $orderItems = $this->db->query(
-                'SELECT * FROM sales_order_items WHERE sales_order_id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+                'SELECT * FROM sales_order_items WHERE sales_order_id=? AND organization_id=? AND organization_unit_id=? ORDER BY product_id ASC, id ASC FOR UPDATE',
                 [$orderId, $t['organization_id'], $t['organization_unit_id']]
             )->getResultArray();
             $byId = [];
             foreach ($orderItems as $item) $byId[(int) $item['id']] = $item;
+            uksort($quantities, static function (int $leftId, int $rightId) use ($byId): int {
+                $leftProduct = (int) ($byId[$leftId]['product_id'] ?? 0);
+                $rightProduct = (int) ($byId[$rightId]['product_id'] ?? 0);
+                return [$leftProduct, $leftId] <=> [$rightProduct, $rightId];
+            });
             $cogsPrecise = '0.000000';
             $grossLines = '0.00';
             $itemDiscountTotal = '0.00';
@@ -402,7 +418,9 @@ final class SalesFulfillmentService
             );
 
             if ($this->db->transStatus() === false) throw new RuntimeException('Transaksi fulfillment dan invoice gagal disimpan.');
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan posting fulfillment.');
+            }
             return ['fulfillment_id' => $fulfillmentId, 'fulfillment_number' => $fulfillmentNumber, 'invoice_id' => $invoiceId, 'invoice_number' => $invoiceNumber, 'total_amount' => number_format($total, 2, '.', ''), 'cogs_amount' => $cogs, 'replayed' => false];
         } catch (Throwable $e) {
             $this->db->transRollback();

@@ -64,7 +64,9 @@ final class SalesFulfillmentDeliveryService
         if ($recipientName === '' || $shippingAddress === '') {
             throw new \InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
         }
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi pengiriman Sales Order.');
+        }
         try {
             $fulfillment = $this->db->query(
                 'SELECT sf.*, so.location_id, so.customer_id, so.status AS order_status
@@ -80,7 +82,9 @@ final class SalesFulfillmentDeliveryService
                 ->where('organization_id', $t['organization_id'])->where('organization_unit_id', $t['organization_unit_id'])
                 ->get()->getRowArray();
             if ($existing) {
-                $this->db->transCommit();
+                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                    throw new RuntimeException('Gagal menyelesaikan replay dokumen pengiriman.');
+                }
                 return (int) $existing['id'];
             }
             $items = $this->db->table('sales_fulfillment_items')
@@ -139,7 +143,9 @@ final class SalesFulfillmentDeliveryService
                 'created_at' => $now,
             ]);
             if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menyimpan detail pengiriman.');
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan dokumen pengiriman.');
+            }
             return $deliveryId;
         } catch (Throwable $e) {
             $this->db->transRollback();
@@ -150,7 +156,9 @@ final class SalesFulfillmentDeliveryService
     public function updateStatus(int $deliveryId, string $action, array $data = []): array
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi pengiriman Sales Order.');
+        }
         try {
             $delivery = $this->db->query(
                 'SELECT * FROM deliveries WHERE id=? AND organization_id=? AND organization_unit_id=? AND sales_fulfillment_id IS NOT NULL FOR UPDATE',
@@ -202,7 +210,9 @@ final class SalesFulfillmentDeliveryService
                 'created_at' => $now,
             ]);
             if ($this->db->transStatus() === false) throw new RuntimeException('Gagal memperbarui status pengiriman.');
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan status pengiriman.');
+            }
             return $this->db->table('deliveries')->where('id', $deliveryId)->get()->getRowArray() ?? [];
         } catch (Throwable $e) {
             $this->db->transRollback();

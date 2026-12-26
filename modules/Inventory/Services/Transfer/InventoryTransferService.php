@@ -119,6 +119,10 @@ class InventoryTransferService
             if (!is_numeric($quantity) || !is_finite((float) $quantity) || (float) $quantity <= 0) {
                 throw new InvalidArgumentException('Kuantitas transfer harus lebih besar dari nol.');
             }
+            $normalizedQuantity = round((float) $quantity, 3);
+            if ($normalizedQuantity <= 0) {
+                throw new InvalidArgumentException('Kuantitas transfer minimal 0,001.');
+            }
             $lineKey = ($productId ?? 0) . ':' . ($batchId === null ? 'none' : (string) $batchId);
             if (isset($normalized[$lineKey])) {
                 throw new InvalidArgumentException('Produk/batch yang sama tidak boleh dikirim lebih dari sekali dalam satu transfer.');
@@ -130,12 +134,14 @@ class InventoryTransferService
             $normalized[$lineKey] = [
                 'batch_id' => $batchId,
                 'product_id' => $productId,
-                'quantity' => round((float) $quantity, 3),
+                'quantity' => $normalizedQuantity,
                 'notes' => $itemNotes !== null ? trim($itemNotes) : null,
             ];
         }
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi transfer inventory.');
+        }
         try {
             $number = 'TRF-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
             $inserted = $this->db->table('inventory_transfers')->insert([
@@ -235,6 +241,9 @@ class InventoryTransferService
                 }
             }
 
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi pembuatan transfer inventory gagal.');
+            }
             if (!$this->db->transCommit()) {
                 throw new RuntimeException('Gagal menyimpan dokumen transfer inventory.');
             }
@@ -252,7 +261,9 @@ class InventoryTransferService
         }
 
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi transfer inventory.');
+        }
 
         try {
             $transfer = $this->db->query(
@@ -282,7 +293,7 @@ class InventoryTransferService
 
             $items = $this->db->query(
                 'SELECT * FROM inventory_transfer_items
-                 WHERE transfer_id = ? ORDER BY batch_id ASC, id ASC FOR UPDATE',
+                 WHERE transfer_id = ? ORDER BY product_id ASC, batch_id ASC, id ASC FOR UPDATE',
                 [$transferId]
             )->getResultArray();
             if ($items === []) {
@@ -314,12 +325,12 @@ class InventoryTransferService
                         [$batchId, $productId, $tenant['organization_id'], $tenant['organization_unit_id']]
                     )->getRowArray();
 
-                    if ($policy['tracking_method'] === 'lot' && !empty($batch['serial_number'])) {
-                        throw new RuntimeException('Identitas serial tidak dapat diproses sebagai lot biasa.');
-                    }
-
                     if ($batch === null || $batch['status'] !== 'available') {
                         throw new RuntimeException('Lot/serial transfer tidak lagi valid pada organisasi/unit aktif.');
+                    }
+
+                    if ($policy['tracking_method'] === 'lot' && !empty($batch['serial_number'])) {
+                        throw new RuntimeException('Identitas serial tidak dapat diproses sebagai lot biasa.');
                     }
 
                     // Batch lot yang sudah kedaluwarsa tidak boleh dipindahkan.
@@ -472,6 +483,9 @@ class InventoryTransferService
                 throw new RuntimeException('Status transfer gagal diperbarui.');
             }
 
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi posting transfer inventory gagal.');
+            }
             if (!$this->db->transCommit()) {
                 throw new RuntimeException('Gagal memposting transfer inventory.');
             }

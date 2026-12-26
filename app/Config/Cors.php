@@ -50,6 +50,8 @@ class Cors extends BaseConfig
             'X-Request-ID',
             'X-Requested-With',
             'X-CSRF-TOKEN',
+            'X-ACN-Device-Key',
+            'X-ACN-Device-Token',
             'Idempotency-Key',
 
         ];

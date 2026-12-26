@@ -121,7 +121,9 @@ final class SalesOrderService
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $duplicate = $this->db->table('sales_orders')->where('organization_id', $t['organization_id'])
                 ->where('organization_unit_id', $t['organization_unit_id'])->where('order_number', $number)->countAllResults();
@@ -129,34 +131,64 @@ final class SalesOrderService
             $subtotal = 0.0;
             $normalized = [];
             foreach ($items as $item) {
+                if (!is_array($item)) {
+                    throw new \InvalidArgumentException('Format item Sales Order tidak valid.');
+                }
                 $productId = (int) ($item['product_id'] ?? 0);
                 $unitId = (int) ($item['unit_id'] ?? 0);
-                $qty = (float) ($item['quantity'] ?? 0);
-                $price = (float) ($item['unit_price'] ?? 0);
-                $discount = (float) ($item['discount_amount'] ?? 0);
-                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || !is_finite($discount) || $discount < 0 || $discount > $qty * $price) {
+                $rawQuantity = $item['quantity'] ?? null;
+                $rawPrice = $item['unit_price'] ?? null;
+                $rawDiscount = $item['discount_amount'] ?? 0;
+                if (!is_numeric($rawQuantity) || !is_numeric($rawPrice) || !is_numeric($rawDiscount)) {
+                    throw new \InvalidArgumentException('Kuantitas, harga, dan diskon item Sales Order harus berupa angka.');
+                }
+                $qty = round((float) $rawQuantity, 3);
+                $price = round((float) $rawPrice, 2);
+                $discount = round((float) $rawDiscount, 2);
+                $itemNotes = $item['notes'] ?? null;
+                if ($itemNotes !== null && !is_string($itemNotes)) {
+                    throw new \InvalidArgumentException('Catatan item Sales Order harus berupa teks.');
+                }
+                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || !is_finite($discount) || $discount < 0 || $discount > round($qty * $price, 2)) {
                     throw new \InvalidArgumentException('Item Sales Order tidak valid.');
                 }
                 $product = $this->db->table('products')->where('id', $productId)->where('is_active', 1)->get()->getRowArray();
                 if (!$product) throw new \InvalidArgumentException('Produk tidak ditemukan atau tidak aktif: ' . $productId);
                 $productUnit = $this->db->table('product_units')->where('product_id', $productId)
-                    ->where('unit_id', $unitId)->where('is_active', 1)->get()->getRowArray();
+                    ->where('unit_id', $unitId)->where('is_active', 1)->where('is_sale_unit', 1)
+                    ->get()->getRowArray();
                 if (!$productUnit && (int) ($product['unit_id'] ?? 0) !== $unitId) {
-                    throw new \InvalidArgumentException('Satuan tidak valid untuk produk: ' . $productId);
+                    throw new \InvalidArgumentException('Satuan tidak valid untuk penjualan produk: ' . $productId);
+                }
+                if ($productUnit !== null && (
+                    !is_numeric($productUnit['conversion_factor'] ?? null)
+                    || !is_finite((float) $productUnit['conversion_factor'])
+                    || (float) $productUnit['conversion_factor'] <= 0
+                )) {
+                    throw new \InvalidArgumentException('Faktor konversi satuan penjualan tidak valid untuk produk: ' . $productId);
                 }
                 $line = round($qty * $price - $discount, 2);
                 $subtotal += $line;
-                $normalized[] = ['product_id'=>$productId,'unit_id'=>$unitId,'quantity'=>$qty,'unit_price'=>$price,'discount_amount'=>$discount,'subtotal'=>$line,'notes'=>$item['notes'] ?? null,'created_at'=>$now,'updated_at'=>$now];
+                $normalized[] = ['product_id'=>$productId,'unit_id'=>$unitId,'quantity'=>$qty,'unit_price'=>$price,'discount_amount'=>$discount,'subtotal'=>$line,'notes'=>$itemNotes,'created_at'=>$now,'updated_at'=>$now];
             }
-            $headerDiscount = (float) ($data['discount_amount'] ?? 0);
-            $tax = (float) ($data['tax_amount'] ?? 0);
+            $rawHeaderDiscount = $data['discount_amount'] ?? 0;
+            $rawTax = $data['tax_amount'] ?? 0;
+            if (!is_numeric($rawHeaderDiscount) || !is_numeric($rawTax)) {
+                throw new \InvalidArgumentException('Diskon dan pajak Sales Order harus berupa angka.');
+            }
+            $headerDiscount = round((float) $rawHeaderDiscount, 2);
+            $tax = round((float) $rawTax, 2);
             if (!is_finite($headerDiscount) || !is_finite($tax) || $headerDiscount < 0 || $tax < 0 || $headerDiscount > $subtotal) throw new \InvalidArgumentException('Diskon atau pajak tidak valid.');
+            $headerNotes = $data['notes'] ?? null;
+            if ($headerNotes !== null && !is_string($headerNotes)) {
+                throw new \InvalidArgumentException('Catatan Sales Order harus berupa teks.');
+            }
             $header = [
                 'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
                 'order_number'=>'TMP-SO-' . bin2hex(random_bytes(12)),'customer_id'=>$customerId,'location_id'=>$locationId,
                 'order_date'=>$orderDate,'requested_delivery_date'=>$deliveryDate,
                 'status'=>'draft','subtotal'=>$subtotal,'discount_amount'=>$headerDiscount,
-                'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$data['notes'] ?? null,
+                'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$headerNotes,
                 'created_by'=>$t['user_id'],'created_at'=>$now,'updated_at'=>$now,
             ];
             $this->db->table('sales_orders')->insert($header);
@@ -174,7 +206,9 @@ final class SalesOrderService
             unset($row);
             $this->db->table('sales_order_items')->insertBatch($normalized);
             if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menyimpan Sales Order.');
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
             return $id;
         } catch (Throwable $e) {
             $this->db->transRollback();
@@ -185,7 +219,9 @@ final class SalesOrderService
     public function approve(int $id): void
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $order = $this->lockOrder($id, $t);
             if ($order['status'] !== 'draft') {
@@ -205,7 +241,9 @@ final class SalesOrderService
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Gagal menyetujui dan mereservasi pesanan.');
             }
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -221,7 +259,9 @@ final class SalesOrderService
     public function cancel(int $id, string $reason = ''): void
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $order = $this->lockOrder($id, $t);
             if (!in_array($order['status'], ['draft', 'pending_approval', 'approved', 'partially_fulfilled'], true)) {
@@ -239,7 +279,9 @@ final class SalesOrderService
                 'sales_order_id' => $id, 'action' => 'cancel', 'actor_id' => $t['user_id'],
                 'notes' => $reason, 'created_at' => $now,
             ]);
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -249,7 +291,9 @@ final class SalesOrderService
     private function transition(int $id, string $action, string $status, ?string $notes): void
     {
         $t = $this->tenant();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi Sales Order.');
+        }
         try {
             $order = $this->lockOrder($id, $t);
             if ($order['status'] !== 'draft') throw new \DomainException('Hanya Sales Order draft yang dapat diproses persetujuannya.');
@@ -266,7 +310,9 @@ final class SalesOrderService
                 'sales_order_id' => $id, 'action' => $action, 'actor_id' => $t['user_id'],
                 'notes' => $notes, 'created_at' => $now,
             ]);
-            $this->db->transCommit();
+            if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                throw new RuntimeException('Gagal menyimpan perubahan Sales Order.');
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -277,7 +323,8 @@ final class SalesOrderService
     {
         $items = $this->db->table('sales_order_items')
             ->where('sales_order_id', $id)->where('organization_id', $t['organization_id'])
-            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+            ->where('organization_unit_id', $t['organization_unit_id'])
+            ->orderBy('product_id', 'ASC')->orderBy('id', 'ASC')->get()->getResultArray();
         foreach ($items as $item) {
             $remaining = (float) $item['quantity'];
             $policy = $this->db->table('product_inventory_settings')
@@ -336,7 +383,7 @@ final class SalesOrderService
 
     private function releaseReservations(int $id,array $t): void
     {
-        $rows=$this->db->query("SELECT r.*, b.quantity_reserved, b.quantity_on_hand FROM sales_order_reservations r JOIN inventory_balances b ON b.id=r.inventory_balance_id WHERE r.sales_order_id=? AND r.organization_id=? AND r.organization_unit_id=? AND r.status='active' FOR UPDATE",[$id,$t['organization_id'],$t['organization_unit_id']])->getResultArray();
+        $rows=$this->db->query("SELECT r.*, b.quantity_reserved, b.quantity_on_hand FROM sales_order_reservations r JOIN inventory_balances b ON b.id=r.inventory_balance_id WHERE r.sales_order_id=? AND r.organization_id=? AND r.organization_unit_id=? AND r.status='active' ORDER BY r.id ASC FOR UPDATE",[$id,$t['organization_id'],$t['organization_unit_id']])->getResultArray();
         foreach($rows as $row) {
             $release=(float)$row['reserved_quantity']-(float)$row['fulfilled_quantity'];
             if($release<=0) continue;
