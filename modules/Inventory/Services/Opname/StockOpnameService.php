@@ -208,7 +208,9 @@ class StockOpnameService
         if ($hasChildLocations > 0) {
             throw new InvalidArgumentException('Stock opname harus dilakukan pada lokasi penyimpanan terakhir (rak/bin), bukan lokasi induk yang memiliki sublokasi.');
         }
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Cek nomor opname di dalam transaksi.
@@ -317,7 +319,9 @@ class StockOpnameService
         }
 
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Lock header untuk mencegah save bersamaan dengan posting.
@@ -500,7 +504,9 @@ class StockOpnameService
         $tenant = $this->tenant->current();
         $adjustmentGain = '0.00';
         $adjustmentLoss = '0.00';
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi inventory.');
+        }
 
         try {
             // Lock header agar tidak terjadi posting ganda.
