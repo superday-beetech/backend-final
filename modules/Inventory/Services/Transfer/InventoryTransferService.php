@@ -139,7 +139,9 @@ class InventoryTransferService
             ];
         }
 
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi transfer inventory.');
+        }
         try {
             $number = 'TRF-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
             $inserted = $this->db->table('inventory_transfers')->insert([
@@ -239,6 +241,9 @@ class InventoryTransferService
                 }
             }
 
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi pembuatan transfer inventory gagal.');
+            }
             if (!$this->db->transCommit()) {
                 throw new RuntimeException('Gagal menyimpan dokumen transfer inventory.');
             }
@@ -256,7 +261,9 @@ class InventoryTransferService
         }
 
         $tenant = $this->tenant->current();
-        $this->db->transBegin();
+        if (!$this->db->transBegin()) {
+            throw new RuntimeException('Gagal memulai transaksi transfer inventory.');
+        }
 
         try {
             $transfer = $this->db->query(
@@ -286,7 +293,7 @@ class InventoryTransferService
 
             $items = $this->db->query(
                 'SELECT * FROM inventory_transfer_items
-                 WHERE transfer_id = ? ORDER BY batch_id ASC, id ASC FOR UPDATE',
+                 WHERE transfer_id = ? ORDER BY product_id ASC, batch_id ASC, id ASC FOR UPDATE',
                 [$transferId]
             )->getResultArray();
             if ($items === []) {
@@ -476,6 +483,9 @@ class InventoryTransferService
                 throw new RuntimeException('Status transfer gagal diperbarui.');
             }
 
+            if ($this->db->transStatus() === false) {
+                throw new RuntimeException('Transaksi posting transfer inventory gagal.');
+            }
             if (!$this->db->transCommit()) {
                 throw new RuntimeException('Gagal memposting transfer inventory.');
             }
