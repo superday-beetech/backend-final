@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
+use Config\Database;
 
 final class AddSalesInvoiceCustomerPaymentAllocation extends Migration
 {
     public function up(): void
     {
-        $this->db->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_insert');
+        $apps = Database::connect('apps');
+        $apps->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_insert');
         $this->db->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_update');
 
         $this->db->query("ALTER TABLE customer_payments
@@ -71,6 +73,7 @@ final class AddSalesInvoiceCustomerPaymentAllocation extends Migration
 
     public function down(): void
     {
+        $apps = Database::connect('apps');
         $this->db->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_insert');
         $this->db->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_update');
         $this->db->query("ALTER TABLE customer_payment_allocations
