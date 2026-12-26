@@ -224,6 +224,7 @@ final class SalesFulfillmentService
                     $layerLeft = $take;
                     $balanceCost = (float) $reservation['unit_cost'];
                     $reservationCost = '0.000000';
+                    $layerConsumptions = [];
                     foreach ($layers as $layer) {
                         if ($layerLeft <= 0.000001) break;
                         $layerTake = min($layerLeft, (float) $layer['quantity_on_hand']);
@@ -231,6 +232,11 @@ final class SalesFulfillmentService
                         $layerCostAmount = number_format($layerTake * $unitCost, 6, '.', '');
                         $reservationCost = bcadd($reservationCost, $layerCostAmount, 6);
                         $cogsPrecise = bcadd($cogsPrecise, $layerCostAmount, 6);
+                        $layerConsumptions[] = [
+                            'layer_id' => (int) $layer['id'],
+                            'quantity' => $layerTake,
+                            'unit_cost' => $unitCost,
+                        ];
                         $this->db->table('inventory_layers')->where('id', $layer['id'])->update([
                             'quantity_on_hand' => max(0, round((float) $layer['quantity_on_hand'] - $layerTake, 3)),
                             'updated_at' => $now,
@@ -260,6 +266,17 @@ final class SalesFulfillmentService
                         'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
                         'location_id' => $reservation['location_id'],
                     ]);
+                    $movementId = (int) $this->db->insertID();
+                    if ($movementId < 1) throw new RuntimeException('Gagal mencatat pergerakan stok fulfillment.');
+                    foreach ($layerConsumptions as $consumption) {
+                        $this->db->table('inventory_layer_consumptions')->insert([
+                            'layer_id' => $consumption['layer_id'],
+                            'stock_movement_id' => $movementId,
+                            'quantity' => $consumption['quantity'],
+                            'unit_cost' => $consumption['unit_cost'],
+                            'created_at' => $now,
+                        ]);
+                    }
                     $takeDiscount = ($left - $take <= 0.000001)
                         ? bcsub($itemDiscountForThis, $discountAllocated, 2)
                         : bcdiv(bcmul($itemDiscountForThis, number_format($take, 3, '.', ''), 4), number_format($qty, 3, '.', ''), 2);
