@@ -17,6 +17,10 @@ if (!defined('ENVIRONMENT')) {
 
 CodeIgniter\Boot::bootConsole($pathsConfig);
 
+$apps = Config\\Database::connect('apps');
+$beforePayments = (int) $apps->table('customer_payments')->countAllResults();
+$beforeAllocations = (int) $apps->table('customer_payment_allocations')->countAllResults();
+
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000001_CreateSalesOrderWorkflow.php';
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000002_AddSalesInvoiceCustomerPaymentAllocation.php';
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000003_AddSalesFulfillmentDistributionBridge.php';
@@ -108,10 +112,10 @@ if ($triggerCount !== 2) {
     throw new RuntimeException('Customer payment allocation validation triggers were not recreated.');
 }
 
-$beforePayments = (int) $apps->table('customer_payments')->countAllResults();
-$beforeAllocations = (int) $apps->table('customer_payment_allocations')->countAllResults();
-if ($beforePayments < 0 || $beforeAllocations < 0) {
-    throw new RuntimeException('Unable to read existing customer payment ledgers.');
+$afterPayments = (int) $apps->table('customer_payments')->countAllResults();
+$afterAllocations = (int) $apps->table('customer_payment_allocations')->countAllResults();
+if ($afterPayments !== $beforePayments || $afterAllocations !== $beforeAllocations) {
+    throw new RuntimeException('Sales workflow migration changed existing customer payment ledger row counts.');
 }
 
 echo "Sales Order, fulfillment, invoice, invoice payment, Distribution bridge and audit migrations passed on MySQL 8.4.\n";
