@@ -46,6 +46,7 @@ final class SalesOrderService
         return $this->tenant = [
             'organization_id' => $organizationId,
             'organization_unit_id' => $unitId,
+            'unit_code' => strtoupper((string) ($context['unit']['code'] ?? 'UNIT')),
             'user_id' => $userId,
         ];
     }
@@ -92,11 +93,11 @@ final class SalesOrderService
     {
         $t = $this->tenant();
         $items = $data['items'] ?? [];
-        $number = trim((string) ($data['order_number'] ?? ''));
+        $number = ''; // Nomor resmi selalu dibuat server-side di dalam transaksi.
         $customerId = (int) ($data['customer_id'] ?? 0);
         $locationId = (int) ($data['location_id'] ?? 0);
-        if ($number === '' || strlen($number) > 50 || $customerId < 1 || $locationId < 1 || !is_array($items) || count($items) < 1) {
-            throw new \InvalidArgumentException('Nomor, pelanggan, lokasi, dan minimal satu item wajib diisi.');
+        if ($customerId < 1 || $locationId < 1 || !is_array($items) || count($items) < 1 || count($items) > 500) {
+            throw new \InvalidArgumentException('Pelanggan, lokasi, dan 1–500 item wajib diisi.');
         }
         $customer = $this->db->table('customers')->where('id', $customerId)->where('is_active', 1)->get()->getRowArray();
         if (!$customer) throw new \InvalidArgumentException('Pelanggan tidak ditemukan atau tidak aktif.');
@@ -119,7 +120,7 @@ final class SalesOrderService
                 $qty = (float) ($item['quantity'] ?? 0);
                 $price = (float) ($item['unit_price'] ?? 0);
                 $discount = (float) ($item['discount_amount'] ?? 0);
-                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || $discount < 0 || $discount > $qty * $price) {
+                if ($productId < 1 || $unitId < 1 || !is_finite($qty) || $qty <= 0 || !is_finite($price) || $price < 0 || !is_finite($discount) || $discount < 0 || $discount > $qty * $price) {
                     throw new \InvalidArgumentException('Item Sales Order tidak valid.');
                 }
                 $product = $this->db->table('products')->where('id', $productId)->where('is_active', 1)->get()->getRowArray();
@@ -135,10 +136,10 @@ final class SalesOrderService
             }
             $headerDiscount = (float) ($data['discount_amount'] ?? 0);
             $tax = (float) ($data['tax_amount'] ?? 0);
-            if ($headerDiscount < 0 || $tax < 0 || $headerDiscount > $subtotal) throw new \InvalidArgumentException('Diskon atau pajak tidak valid.');
+            if (!is_finite($headerDiscount) || !is_finite($tax) || $headerDiscount < 0 || $tax < 0 || $headerDiscount > $subtotal) throw new \InvalidArgumentException('Diskon atau pajak tidak valid.');
             $header = [
                 'organization_id'=>$t['organization_id'],'organization_unit_id'=>$t['organization_unit_id'],
-                'order_number'=>$number,'customer_id'=>$customerId,'location_id'=>$locationId,
+                'order_number'=>'TMP-SO-' . bin2hex(random_bytes(12)),'customer_id'=>$customerId,'location_id'=>$locationId,
                 'order_date'=>$data['order_date'] ?? date('Y-m-d'),'requested_delivery_date'=>$data['requested_delivery_date'] ?? null,
                 'status'=>'draft','subtotal'=>$subtotal,'discount_amount'=>$headerDiscount,
                 'tax_amount'=>$tax,'total_amount'=>$subtotal-$headerDiscount+$tax,'notes'=>$data['notes'] ?? null,
@@ -146,6 +147,13 @@ final class SalesOrderService
             ];
             $this->db->table('sales_orders')->insert($header);
             $id = (int) $this->db->insertID();
+            if ($id < 1) throw new RuntimeException('ID Sales Order tidak valid.');
+            $number = sprintf('SO-%s-%s-%06d', $t['unit_code'], date('Ymd'), $id);
+            $this->db->table('sales_orders')->where('id', $id)
+                ->where('organization_id', $t['organization_id'])
+                ->where('organization_unit_id', $t['organization_unit_id'])
+                ->update(['order_number' => $number]);
+            if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menetapkan nomor Sales Order.');
             foreach ($normalized as &$row) {
                 $row['organization_id']=$t['organization_id']; $row['organization_unit_id']=$t['organization_unit_id']; $row['sales_order_id']=$id;
             }
