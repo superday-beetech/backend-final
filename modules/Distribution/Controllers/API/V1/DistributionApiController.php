@@ -24,7 +24,7 @@ class DistributionApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/distribution-api
+     * GET /api/v1/distribution/distribution-api
      */
     public function index(): ResponseInterface
     {
@@ -100,7 +100,7 @@ class DistributionApiController extends ApiController
     }
 
     /**
-     * GET /api/v1/pharmacy/distribution-api/show/{id}
+     * GET /api/v1/distribution/distribution-api/show/{id}
      */
     public function show($id = null): ResponseInterface
     {
@@ -155,7 +155,7 @@ class DistributionApiController extends ApiController
     }
 
     /**
-     * POST /api/v1/pharmacy/distribution-api/create
+     * POST /api/v1/distribution/distribution-api/create
      */
     public function create(): ResponseInterface
     {
