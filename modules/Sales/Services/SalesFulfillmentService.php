@@ -146,7 +146,7 @@ final class SalesFulfillmentService
             )->getResultArray();
             $byId = [];
             foreach ($orderItems as $item) $byId[(int) $item['id']] = $item;
-            $cogs = '0.00';
+            $cogsPrecise = '0.000000';
             $grossLines = '0.00';
             $itemDiscountTotal = '0.00';
             $fulfilledAny = false;
@@ -203,11 +203,14 @@ final class SalesFulfillmentService
                     )->getResultArray();
                     $layerLeft = $take;
                     $balanceCost = (float) $reservation['unit_cost'];
+                    $reservationCost = '0.000000';
                     foreach ($layers as $layer) {
                         if ($layerLeft <= 0.000001) break;
                         $layerTake = min($layerLeft, (float) $layer['quantity_on_hand']);
                         $unitCost = $costMethod === 'weighted_average' ? $balanceCost : (float) $layer['unit_cost'];
-                        $cogs = bcadd($cogs, number_format($layerTake * $unitCost, 2, '.', ''), 2);
+                        $layerCostAmount = number_format($layerTake * $unitCost, 6, '.', '');
+                        $reservationCost = bcadd($reservationCost, $layerCostAmount, 6);
+                        $cogsPrecise = bcadd($cogsPrecise, $layerCostAmount, 6);
                         $this->db->table('inventory_layers')->where('id', $layer['id'])->update([
                             'quantity_on_hand' => max(0, round((float) $layer['quantity_on_hand'] - $layerTake, 3)),
                             'updated_at' => $now,
@@ -232,7 +235,7 @@ final class SalesFulfillmentService
                         'product_id' => $item['product_id'], 'batch_id' => $reservation['batch_id'],
                         'movement_date' => $now, 'movement_type' => 'out', 'reference_type' => 'sales_fulfillment',
                         'reference_id' => $fulfillmentId, 'quantity_in' => 0, 'quantity_out' => $take,
-                        'unit_cost' => $balanceCost, 'notes' => 'Fulfillment ' . $fulfillmentNumber,
+                        'unit_cost' => bcdiv($reservationCost, number_format($take, 3, '.', ''), 6), 'notes' => 'Fulfillment ' . $fulfillmentNumber,
                         'created_by' => $t['user_id'], 'created_at' => $now,
                         'organization_id' => $t['organization_id'], 'organization_unit_id' => $t['organization_unit_id'],
                         'location_id' => $reservation['location_id'],
@@ -261,6 +264,7 @@ final class SalesFulfillmentService
             }
 
             if (!$fulfilledAny) throw new RuntimeException('Tidak ada barang yang dipenuhi.');
+            $cogs = number_format(round((float) $cogsPrecise, 2), 2, '.', '');
             $remainingCount = $this->db->query(
                 'SELECT COUNT(*) AS total FROM sales_order_items WHERE sales_order_id=? AND fulfilled_quantity<quantity',
                 [$orderId]
