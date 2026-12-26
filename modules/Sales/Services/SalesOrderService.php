@@ -283,6 +283,9 @@ final class SalesOrderService
             $policy = $this->db->table('product_inventory_settings')
                 ->where('product_id', $item['product_id'])->get()->getRowArray() ?? [];
             $issueStrategy = strtolower((string) ($policy['issue_strategy'] ?? 'fifo'));
+            if ($issueStrategy === 'manual') {
+                throw new \\RuntimeException('Produk ini membutuhkan alokasi batch manual. Pilih strategi FIFO atau FEFO sebelum menyetujui Sales Order.');
+            }
             $balanceOrder = $issueStrategy === 'fefo'
                 ? '(pb.expired_at IS NULL) ASC, pb.expired_at ASC, b.id ASC'
                 : '(SELECT MIN(il.received_at) FROM inventory_layers il
