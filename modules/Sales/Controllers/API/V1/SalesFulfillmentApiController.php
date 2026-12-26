@@ -51,9 +51,11 @@ final class SalesFulfillmentApiController extends ApiController
             return $this->apiOk($result, 'Fulfillment dan Sales Invoice berhasil diposting.', 201);
         } catch (\InvalidArgumentException $e) {
             return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
+        } catch (\\RuntimeException $e) {
+            return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
         } catch (Throwable $e) {
             log_message('error', 'Sales fulfillment create: ' . $e->getMessage());
-            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, $e->getMessage());
+            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, 'Gagal memposting fulfillment.');
         }
     }
 }
