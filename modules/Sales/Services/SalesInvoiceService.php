@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Sales\Services;
+
+use Config\Database;
+use Modules\Core\Config\DatabaseConnect;
+use Modules\Core\Services\OrganizationContextService;
+use RuntimeException;
+
+final class SalesInvoiceService
+{
+    private $db;
+
+    public function __construct()
+    {
+        $config = config(DatabaseConnect::class);
+        $this->db = Database::connect($config->con);
+    }
+
+    private function tenant(): array
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+        if ($userId < 1) throw new RuntimeException('Autentikasi diperlukan.');
+        $ctx = (new OrganizationContextService())->getCurrentContext($userId);
+        $org = (int) ($ctx['organization']['id'] ?? 0);
+        $unit = (int) ($ctx['unit']['id'] ?? 0);
+        if ($org < 1 || $unit < 1) throw new RuntimeException('Organisasi dan unit aktif wajib dipilih.');
+        return ['organization_id' => $org, 'organization_unit_id' => $unit];
+    }
+
+    public function list(array $filters = []): array
+    {
+        $t = $this->tenant();
+        $builder = $this->db->table('sales_invoices si')
+            ->select('si.*, so.order_number')
+            ->join('sales_orders so', 'so.id=si.sales_order_id AND so.organization_id=si.organization_id AND so.organization_unit_id=si.organization_unit_id')
+            ->where('si.organization_id', $t['organization_id'])
+            ->where('si.organization_unit_id', $t['organization_unit_id']);
+        if (!empty($filters['status'])) $builder->where('si.status', $filters['status']);
+        if (!empty($filters['search'])) $builder->groupStart()->like('si.invoice_number', $filters['search'])->orLike('so.order_number', $filters['search'])->groupEnd();
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
+        $total = (clone $builder)->countAllResults();
+        $items = $builder->orderBy('si.id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        return ['items' => $items, 'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)]];
+    }
+
+    public function detail(int $id): ?array
+    {
+        $t = $this->tenant();
+        $invoice = $this->db->table('sales_invoices')
+            ->where('id', $id)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getRowArray();
+        if (!$invoice) return null;
+        $invoice['items'] = $this->db->table('sales_invoice_items')
+            ->where('sales_invoice_id', $id)->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
+        $invoice['payments'] = $this->db->table('customer_payment_allocations cpa')
+            ->select('cpa.*, cp.payment_number, cp.payment_date, cp.payment_method')
+            ->join('customer_payments cp', 'cp.id=cpa.customer_payment_id AND cp.organization_id=cpa.organization_id AND cp.organization_unit_id=cpa.organization_unit_id')
+            ->where('cpa.sales_invoice_id', $id)->where('cpa.organization_id', $t['organization_id'])
+            ->where('cpa.organization_unit_id', $t['organization_unit_id'])->orderBy('cpa.id', 'ASC')->get()->getResultArray();
+        return $invoice;
+    }
+}
