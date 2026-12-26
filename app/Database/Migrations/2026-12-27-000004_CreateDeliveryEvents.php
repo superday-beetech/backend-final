@@ -33,6 +33,6 @@ final class CreateDeliveryEvents extends Migration
     public function down(): void
     {
         $apps = Database::connect('apps');
-        $this->db->query('DROP TABLE IF EXISTS delivery_events');
+        $apps->query('DROP TABLE IF EXISTS delivery_events');
     }
 }
