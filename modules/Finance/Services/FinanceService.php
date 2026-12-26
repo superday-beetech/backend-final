@@ -806,6 +806,7 @@ class FinanceService
         $customerId = (int) ($data['customer_id'] ?? 0);
         $orderId    = !empty($data['distribution_order_id']) ? (int) $data['distribution_order_id'] : null;
         $saleId     = !empty($data['sale_id']) ? (int) $data['sale_id'] : null;
+        $invoiceId  = !empty($data['sales_invoice_id']) ? (int) $data['sales_invoice_id'] : null;
         $cashierShiftId = isset($data['cashier_shift_id']) ? (int) $data['cashier_shift_id'] : null;
         if ($cashierShiftId !== null && $cashierShiftId < 1) {
             $cashierShiftId = null;
@@ -815,7 +816,7 @@ class FinanceService
             throw new RuntimeException('Pelanggan wajib ditentukan.');
         }
 
-        if ($orderId !== null && $saleId !== null) {
+        if (count(array_filter([$orderId, $saleId, $invoiceId], static fn ($value) => $value !== null)) > 1) {
             throw new RuntimeException('Pembayaran hanya boleh mengacu ke satu dokumen.');
         }
 
@@ -850,6 +851,28 @@ class FinanceService
             }
 
             $amount = $this->normalizePaymentAmount($data['amount'], 'Nominal pembayaran pelanggan');
+            $idempotencyKey = null;
+            if ($invoiceId !== null) {
+                $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
+                if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $idempotencyKey)) {
+                    throw new RuntimeException('Kunci idempotensi UUID v4 wajib untuk pembayaran Sales Invoice.');
+                }
+                $existing = $this->db->table('customer_payments')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('idempotency_key', $idempotencyKey)->get()->getRowArray();
+                if ($existing) {
+                    $same = (int) ($existing['sales_invoice_id'] ?? 0) === $invoiceId
+                        && (int) $existing['customer_id'] === $customerId
+                        && bccomp((string) $existing['amount'], $amount, 2) === 0
+                        && (string) $existing['payment_date'] === (string) $data['payment_date']
+                        && (string) $existing['payment_method'] === (string) $data['payment_method']
+                        && (string) ($existing['reference_number'] ?? '') === (string) ($data['reference_number'] ?? '');
+                    if (!$same) throw new RuntimeException('Kunci idempotensi sudah digunakan untuk pembayaran dengan data berbeda.');
+                    $this->completeTransaction();
+                    return (int) $existing['id'];
+                }
+            }
 
             if ($orderId !== null) {
                 $order = $this->db->query(
@@ -876,6 +899,23 @@ class FinanceService
                     (string) $order['total_amount'],
                     $amount
                 );
+            }
+
+            if ($invoiceId !== null) {
+                $invoice = $this->db->query(
+                    'SELECT * FROM sales_invoices WHERE id=? AND organization_id=? AND organization_unit_id=? FOR UPDATE',
+                    [$invoiceId, $tenant['organization_id'], $tenant['organization_unit_id']]
+                )->getRowArray();
+                if (!$invoice || !in_array($invoice['status'], ['unpaid', 'partial'], true)) {
+                    throw new RuntimeException('Sales Invoice tidak ditemukan atau sudah lunas/tidak dapat dibayar.');
+                }
+                if ((int) $invoice['customer_id'] !== $customerId) {
+                    throw new RuntimeException('Pelanggan tidak sesuai dengan Sales Invoice.');
+                }
+                $outstanding = bcsub((string) $invoice['total_amount'], (string) $invoice['paid_amount'], 2);
+                if (bccomp($outstanding, '0.00', 2) <= 0 || bccomp($amount, $outstanding, 2) > 0) {
+                    throw new RuntimeException('Pembayaran melebihi atau tidak memiliki sisa piutang. Sisa: ' . $outstanding);
+                }
             }
 
             if ($saleId !== null) {
@@ -911,7 +951,9 @@ class FinanceService
                 'cashier_shift_id'      => $cashierShiftId,
                 'customer_id'           => $customerId,
                 'sale_id'               => $saleId,
+                'sales_invoice_id'      => $invoiceId,
                 'distribution_order_id' => $orderId,
+                'idempotency_key'       => $idempotencyKey,
                 'payment_date'          => $data['payment_date'],
                 'amount'                => $amount,
                 'payment_method'        => $data['payment_method'],
@@ -921,10 +963,11 @@ class FinanceService
             ]);
             $paymentId = (int) $this->db->insertID();
 
-            if ($saleId !== null || $orderId !== null) {
+            if ($saleId !== null || $orderId !== null || $invoiceId !== null) {
                 $allocationInserted = $this->db->table('customer_payment_allocations')->insert([
                     'customer_payment_id' => $paymentId,
                     'sale_id' => $saleId,
+                    'sales_invoice_id' => $invoiceId,
                     'distribution_order_id' => $orderId,
                     'allocated_amount' => $amount,
                     'allocation_date' => $data['payment_date'],
@@ -938,6 +981,18 @@ class FinanceService
                 if (!$allocationInserted) {
                     throw new RuntimeException('Gagal mencatat alokasi pembayaran pelanggan.');
                 }
+            }
+
+            if ($invoiceId !== null) {
+                $newPaid = bcadd((string) $invoice['paid_amount'], $amount, 2);
+                $this->db->table('sales_invoices')->where('id', $invoiceId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->update([
+                        'paid_amount' => $newPaid,
+                        'status' => bccomp($newPaid, (string) $invoice['total_amount'], 2) >= 0 ? 'paid' : 'partial',
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
             }
 
             if ($saleId !== null) {
@@ -958,7 +1013,7 @@ class FinanceService
                 'transaction_number' => $this->makeCashTransactionNumber($paymentNumber),
                 'transaction_date'   => $data['payment_date'],
                 'transaction_type'   => 'in',
-                'reference_type'     => $saleId !== null ? 'sale_settlement' : 'customer_payment',
+                'reference_type'     => $saleId !== null ? 'sale_settlement' : ($invoiceId !== null ? 'sales_invoice_payment' : 'customer_payment'),
                 'reference_id'       => $paymentId,
                 'description'        => 'Pembayaran pelanggan: ' . $customer['name'],
                 'amount'             => $amount,
@@ -968,7 +1023,19 @@ class FinanceService
             ]);
 
             $accounting = new AccountingService($this->db);
-            if ($saleId !== null) {
+            if ($invoiceId !== null) {
+                $accounting->postSalesInvoicePayment(
+                    $paymentId,
+                    $invoiceId,
+                    (string) $paymentNumber,
+                    (string) $data['payment_date'],
+                    $customerId,
+                    $amount,
+                    (string) $data['payment_method'],
+                    $userId,
+                    $tenant
+                );
+            } elseif ($saleId !== null) {
                 $accounting->postCustomerPayment(
                     $paymentId,
                     $saleId,
