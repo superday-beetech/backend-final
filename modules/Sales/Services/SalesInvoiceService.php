@@ -40,7 +40,7 @@ final class SalesInvoiceService
             ->where('si.organization_id', $t['organization_id'])
             ->where('si.organization_unit_id', $t['organization_unit_id']);
         if (!empty($filters['status'])) $builder->where('si.status', $filters['status']);
-        if (!empty($filters['search'])) $builder->groupStart()->like('si.invoice_number', $filters['search'])->orLike('so.order_number', $filters['search'])->groupEnd();
+        if (!empty($filters['search'])) $builder->groupStart()->like('si.invoice_number', $filters['search'])->orLike('so.order_number', $filters['search'])->orLike('c.name', $filters['search'])->groupEnd();
         $page = max(1, (int) ($filters['page'] ?? 1));
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $total = (clone $builder)->countAllResults();
