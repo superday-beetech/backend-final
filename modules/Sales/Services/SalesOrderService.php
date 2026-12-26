@@ -155,9 +155,17 @@ final class SalesOrderService
                 $product = $this->db->table('products')->where('id', $productId)->where('is_active', 1)->get()->getRowArray();
                 if (!$product) throw new \InvalidArgumentException('Produk tidak ditemukan atau tidak aktif: ' . $productId);
                 $productUnit = $this->db->table('product_units')->where('product_id', $productId)
-                    ->where('unit_id', $unitId)->where('is_active', 1)->get()->getRowArray();
+                    ->where('unit_id', $unitId)->where('is_active', 1)->where('is_sale_unit', 1)
+                    ->get()->getRowArray();
                 if (!$productUnit && (int) ($product['unit_id'] ?? 0) !== $unitId) {
-                    throw new \InvalidArgumentException('Satuan tidak valid untuk produk: ' . $productId);
+                    throw new \InvalidArgumentException('Satuan tidak valid untuk penjualan produk: ' . $productId);
+                }
+                if ($productUnit !== null && (
+                    !is_numeric($productUnit['conversion_factor'] ?? null)
+                    || !is_finite((float) $productUnit['conversion_factor'])
+                    || (float) $productUnit['conversion_factor'] <= 0
+                )) {
+                    throw new \InvalidArgumentException('Faktor konversi satuan penjualan tidak valid untuk produk: ' . $productId);
                 }
                 $line = round($qty * $price - $discount, 2);
                 $subtotal += $line;
