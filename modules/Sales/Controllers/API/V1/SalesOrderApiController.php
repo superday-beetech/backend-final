@@ -24,7 +24,7 @@ final class SalesOrderApiController extends ApiController
 
     public function index()
     {
-        if ((int) $this->requireAuth() < 1) return $this->unauthenticatedResponse();
+        if ((int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0) < 1) return $this->unauthenticatedResponse();
         try {
             return $this->apiOk($this->service->list([
                 'page'=>$this->request->getGet('page'),
