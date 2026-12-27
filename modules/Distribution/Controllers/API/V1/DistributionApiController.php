@@ -80,8 +80,7 @@ class DistributionApiController extends ApiController
 
             $page = max(1, (int) $this->request->getGet('page'));
             $perPage = max(1, min(100, (int) ($this->request->getGet('per_page') ?: 20)));
-            $countModel = clone $model;
-            $total = (int) $countModel->countAllResults();
+            $total = (int) $model->countAllResults(false);
             $data = $model
                 ->orderBy('order_date', 'DESC')
                 ->orderBy('id', 'DESC')
