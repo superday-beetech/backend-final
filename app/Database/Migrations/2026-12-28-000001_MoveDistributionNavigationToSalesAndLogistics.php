@@ -66,9 +66,9 @@ final class MoveDistributionNavigationToSalesAndLogistics extends Migration
             ], (int) $sales['id']);
 
             $deliveryId = $this->upsertMenu($db, [
-                'title' => 'Daftar Pengiriman',
+                'title' => 'Pengiriman Distribusi',
                 'slug' => 'logistics-deliveries',
-                'url' => '/logistic/deliveries',
+                'url' => '/logistic/distribution-deliveries',
                 'icon' => 'truck',
                 'component_key' => 'logistic/distribution/views/DeliveryView',
             ], $logisticsId);
@@ -81,13 +81,26 @@ final class MoveDistributionNavigationToSalesAndLogistics extends Migration
                 'component_key' => 'sales/distribution/views/DistributionOrderView',
             ], $distributionId);
 
-            // Matikan tautan lama agar navigasi Pharmacy tidak lagi menunjuk ke
-            // komponen yang sudah dipindahkan. Data transaksi tidak disentuh.
+            $salesDeliveriesId = $this->upsertMenu($db, [
+                'title' => 'Pengiriman Sales',
+                'slug' => 'logistics-sales-deliveries',
+                'url' => '/logistic/sales-deliveries',
+                'icon' => 'truck',
+                'component_key' => 'logistic/views/SalesShipmentView',
+            ], $logisticsId);
+
+            // Matikan tautan lama dari Pharmacy dan Sales Fulfillment.
+            // Dokumen transaksi tetap disimpan pada tabel aslinya.
             $db->table('menus')
                 ->like('url', '/pharmacy/distribution', 'after')
                 ->update(['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+            $db->table('menus')
+                ->where('position', self::POSITION)
+                ->where('section', self::SECTION)
+                ->where('slug', 'sales-delivery-history')
+                ->update(['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
 
-            foreach ([$logisticsId, $distributionId, $deliveryId, $ordersId] as $menuId) {
+            foreach ([$logisticsId, $distributionId, $deliveryId, $ordersId, $salesDeliveriesId] as $menuId) {
                 foreach ($groups as $groupName) {
                     $exists = $db->table('menu_groups')
                         ->where('menu_id', $menuId)
