@@ -178,17 +178,12 @@ class DistributionApiController extends ApiController
                 );
             }
 
-            $orderId = $this->distributionService
-                ->createDistributionOrder(
-                    $data,
-                    $userId
-                );
+            $result = $this->distributionService->createDistributionOrder($data, $userId);
 
             return $this->apiOk(
-                [
-                    'id' => $orderId,
-                ],
-                'Distribution Order berhasil dibuat.'
+                $result,
+                'Distribution Order berhasil dibuat.',
+                201
             );
         } catch (InvalidArgumentException $e) {
             return $this->apiFail(
