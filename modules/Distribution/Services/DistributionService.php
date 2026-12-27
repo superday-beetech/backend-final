@@ -48,6 +48,7 @@ class DistributionService
         return $this->tenantContext = [
             'organization_id' => $organizationId,
             'organization_unit_id' => $unitId,
+            'unit_code' => strtoupper(trim((string) ($context['unit']['code'] ?? 'UNIT'))),
         ];
     }
 
@@ -57,7 +58,7 @@ class DistributionService
     public function createDistributionOrder(
         array $data,
         int $userId
-    ): int {
+    ): array {
         $this->validateOrderData($data);
         $tenant = $this->currentTenant();
 
@@ -82,16 +83,19 @@ class DistributionService
                 );
             }
 
-            $exists = $this->db->table('distribution_orders')
-                ->where('organization_id', $tenant['organization_id'])
-                ->where('organization_unit_id', $tenant['organization_unit_id'])
-                ->where('order_number', trim($data['order_number']))
-                ->countAllResults();
+            $numberMode = (string) ($data['number_mode'] ?? 'automatic');
+            $manualNumber = $numberMode === 'manual' ? trim((string) $data['order_number']) : null;
 
-            if ($exists > 0) {
-                throw new InvalidArgumentException(
-                    'Nomor pesanan distribusi sudah digunakan.'
-                );
+            if ($manualNumber !== null) {
+                $exists = $this->db->table('distribution_orders')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('order_number', $manualNumber)
+                    ->countAllResults();
+
+                if ($exists > 0) {
+                    throw new InvalidArgumentException('Nomor pesanan distribusi sudah digunakan.');
+                }
             }
 
             $subtotal = 0.0;
@@ -160,8 +164,10 @@ class DistributionService
             $totalDiscount = $itemDiscountTotal + $headerDiscount;
             $totalAmount = $subtotal - $totalDiscount + $taxAmount;
 
+            $temporaryNumber = $manualNumber ?? ('TMP-DIST-' . bin2hex(random_bytes(12)));
+
             $this->db->table('distribution_orders')->insert([
-                'order_number' => trim($data['order_number']),
+                'order_number' => $temporaryNumber,
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'customer_id' => $customerId,
@@ -180,6 +186,27 @@ class DistributionService
             ]);
 
             $orderId = (int) $this->db->insertID();
+            if ($orderId < 1) {
+                throw new RuntimeException('ID pesanan distribusi tidak valid.');
+            }
+
+            $orderNumber = $manualNumber ?? sprintf(
+                'DIST-%s-%s-%06d',
+                preg_replace('/[^A-Z0-9-]/', '', $tenant['unit_code'] ?: 'UNIT'),
+                date('Ymd', strtotime($data['order_date'])),
+                $orderId
+            );
+
+            if ($manualNumber === null) {
+                $this->db->table('distribution_orders')
+                    ->where('id', $orderId)
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->update(['order_number' => $orderNumber, 'updated_at' => $now]);
+                if ($this->db->transStatus() === false) {
+                    throw new RuntimeException('Gagal menetapkan nomor pesanan distribusi.');
+                }
+            }
 
             foreach ($items as $item) {
                 $item['distribution_order_id'] = $orderId;
@@ -189,7 +216,7 @@ class DistributionService
 
             $this->completeTransaction();
 
-            return $orderId;
+            return ['id' => $orderId, 'order_number' => $orderNumber];
         } catch (Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -201,7 +228,7 @@ class DistributionService
      */
     private function validateOrderData(array $data): void
     {
-        foreach (['order_number', 'customer_id', 'order_date', 'items'] as $field) {
+        foreach (['customer_id', 'order_date', 'items'] as $field) {
             if (
                 !isset($data[$field])
                 || $data[$field] === ''
@@ -219,10 +246,15 @@ class DistributionService
             );
         }
 
-        if (trim((string) $data['order_number']) === '') {
-            throw new InvalidArgumentException(
-                'Nomor pesanan wajib diisi.'
-            );
+        $numberMode = (string) ($data['number_mode'] ?? 'automatic');
+        if (!in_array($numberMode, ['automatic', 'manual'], true)) {
+            throw new InvalidArgumentException('Mode nomor pesanan tidak valid.');
+        }
+        if ($numberMode === 'manual') {
+            $manualNumber = trim((string) ($data['order_number'] ?? ''));
+            if ($manualNumber === '' || strlen($manualNumber) > 100) {
+                throw new InvalidArgumentException('Nomor pesanan manual wajib diisi dan maksimal 100 karakter.');
+            }
         }
 
         $this->validateDate($data['order_date'], 'Tanggal pesanan');
