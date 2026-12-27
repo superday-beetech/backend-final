@@ -59,6 +59,21 @@ $migration = new App\Database\Migrations\SeedSalesNavigationMenus();
 $migration->up();
 $migration->up();
 
+// Fixture tautan Pharmacy lama yang harus dinonaktifkan, bukan dihapus.
+$db->table('menus')->insert([
+    'title' => 'Distribusi Farmasi (legacy)',
+    'slug' => 'pharmacy-distribution-legacy',
+    'url' => '/pharmacy/distribution/orders',
+    'position' => 'sidebar',
+    'section' => 'frontend',
+    'is_active' => 1,
+]);
+
+require_once FCPATH . 'app/Database/Migrations/2026-12-28-000001_MoveDistributionNavigationToSalesAndLogistics.php';
+$ownershipMigration = new App\Database\Migrations\MoveDistributionNavigationToSalesAndLogistics();
+$ownershipMigration->up();
+$ownershipMigration->up();
+
 if (!$db->fieldExists('component_key', 'menus')) {
     throw new RuntimeException('menus.component_key was not added by the Sales navigation migration.');
 }
@@ -105,6 +120,47 @@ if ((int) ($orders['parent_id'] ?? 0) !== (int) $parent['id']) {
 }
 if ((int) ($ordersList['parent_id'] ?? 0) !== (int) $orders['id']) {
     throw new RuntimeException('Daftar Pesanan must be nested under Sales Orders.');
+}
+
+$ownershipExpected = [
+    'logistics' => null,
+    'logistics-deliveries' => 'logistic/distribution/views/DeliveryView',
+    'logistics-sales-deliveries' => 'logistic/views/SalesShipmentView',
+    'sales-distribution' => null,
+    'sales-distribution-orders' => 'sales/distribution/views/DistributionOrderView',
+];
+
+foreach ($ownershipExpected as $slug => $componentKey) {
+    $menu = $db->table('menus')
+        ->where('position', 'sidebar')
+        ->where('section', 'frontend')
+        ->where('slug', $slug)
+        ->get()->getRowArray();
+
+    if (!$menu || ($menu['component_key'] ?? null) !== $componentKey) {
+        throw new RuntimeException('Distribution/Logistics navigation mapping is missing or invalid: ' . $slug);
+    }
+    if ((int) $db->table('menu_groups')->where('menu_id', (int) $menu['id'])->countAllResults() !== count($db->table('auth_groups')->get()->getResultArray())) {
+        throw new RuntimeException('Distribution/Logistics menu visibility assignment is incomplete: ' . $slug);
+    }
+}
+
+$logistics = $db->table('menus')->where('slug', 'logistics')->where('section', 'frontend')->get()->getRowArray();
+$deliveryMenu = $db->table('menus')->where('slug', 'logistics-deliveries')->where('section', 'frontend')->get()->getRowArray();
+$salesDeliveryMenu = $db->table('menus')->where('slug', 'logistics-sales-deliveries')->where('section', 'frontend')->get()->getRowArray();
+$distributionMenu = $db->table('menus')->where('slug', 'sales-distribution')->where('section', 'frontend')->get()->getRowArray();
+$distributionOrdersMenu = $db->table('menus')->where('slug', 'sales-distribution-orders')->where('section', 'frontend')->get()->getRowArray();
+if ((int) $deliveryMenu['parent_id'] !== (int) $logistics['id'] || (int) $salesDeliveryMenu['parent_id'] !== (int) $logistics['id']) {
+    throw new RuntimeException('Both delivery workflows must be nested under Logistics.');
+}
+if ((int) $distributionMenu['parent_id'] !== (int) $parent['id'] || (int) $distributionOrdersMenu['parent_id'] !== (int) $distributionMenu['id']) {
+    throw new RuntimeException('Distribution orders must be nested under Sales.');
+}
+
+$legacyPharmacy = $db->table('menus')->where('slug', 'pharmacy-distribution-legacy')->get()->getRowArray();
+$legacySalesDelivery = $db->table('menus')->where('slug', 'sales-delivery-history')->get()->getRowArray();
+if ((int) ($legacyPharmacy['is_active'] ?? 1) !== 0 || (int) ($legacySalesDelivery['is_active'] ?? 1) !== 0) {
+    throw new RuntimeException('Legacy Pharmacy/Sales delivery links were not deactivated.');
 }
 
 $count = (int) $db->table('menus')
