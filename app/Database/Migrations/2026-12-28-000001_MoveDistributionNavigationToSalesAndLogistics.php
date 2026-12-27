@@ -81,6 +81,12 @@ final class MoveDistributionNavigationToSalesAndLogistics extends Migration
                 'component_key' => 'sales/distribution/views/DistributionOrderView',
             ], $distributionId);
 
+            // Matikan tautan lama agar navigasi Pharmacy tidak lagi menunjuk ke
+            // komponen yang sudah dipindahkan. Data transaksi tidak disentuh.
+            $db->table('menus')
+                ->like('url', '/pharmacy/distribution', 'after')
+                ->update(['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+
             foreach ([$logisticsId, $distributionId, $deliveryId, $ordersId] as $menuId) {
                 foreach ($groups as $groupName) {
                     $exists = $db->table('menu_groups')
