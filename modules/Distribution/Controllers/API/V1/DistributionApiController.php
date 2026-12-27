@@ -78,12 +78,27 @@ class DistributionApiController extends ApiController
                     ->groupEnd();
             }
 
+            $page = max(1, (int) $this->request->getGet('page'));
+            $perPage = max(1, min(100, (int) ($this->request->getGet('per_page') ?: 20)));
+            $countModel = clone $model;
+            $total = (int) $countModel->countAllResults();
             $data = $model
                 ->orderBy('order_date', 'DESC')
-                ->findAll(100);
+                ->orderBy('id', 'DESC')
+                ->findAll($perPage, ($page - 1) * $perPage);
 
             return $this->apiOk(
-                $data,
+                [
+                    'items' => $data,
+                    'pagination' => [
+                        'page' => $page,
+                        'per_page' => $perPage,
+                        'total' => $total,
+                        'total_pages' => (int) ceil($total / $perPage),
+                        'has_next' => ($page * $perPage) < $total,
+                        'has_prev' => $page > 1,
+                    ],
+                ],
                 'Daftar Distribution Order berhasil diambil.'
             );
         } catch (Throwable $e) {
