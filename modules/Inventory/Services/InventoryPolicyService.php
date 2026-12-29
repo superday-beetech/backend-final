@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Inventory\Services;
 
 use CodeIgniter\Database\BaseConnection;
+use Config\Database;
 use InvalidArgumentException;
 use Modules\Core\Models\OrganizationSettingModel;
 use Modules\Core\Services\ConfigurationRegistry;
