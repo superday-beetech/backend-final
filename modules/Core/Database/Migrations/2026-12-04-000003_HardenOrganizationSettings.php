@@ -127,23 +127,33 @@ GENERATED ALWAYS AS (
              (organization_id, type, deleted)'
         );
 
-        $this->addConstraint(
-            'fk_settings_organization',
-            'ALTER TABLE tbl_settings
-             ADD CONSTRAINT fk_settings_organization
-             FOREIGN KEY (organization_id)
-             REFERENCES core_organizations (id)
-             ON DELETE RESTRICT ON UPDATE CASCADE'
-        );
+        if (
+            !$this->constraintExists('fk_settings_organization')
+            && !$this->constraintExists('fk_tbl_settings_org')
+        ) {
+            $this->addConstraint(
+                'fk_settings_organization',
+                'ALTER TABLE tbl_settings
+                 ADD CONSTRAINT fk_settings_organization
+                 FOREIGN KEY (organization_id)
+                 REFERENCES core_organizations (id)
+                 ON DELETE RESTRICT ON UPDATE CASCADE'
+            );
+        }
 
-        $this->addConstraint(
-            'fk_settings_unit_organization',
-            'ALTER TABLE tbl_settings
-             ADD CONSTRAINT fk_settings_unit_organization
-             FOREIGN KEY (organization_id, unit_id)
-             REFERENCES core_organization_units (organization_id, id)
-             ON DELETE RESTRICT ON UPDATE CASCADE'
-        );
+        if (
+            !$this->constraintExists('fk_settings_unit_organization')
+            && !$this->constraintExists('fk_tbl_settings_unit_org')
+        ) {
+            $this->addConstraint(
+                'fk_settings_unit_organization',
+                'ALTER TABLE tbl_settings
+                 ADD CONSTRAINT fk_settings_unit_organization
+                 FOREIGN KEY (organization_id, unit_id)
+                 REFERENCES core_organization_units (organization_id, id)
+                 ON DELETE RESTRICT ON UPDATE CASCADE'
+            );
+        }
     }
 
     public function down(): void
