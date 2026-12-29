@@ -59,7 +59,7 @@ final class ConfigurationRegistryTest extends TestCase
             self::assertTrue(true);
         }
 
-        $this->expectException(\\JsonException::class);
+        $this->expectException(\JsonException::class);
         ConfigurationRegistry::parseValue('{invalid-json', 'json');
     }
 
