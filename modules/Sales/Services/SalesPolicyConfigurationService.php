@@ -7,8 +7,11 @@ namespace Modules\Sales\Services;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
+use Modules\Core\Models\OrganizationSettingModel;
+use Modules\Core\Models\PlatformSettingModel;
 use Modules\Core\Services\ConfigurationRegistry;
 use Modules\Core\Services\ConfigurationResolver;
+use Modules\Core\Services\ConfigurationStorageAdapter;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Sales\Config\SalesPolicy;
 use Modules\Sales\Config\SalesPolicyConfiguration;
@@ -21,6 +24,7 @@ final class SalesPolicyConfigurationService
 {
     private BaseConnection $globalSettingsDb;
     private BaseConnection $tenantSettingsDb;
+    private ConfigurationStorageAdapter $configurationStorage;
 
     public function __construct(
         BaseConnection $apps,
@@ -30,6 +34,10 @@ final class SalesPolicyConfigurationService
         // $apps remains in the constructor for backward compatibility with existing service factories.
         $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
         $this->tenantSettingsDb = $tenantSettingsDb ?? Database::connect();
+        $this->configurationStorage = new ConfigurationStorageAdapter(
+            new PlatformSettingModel($this->globalSettingsDb),
+            new OrganizationSettingModel($this->tenantSettingsDb)
+        );
     }
 
     public function resolveCurrent(?SalesPolicy $base = null): SalesPolicy
@@ -157,31 +165,11 @@ final class SalesPolicyConfigurationService
      */
     private function loadGlobalMetadata(ConfigurationRegistry $registry): array
     {
-        if (
-            !$this->globalSettingsDb->tableExists('settings')
-            || !$this->globalSettingsDb->fieldExists('field_input', 'settings')
-        ) {
-            return [];
-        }
-
-        $keys = array_map(
-            static fn (string $settingName): string => substr($settingName, strlen('sales.')),
-            array_keys($registry->all())
+        return $this->configurationStorage->loadGlobalMetadata(
+            'Sales',
+            'sales.',
+            $registry
         );
-        $rows = $this->globalSettingsDb->table('settings')
-            ->select('key, field_input, field_label, field_options, field_description')
-            ->where('class', 'Sales')
-            ->where('context', null)
-            ->whereIn('key', $keys)
-            ->get()
-            ->getResultArray();
-
-        $metadata = [];
-        foreach ($rows as $row) {
-            $metadata[(string) $row['key']] = $row;
-        }
-
-        return $metadata;
     }
 
     public function resolve(
@@ -241,40 +229,11 @@ final class SalesPolicyConfigurationService
      */
     private function loadGlobalValues(ConfigurationRegistry $registry): array
     {
-        if (!$this->globalSettingsDb->tableExists('settings')) {
-            return [];
-        }
-
-        $keys = array_map(
-            static fn (string $settingName): string => substr($settingName, strlen('sales.')),
-            array_keys($registry->all())
+        return $this->configurationStorage->loadGlobalValues(
+            'Sales',
+            'sales.',
+            $registry
         );
-
-        $rows = $this->globalSettingsDb->table('settings')
-            ->select('key, value')
-            ->where('class', 'Sales')
-            ->where('context', null)
-            ->whereIn('key', $keys)
-            ->get()
-            ->getResultArray();
-
-        $values = [];
-        foreach ($rows as $row) {
-            $settingName = 'sales.' . (string) ($row['key'] ?? '');
-            if (!$registry->has($settingName)) {
-                continue;
-            }
-
-            $definition = $registry->get($settingName);
-            $parsed = ConfigurationRegistry::parseValue(
-                $row['value'] ?? null,
-                $definition['type']
-            );
-            $values[substr($settingName, strlen('sales.'))] =
-                $registry->validateValue($settingName, $parsed);
-        }
-
-        return $values;
     }
 
     /**
@@ -287,46 +246,13 @@ final class SalesPolicyConfigurationService
         ?int $unitId,
         ConfigurationRegistry $registry
     ): array {
-        if (!$this->tenantSettingsDb->tableExists('tbl_settings')) {
-            return [];
-        }
+        return $this->configurationStorage->loadTenantValues(
+            $organizationId,
+            $unitId,
+            'sales.',
+            $registry
+        );
+    }
 
-        $names = [];
-        foreach ($registry->all() as $settingName => $definition) {
-            if ($unitId !== null && $definition['scope'] !== 'unit') {
-                continue;
-            }
-            $names[] = $settingName;
-        }
-
-        $builder = $this->tenantSettingsDb->table('tbl_settings')
-            ->select('name, value')
-            ->where('organization_id', $organizationId)
-            ->where('deleted', 0)
-            ->whereIn('name', $names);
-
-        $unitId === null
-            ? $builder->where('unit_id', null)
-            : $builder->where('unit_id', $unitId);
-
-        $rows = $builder->get()->getResultArray();
-        $values = [];
-
-        foreach ($rows as $row) {
-            $settingName = (string) ($row['name'] ?? '');
-            if (!$registry->has($settingName)) {
-                continue;
-            }
-
-            $definition = $registry->get($settingName);
-            $parsed = ConfigurationRegistry::parseValue(
-                $row['value'] ?? null,
-                $definition['type']
-            );
-            $values[substr($settingName, strlen('sales.'))] =
-                $registry->validateValue($settingName, $parsed);
-        }
-
-        return $values;
     }
 }
