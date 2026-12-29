@@ -83,6 +83,48 @@ final class ConfigurationRegistryTest extends TestCase
         self::assertSame('tbl_settings', $registry->get('inventory.costing_method')['store']);
     }
 
+
+    public function testResolvesScopedOverridesInPriorityOrder(): void
+    {
+        $registry = new ConfigurationRegistry([
+            'platform.locale' => [
+                'type' => 'string',
+                'scope' => 'global',
+                'default' => 'id-ID',
+            ],
+            'inventory.costing_method' => [
+                'type' => 'string',
+                'scope' => 'organization',
+                'default' => 'fifo',
+                'options' => ['fifo', 'fefo', 'average'],
+            ],
+            'pos.receipt_template' => [
+                'type' => 'string',
+                'scope' => 'unit',
+                'default' => 'standard',
+            ],
+        ]);
+        $resolver = new \\Modules\\Core\\Services\\ConfigurationResolver($registry);
+
+        self::assertSame('id-ID', $resolver->resolve('platform.locale', [
+            'global' => 'id-ID',
+            'organization' => 'en-US',
+        ]));
+        self::assertSame('average', $resolver->resolve('inventory.costing_method', [
+            'global' => 'fifo',
+            'organization' => 'average',
+            'unit' => 'fefo',
+        ]));
+        self::assertSame('unit-template', $resolver->resolve('pos.receipt_template', [
+            'global' => 'standard',
+            'organization' => 'organization-template',
+            'unit' => 'unit-template',
+        ]));
+        self::assertSame('fifo', $resolver->resolve('inventory.costing_method', [
+            'global' => 'fifo',
+        ]));
+    }
+
     public function testRejectsStorageThatDoesNotMatchScope(): void
     {
         $this->expectException(InvalidArgumentException::class);
