@@ -44,14 +44,12 @@ final class InventoryPolicyService
             throw new InvalidArgumentException('Produk tidak ditemukan atau bukan milik organisasi aktif.');
         }
 
-        $policy = [
-            'tracking_method' => 'lot',
-            'issue_strategy' => 'fifo',
-            'costing_method' => 'fifo',
-            'requires_expiry' => false,
-            'allow_negative_stock' => false,
-            'stock_managed' => true,
-        ];
+        $registry = InventoryPolicyConfiguration::registry();
+        $policy = [];
+
+        foreach ($registry->all() as $settingName => $definition) {
+            $policy[substr($settingName, strlen('inventory.'))] = $definition['default'];
+        }
 
         foreach ($this->settings->getResolvedSettings($organizationId, $unitId, 'inventory') as $setting) {
             $name = (string) ($setting['name'] ?? '');
@@ -71,13 +69,10 @@ final class InventoryPolicyService
                 continue;
             }
 
-            $policy[$key] = in_array($key, [
-                'requires_expiry',
-                'allow_negative_stock',
-                'stock_managed',
-            ], true)
-                ? in_array(strtolower($value), ['1', 'true', 'yes', 'on'], true)
-                : strtolower($value);
+            $settingName = 'inventory.' . $key;
+            $definition = $registry->get($settingName);
+            $parsed = ConfigurationRegistry::parseValue($value, $definition['type']);
+            $policy[$key] = $registry->validateValue($settingName, $parsed);
         }
 
         $productSettings = $this->apps->table('product_inventory_settings')
@@ -91,13 +86,13 @@ final class InventoryPolicyService
                     continue;
                 }
 
-                $policy[$key] = in_array($key, [
-                    'requires_expiry',
-                    'allow_negative_stock',
-                    'stock_managed',
-                ], true)
-                    ? (bool) $productSettings[$key]
-                    : strtolower((string) $productSettings[$key]);
+                $settingName = 'inventory.' . $key;
+                $definition = $registry->get($settingName);
+                $parsed = ConfigurationRegistry::parseValue(
+                    $productSettings[$key],
+                    $definition['type']
+                );
+                $policy[$key] = $registry->validateValue($settingName, $parsed);
             }
         }
 
