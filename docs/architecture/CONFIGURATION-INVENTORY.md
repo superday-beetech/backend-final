@@ -302,6 +302,7 @@ The Sales module now defines configurable business policies in `Modules\\Sales\\
 
 | Key | Scope | Default | Validation |
 |---|---|---:|---|
+| `sales.price_mode` | Unit | `enforce` | `off` / `warn` / `enforce` |
 | `sales.max_item_discount_percent` | Unit | 100% | 0–100 |
 | `sales.max_header_discount_percent` | Unit | 100% | 0–100 |
 | `sales.tax_mode` | Unit | `client` | `client` / `server` |
