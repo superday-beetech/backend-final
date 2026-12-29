@@ -9,8 +9,8 @@ use InvalidArgumentException;
 
 class OrganizationSettingModel extends Model
 {
-    /** Tenant settings are stored in the cakra_apps database. */
-    protected $DBGroup = 'apps';
+    /** Custom organization settings share the primary cakra database. */
+    protected $DBGroup = 'default';
 
     protected $table            = 'tbl_settings';
     protected $primaryKey       = 'id';
