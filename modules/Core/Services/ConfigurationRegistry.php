@@ -16,7 +16,6 @@ final class ConfigurationRegistry
 {
     private const TYPES = ['string', 'integer', 'float', 'boolean', 'json'];
     private const SCOPES = ['global', 'organization', 'unit'];
-    private const STORES = ['settings', 'tbl_settings'];
 
     /** @var array<string, array<string, mixed>> */
     private array $definitions = [];
@@ -145,8 +144,8 @@ final class ConfigurationRegistry
         }
 
         foreach (['min', 'max'] as $bound) {
-            if (isset($definition[$bound]) && !is_numeric($definition[$bound])) {
-                throw new InvalidArgumentException("Batas {$bound} configuration {$key} harus numerik.");
+            if (isset($definition[$bound]) && (!is_numeric($definition[$bound]) || !in_array($type, ['integer', 'float'], true))) {
+                throw new InvalidArgumentException("Batas {$bound} configuration {$key} hanya berlaku untuk tipe numerik.");
             }
         }
 
@@ -188,6 +187,14 @@ final class ConfigurationRegistry
 
         if (isset($definition['options']) && !in_array($default, $definition['options'], true)) {
             throw new InvalidArgumentException("Default configuration {$key} tidak termasuk pilihan.");
+        }
+
+        if (isset($definition['min']) && is_numeric($default) && $default < $definition['min']) {
+            throw new InvalidArgumentException("Default configuration {$key} di bawah batas minimum.");
+        }
+
+        if (isset($definition['max']) && is_numeric($default) && $default > $definition['max']) {
+            throw new InvalidArgumentException("Default configuration {$key} melebihi batas maksimum.");
         }
     }
 
