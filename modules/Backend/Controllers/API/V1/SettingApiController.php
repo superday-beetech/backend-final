@@ -6,7 +6,7 @@ namespace Modules\Backend\Controllers\API\V1;
 
 use App\Core\ApiController;
 use InvalidArgumentException;
-use Modules\\Core\\Services\\ConfigurationRegistry;
+use Modules\Core\Services\ConfigurationRegistry;
 use JsonException;
 use RuntimeException;
 use Throwable;
