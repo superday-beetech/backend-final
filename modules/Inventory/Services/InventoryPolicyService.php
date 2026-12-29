@@ -18,12 +18,15 @@ use Modules\Inventory\Config\InventoryPolicyConfiguration;
 final class InventoryPolicyService
 {
     private OrganizationSettingModel $settings;
+    private BaseConnection $globalSettingsDb;
 
     public function __construct(
         private BaseConnection $apps,
-        ?OrganizationSettingModel $settings = null
+        ?OrganizationSettingModel $settings = null,
+        ?BaseConnection $globalSettingsDb = null
     ) {
         $this->settings = $settings ?? new OrganizationSettingModel();
+        $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
     }
 
     public function resolve(int $organizationId, int $unitId, int $productId): array
@@ -51,6 +54,35 @@ final class InventoryPolicyService
 
         foreach ($registry->all() as $settingName => $definition) {
             $policy[substr($settingName, strlen('inventory.'))] = $definition['default'];
+        }
+
+        // Platform-wide baseline comes from cakra.settings. Tenant overrides
+        // remain in cakra_apps.tbl_settings and are applied afterwards.
+        $globalKeys = array_map(
+            static fn (string $settingName): string => substr($settingName, strlen('inventory.')),
+            array_keys($registry->all())
+        );
+        $globalRows = $this->globalSettingsDb->table('settings')
+            ->select('key, value')
+            ->where('class', 'Inventory')
+            ->where('context', null)
+            ->whereIn('key', $globalKeys)
+            ->get()
+            ->getResultArray();
+
+        foreach ($globalRows as $setting) {
+            $settingName = 'inventory.' . (string) $setting['key'];
+            if (!$registry->has($settingName)) {
+                continue;
+            }
+
+            $definition = $registry->get($settingName);
+            $parsed = ConfigurationRegistry::parseValue(
+                $setting['value'] ?? null,
+                $definition['type']
+            );
+            $policy[substr($settingName, strlen('inventory.'))] =
+                $registry->validateValue($settingName, $parsed);
         }
 
         foreach ($this->settings->getResolvedSettings($organizationId, $unitId, 'inventory') as $setting) {
