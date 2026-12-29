@@ -313,3 +313,17 @@ Global baselines are seeded under class `Sales` in `cakra.settings`; organizatio
 
 
 The Sales policy endpoint (`GET /api/v1/sales/sales-api/policy-configuration`) returns the registry-backed field metadata plus distinct global, organization, and unit values. The corresponding frontend component is `modules/sales/views/SalesPolicyView.vue`; it is ready to be attached to the Sales Settings navigation entry. The backend remains authoritative for range validation when a transaction is created or posted.
+
+
+## 13. Procurement business policies
+
+Procurement now uses `Modules\\Procurement\\Config\\ProcurementPolicyConfiguration` and the shared `ConfigurationResolver` for purchasing discount limits:
+
+| Key | Scope | Default | Validation |
+|---|---|---:|---|
+| `procurement.max_item_discount_percent` | Unit | 100% | 0–100 |
+| `procurement.max_header_discount_percent` | Unit | 100% | 0–100 |
+
+Global baselines are seeded in `cakra.settings` under class `Procurement`; organization and unit overrides are stored in `cakra_apps.tbl_settings`. `ProcurementService::buildLines()` enforces the limits for both initial PO creation and PO updates. The default of 100% deliberately preserves existing behavior until the organization configures a stricter limit.
+
+The following values remain technical invariants and must not become ordinary business settings: BCMath precision scales, transaction/locking behavior, tenant scoping, document-number serialization, and the maximum request payload line count. Approval stages and actor separation are already workflow data/policies, not duplicate static settings.
