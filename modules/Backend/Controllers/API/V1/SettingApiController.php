@@ -6,20 +6,13 @@ namespace Modules\Backend\Controllers\API\V1;
 
 use App\Core\ApiController;
 use InvalidArgumentException;
+use Modules\\Core\\Services\\ConfigurationRegistry;
 use JsonException;
 use RuntimeException;
 use Throwable;
 
 class SettingApiController extends ApiController
 {
-    private const ALLOWED_TYPES = [
-        'string',
-        'integer',
-        'float',
-        'boolean',
-        'json',
-    ];
-
     private function settingsConfig(): object
     {
         return config('Settings');
@@ -74,13 +67,7 @@ class SettingApiController extends ApiController
 
     private function normalizeType(?string $type): string
     {
-        return match (strtolower((string) $type)) {
-            'bool', 'boolean' => 'boolean',
-            'int', 'integer' => 'integer',
-            'float', 'double' => 'float',
-            'array', 'json', 'object' => 'json',
-            default => 'string',
-        };
+        return ConfigurationRegistry::normalizeType($type);
     }
 
     /**
@@ -88,7 +75,7 @@ class SettingApiController extends ApiController
      */
     private function parseValue(mixed $value, string $type): mixed
     {
-        if (! in_array($type, self::ALLOWED_TYPES, true)) {
+        if (! in_array($type, ConfigurationRegistry::supportedTypes(), true)) {
             throw new InvalidArgumentException('Tipe data tidak didukung.');
         }
 
@@ -304,7 +291,7 @@ class SettingApiController extends ApiController
                 );
             }
 
-            if (! in_array($type, self::ALLOWED_TYPES, true)) {
+            if (! in_array($type, ConfigurationRegistry::supportedTypes(), true)) {
                 throw new InvalidArgumentException(
                     'Tipe data tidak didukung.'
                 );
