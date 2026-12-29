@@ -294,3 +294,18 @@ The tenant settings model reads only `cakra_apps.tbl_settings`; it must not quer
 
 
 The inventory policy configuration endpoint (`GET /api/v1/inventory/inventory-api/policy-configuration`) now exposes the registry-backed field metadata and scope-specific values to the Inventory UI. The page no longer owns the policy labels/options/defaults in its Vue component. The endpoint reads global metadata from `settings` and exact organization/unit overrides from `tbl_settings`; it returns separate effective values for organization and unit so switching scope does not accidentally display a unit override while editing the organization.
+
+
+## 12. Sales business policy registry
+
+The Sales module now defines configurable business policies in `Modules\\Sales\\Config\\SalesPolicyConfiguration` and resolves them through the shared `ConfigurationResolver`:
+
+| Key | Scope | Default | Validation |
+|---|---|---:|---|
+| `sales.max_item_discount_percent` | Unit | 100% | 0–100 |
+| `sales.max_header_discount_percent` | Unit | 100% | 0–100 |
+| `sales.tax_mode` | Unit | `client` | `client` / `server` |
+| `sales.tax_rate_percent` | Unit | 0% | 0–100 |
+| `sales.sale_date_max_age_hours` | Unit | 24 | 0–168 |
+
+Global baselines are seeded under class `Sales` in `cakra.settings`; organization and unit overrides use `cakra_apps.tbl_settings`. `SalesServiceFactory` resolves these values before constructing the pricing/date collaborators. Existing technical controls such as DB isolation, reservation limits/TTL, idempotency retention, access policy, and stock-assignment transition flags remain in code and are not exposed as ordinary business settings.
