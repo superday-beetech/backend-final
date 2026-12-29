@@ -8,8 +8,10 @@ use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
 use Modules\Core\Models\OrganizationSettingModel;
+use Modules\Core\Models\PlatformSettingModel;
 use Modules\Core\Services\ConfigurationRegistry;
 use Modules\Core\Services\ConfigurationResolver;
+use Modules\Core\Services\ConfigurationStorageAdapter;
 use Modules\Inventory\Config\InventoryPolicyConfiguration;
 
 /**
@@ -20,6 +22,7 @@ final class InventoryPolicyService
 {
     private OrganizationSettingModel $settings;
     private BaseConnection $globalSettingsDb;
+    private ConfigurationStorageAdapter $configurationStorage;
 
     public function __construct(
         private BaseConnection $apps,
@@ -28,6 +31,10 @@ final class InventoryPolicyService
     ) {
         $this->settings = $settings ?? new OrganizationSettingModel();
         $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
+        $this->configurationStorage = new ConfigurationStorageAdapter(
+            new PlatformSettingModel($this->globalSettingsDb),
+            $this->settings
+        );
     }
 
     /**
@@ -231,44 +238,10 @@ final class InventoryPolicyService
      */
     private function loadGlobalConfiguration(ConfigurationRegistry $registry): array
     {
-        $keys = array_map(
-            static fn (string $settingName): string => substr($settingName, strlen('inventory.')),
-            array_keys($registry->all())
-        );
-
-        $columns = 'key, value';
-        if ($this->globalSettingsDb->fieldExists('field_input', 'settings')) {
-            $columns .= ', field_input, field_label, field_options, field_description';
-        }
-
-        $rows = $this->globalSettingsDb->table('settings')
-            ->select($columns)
-            ->where('class', 'Inventory')
-            ->where('context', null)
-            ->whereIn('key', $keys)
-            ->get()
-            ->getResultArray();
-
-        $values = [];
-        $metadata = [];
-
-        foreach ($rows as $row) {
-            $key = (string) ($row['key'] ?? '');
-            $settingName = 'inventory.' . $key;
-            if (!$registry->has($settingName)) {
-                continue;
-            }
-
-            $definition = $registry->get($settingName);
-            $parsed = ConfigurationRegistry::parseValue(
-                $row['value'] ?? null,
-                $definition['type']
-            );
-            $values[$key] = $registry->validateValue($settingName, $parsed);
-            $metadata[$key] = $row;
-        }
-
-        return [$values, $metadata];
+        return [
+            $this->configurationStorage->loadGlobalValues('Inventory', 'inventory.', $registry),
+            $this->configurationStorage->loadGlobalMetadata('Inventory', 'inventory.', $registry),
+        ];
     }
 
     /**
@@ -281,47 +254,12 @@ final class InventoryPolicyService
         ?int $unitId,
         ConfigurationRegistry $registry
     ): array {
-        $names = [];
-        foreach ($registry->all() as $settingName => $definition) {
-            if ($unitId !== null && $definition['scope'] !== 'unit') {
-                continue;
-            }
-            $names[] = $settingName;
-        }
-
-        if ($names === []) {
-            return [];
-        }
-
-        $builder = $this->settings->builder()
-            ->select('name, value')
-            ->where('organization_id', $organizationId)
-            ->where('deleted', 0)
-            ->whereIn('name', $names);
-
-        $unitId === null
-            ? $builder->where('unit_id', null)
-            : $builder->where('unit_id', $unitId);
-
-        $rows = $builder->get()->getResultArray();
-        $values = [];
-
-        foreach ($rows as $row) {
-            $settingName = (string) ($row['name'] ?? '');
-            if (!$registry->has($settingName)) {
-                continue;
-            }
-
-            $definition = $registry->get($settingName);
-            $parsed = ConfigurationRegistry::parseValue(
-                $row['value'] ?? null,
-                $definition['type']
-            );
-            $values[substr($settingName, strlen('inventory.'))] =
-                $registry->validateValue($settingName, $parsed);
-        }
-
-        return $values;
+        return $this->configurationStorage->loadTenantValues(
+            $organizationId,
+            $unitId,
+            'inventory.',
+            $registry
+        );
     }
 
     /**
