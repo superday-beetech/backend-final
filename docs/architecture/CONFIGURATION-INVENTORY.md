@@ -36,7 +36,7 @@ Kriteria:
 | `modules/Core/Services/DocumentNumberService.php` | Batas sequence 999999, validasi tipe/kode, prefix dari `document_number_types`, counter dengan row lock dan transaksi aktif | M + C | Prefix/format per jenis dokumen dikelola master `document_number_types`; counter/locking/validasi tetap kode. Jangan simpan nomor berikutnya di settings key-value. |
 | `modules/Core/Services/OrganizationSettingsService.php` | Scope, metadata whitelist, input type, resolusi konteks organisasi/unit, file setting | R + C | Pindahkan definisi metadata ke registry; konteks tenant, whitelist, file authorization dan validasi tetap backend. |
 | `modules/Pharmacy/Services/PharmacyOperatingModeService.php` | Mode distribution/patient/hybrid, layanan pasien/distribusi, review apoteker, label dan opsi mode | O/U + R | Nilai operasional disimpan per unit; enum dan aturan kombinasi valid tetap kode; label/opsi dipublikasikan dari metadata. |
-| `modules/Backend/Models/SettingAppModel.php` | Penyimpanan dan prioritas global → organisasi → unit di `tbl_settings` | Legacy O/U | Jangan gunakan untuk nilai global; evaluasi konsolidasi dan kompatibilitas. |
+| `modules/Backend/Models/SettingAppModel.php` | Alias kompatibilitas ke `App\\Models\\SettingModel`; penyimpanan tenant `tbl_settings` | Legacy O/U | Pertahankan hanya untuk call site lama; bukan jalur global `settings`. |
 | `modules/Backend/Controllers/API/V1/SettingApiController.php` | Storage global `settings`, tipe kanonis, parser, metadata field `field_input/label/options/rows/placeholder/multiple/description` | G + R + C | Nilai dan metadata global dikelola pada satu tabel; validasi tipe dan payload tetap backend. |
 
 ### Catatan penting
