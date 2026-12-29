@@ -133,11 +133,13 @@ final class ConfigurationRegistry
                 : throw new InvalidArgumentException('Nilai harus berupa angka yang valid.'),
             'boolean' => is_bool($value)
                 ? $value
-                : match (strtolower(trim((string) $value))) {
-                    'true', '1', 'yes', 'on' => true,
-                    'false', '0', 'no', 'off' => false,
-                    default => throw new InvalidArgumentException('Nilai boolean tidak valid.'),
-                },
+                : (!is_scalar($value)
+                    ? throw new InvalidArgumentException('Nilai boolean tidak valid.')
+                    : match (strtolower(trim((string) $value))) {
+                        'true', '1', 'yes', 'on' => true,
+                        'false', '0', 'no', 'off' => false,
+                        default => throw new InvalidArgumentException('Nilai boolean tidak valid.'),
+                    }),
             'json' => self::parseJsonValue($value),
         };
     }
