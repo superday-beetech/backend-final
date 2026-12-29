@@ -78,6 +78,80 @@ class SettingApiController extends ApiController
         return ConfigurationRegistry::parseValue($value, $type);
     }
 
+
+    /**
+     * Convert persisted field metadata to the stable frontend contract.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function fieldMetadata(array $row): ?array
+    {
+        $input = $row['field_input'] ?? null;
+        $label = $row['field_label'] ?? null;
+        $options = null;
+        $rawOptions = $row['field_options'] ?? null;
+
+        if (is_string($rawOptions) && trim($rawOptions) !== '') {
+            try {
+                $decoded = json_decode($rawOptions, true, 512, JSON_THROW_ON_ERROR);
+                $options = is_array($decoded) ? $decoded : null;
+            } catch (JsonException) {
+                log_message(
+                    'warning',
+                    '[Backend Settings] Invalid field_options JSON for {class}.{key}.',
+                    ['class' => $row['class'] ?? '', 'key' => $row['key'] ?? '']
+                );
+            }
+        }
+
+        $hasMetadata = $input !== null
+            || $label !== null
+            || $options !== null
+            || ($row['field_rows'] ?? null) !== null
+            || ($row['field_placeholder'] ?? null) !== null
+            || (int) ($row['field_multiple'] ?? 0) === 1
+            || ($row['field_description'] ?? null) !== null;
+
+        if (!$hasMetadata) {
+            return null;
+        }
+
+        $metadata = [];
+
+        if (
+            is_string($input)
+            && in_array($input, ConfigurationRegistry::supportedFieldInputTypes(), true)
+        ) {
+            $metadata['input'] = $input;
+        }
+
+        if (is_string($label) && trim($label) !== '') {
+            $metadata['label'] = $label;
+        }
+
+        if ($options !== null) {
+            $metadata['options'] = $options;
+        }
+
+        if (($row['field_rows'] ?? null) !== null) {
+            $metadata['rows'] = (int) $row['field_rows'];
+        }
+
+        if (is_string($row['field_placeholder'] ?? null)) {
+            $metadata['placeholder'] = $row['field_placeholder'];
+        }
+
+        if (is_string($row['field_description'] ?? null)) {
+            $metadata['description'] = $row['field_description'];
+        }
+
+        if (array_key_exists('field_multiple', $row)) {
+            $metadata['multiple'] = (bool) $row['field_multiple'];
+        }
+
+        return $metadata === [] ? null : $metadata;
+    }
+
     private function inputString(mixed $value, string $field): string
     {
         if (
@@ -133,7 +207,7 @@ class SettingApiController extends ApiController
             $table = $this->settingsTable();
 
             $rows = $db->table($table)
-                ->select('class, key, type, context')
+                ->select('class, key, type, context, field_input, field_label, field_options, field_rows, field_placeholder, field_multiple, field_description')
                 ->orderBy('class', 'ASC')
                 ->orderBy('context', 'ASC')
                 ->orderBy('key', 'ASC')
@@ -180,6 +254,7 @@ class SettingApiController extends ApiController
                         $groupName . '.' . $property,
                         $context
                     ),
+                    'field' => $this->fieldMetadata($row),
                 ];
             }
 
