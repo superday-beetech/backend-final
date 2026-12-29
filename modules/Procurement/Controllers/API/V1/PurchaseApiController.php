@@ -10,6 +10,7 @@ use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Procurement\Services\ProcurementService;
+use Modules\Procurement\Services\ProcurementPolicyConfigurationService;
 use Throwable;
 use RuntimeException;
 use InvalidArgumentException;
@@ -256,6 +257,29 @@ class PurchaseApiController extends ApiController
         }
 
         return $progress;
+    }
+
+    /**
+     * GET /api/v1/procurement/purchase-api/policy-configuration
+     * Returns editable purchasing policies and values at each supported scope.
+     */
+    public function policyConfiguration(): ResponseInterface
+    {
+        try {
+            $tenant = $this->procurementService->currentTenant();
+            $configuration = (new ProcurementPolicyConfigurationService($this->db))
+                ->getConfiguration(
+                    (int) $tenant['organization_id'],
+                    (int) $tenant['organization_unit_id']
+                );
+
+            return $this->apiOk(
+                $configuration,
+                'Konfigurasi kebijakan Procurement berhasil dimuat.'
+            );
+        } catch (Throwable $exception) {
+            return $this->handleException($exception);
+        }
     }
 
     /* ------------------------------------------------------------------
