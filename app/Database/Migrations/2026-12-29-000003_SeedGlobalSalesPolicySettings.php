@@ -9,7 +9,7 @@ use RuntimeException;
 
 /**
  * Seeds platform defaults and field metadata for editable Sales policies.
- * Organization and unit overrides remain in cakra_apps.tbl_settings.
+ * Organization and unit overrides remain in cakra.tbl_settings.
  */
 final class SeedGlobalSalesPolicySettings extends Migration
 {
