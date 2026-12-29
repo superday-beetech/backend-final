@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Modules\Sales\Controllers\API\V1;
 
 use App\Core\ApiController;
+use Config\Database;
+use Modules\Core\Services\OrganizationContextService;
 use App\Enum\ApiErrorCode;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -17,6 +19,7 @@ use Modules\Core\Exceptions\SaleAccessDeniedException;
 use Modules\Core\Exceptions\SaleNotFoundException;
 use Modules\Sales\Services\SalesService;
 use Modules\Sales\Services\SalesServiceFactory;
+use Modules\Sales\Services\SalesPolicyConfigurationService;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Throwable;
@@ -62,6 +65,34 @@ class SalesApiController extends ApiController
         $this->initRequestId();
 
         $this->salesService = SalesServiceFactory::build();
+    }
+
+    public function policyConfiguration(): ResponseInterface
+    {
+        $userId = $this->requireAuth();
+        if ($userId < 1) {
+            return $this->unauthenticatedResponse();
+        }
+
+        try {
+            $context = (new OrganizationContextService())->getCurrentContext($userId);
+            $organizationId = (int) ($context['organization']['id'] ?? 0);
+            $unitId = (int) ($context['unit']['id'] ?? 0);
+
+            if ($organizationId < 1) {
+                throw new InvalidArgumentException('Konteks organisasi aktif wajib dipilih.');
+            }
+
+            $configuration = (new SalesPolicyConfigurationService(Database::connect('apps')))
+                ->getConfiguration($organizationId, $unitId > 0 ? $unitId : null);
+
+            return $this->apiOk(
+                $configuration,
+                'Konfigurasi kebijakan Sales berhasil dimuat.'
+            );
+        } catch (Throwable $exception) {
+            return $this->handleException($exception);
+        }
     }
 
     // =========================================================
