@@ -28,6 +28,10 @@ final class ConfigurationRegistryTest extends TestCase
             ['input', 'textarea', 'radio', 'checkbox', 'dropdown', 'timezones', 'file'],
             ConfigurationRegistry::supportedInputTypes()
         );
+        self::assertSame(
+            ['text', 'textarea', 'select', 'color', 'number', 'switch', 'checkbox', 'checkbox-group', 'radio', 'file', 'json'],
+            ConfigurationRegistry::supportedFieldInputTypes()
+        );
     }
 
     public function testNormalizesLegacyTypeAliases(): void
