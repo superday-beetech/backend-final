@@ -243,7 +243,7 @@ final class InventoryPolicyService
             return [];
         }
 
-        $builder = $this->apps->table('tbl_settings')
+        $builder = $this->settings->builder()
             ->select('name, value')
             ->where('organization_id', $organizationId)
             ->where('deleted', 0)
