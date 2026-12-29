@@ -487,7 +487,7 @@ class SettingApiController extends ApiController
                     );
                 }
 
-                if (! in_array($type, self::ALLOWED_TYPES, true)) {
+                if (! in_array($type, ConfigurationRegistry::supportedTypes(), true)) {
                     throw new InvalidArgumentException(
                         "Tipe data untuk {$property} tidak valid."
                     );
