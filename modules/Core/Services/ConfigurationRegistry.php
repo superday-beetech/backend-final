@@ -36,6 +36,12 @@ final class ConfigurationRegistry
         return self::INPUT_TYPES;
     }
 
+    /** @return list<string> */
+    public static function supportedTenantScopes(): array
+    {
+        return ['organization', 'unit'];
+    }
+
     public static function normalizeType(?string $type): string
     {
         return match (strtolower((string) $type)) {
