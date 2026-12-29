@@ -20,12 +20,16 @@ use Modules\Sales\Config\SalesPolicyConfiguration;
 final class SalesPolicyConfigurationService
 {
     private BaseConnection $globalSettingsDb;
+    private BaseConnection $tenantSettingsDb;
 
     public function __construct(
-        private BaseConnection $apps,
-        ?BaseConnection $globalSettingsDb = null
+        BaseConnection $apps,
+        ?BaseConnection $globalSettingsDb = null,
+        ?BaseConnection $tenantSettingsDb = null
     ) {
+        // $apps remains in the constructor for backward compatibility with existing service factories.
         $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
+        $this->tenantSettingsDb = $tenantSettingsDb ?? Database::connect();
     }
 
     public function resolveCurrent(?SalesPolicy $base = null): SalesPolicy
@@ -283,7 +287,7 @@ final class SalesPolicyConfigurationService
         ?int $unitId,
         ConfigurationRegistry $registry
     ): array {
-        if (!$this->apps->tableExists('tbl_settings')) {
+        if (!$this->tenantSettingsDb->tableExists('tbl_settings')) {
             return [];
         }
 
@@ -295,7 +299,7 @@ final class SalesPolicyConfigurationService
             $names[] = $settingName;
         }
 
-        $builder = $this->apps->table('tbl_settings')
+        $builder = $this->tenantSettingsDb->table('tbl_settings')
             ->select('name, value')
             ->where('organization_id', $organizationId)
             ->where('deleted', 0)
