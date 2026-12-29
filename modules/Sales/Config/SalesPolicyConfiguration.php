@@ -15,6 +15,13 @@ final class SalesPolicyConfiguration
     public static function registry(): ConfigurationRegistry
     {
         return new ConfigurationRegistry([
+            'sales.price_mode' => [
+                'type' => 'string',
+                'scope' => 'unit',
+                'default' => 'enforce',
+                'options' => ['off', 'warn', 'enforce'],
+                'description' => 'Kebijakan validasi harga jual terhadap harga referensi.',
+            ],
             'sales.max_item_discount_percent' => [
                 'type' => 'float',
                 'scope' => 'unit',
