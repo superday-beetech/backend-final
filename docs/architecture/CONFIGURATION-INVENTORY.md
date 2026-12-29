@@ -291,3 +291,6 @@ The Inventory baseline values are seeded in `cakra.settings` under class `Invent
 5. Product override from `product_inventory_settings`, after verifying product visibility.
 
 The tenant settings model reads only `cakra_apps.tbl_settings`; it must not query NULL-organization global rows. The Core settings migration enforces this boundary.
+
+
+The inventory policy configuration endpoint (`GET /api/v1/inventory/inventory-api/policy-configuration`) now exposes the registry-backed field metadata and scope-specific values to the Inventory UI. The page no longer owns the policy labels/options/defaults in its Vue component. The endpoint reads global metadata from `settings` and exact organization/unit overrides from `tbl_settings`; it returns separate effective values for organization and unit so switching scope does not accidentally display a unit override while editing the organization.
