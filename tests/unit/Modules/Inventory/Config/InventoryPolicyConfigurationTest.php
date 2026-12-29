@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Modules\Inventory\Config;
 
 use InvalidArgumentException;
+use Modules\Core\Services\ConfigurationRegistry;
 use Modules\Inventory\Config\InventoryPolicyConfiguration;
 use PHPUnit\Framework\TestCase;
 
@@ -33,7 +34,7 @@ final class InventoryPolicyConfigurationTest extends TestCase
         ));
         self::assertTrue($registry->validateValue(
             'inventory.stock_managed',
-            $registry::parseValue('1', 'boolean')
+            ConfigurationRegistry::parseValue('1', 'boolean')
         ));
     }
 
