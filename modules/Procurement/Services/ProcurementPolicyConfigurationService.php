@@ -165,24 +165,3 @@ final class ProcurementPolicyConfigurationService
     }
 
 }
-
-        $keys = array_map(
-            static fn (string $name): string => substr($name, strlen('procurement.')),
-            array_keys($registry->all())
-        );
-        $rows = $this->globalSettingsDb->table('settings')
-            ->select('key, field_input, field_label, field_description')
-            ->where('class', 'Procurement')
-            ->where('context', null)
-            ->whereIn('key', $keys)
-            ->get()
-            ->getResultArray();
-
-        $metadata = [];
-        foreach ($rows as $row) {
-            $metadata[(string) $row['key']] = $row;
-        }
-
-        return $metadata;
-    }
-}
