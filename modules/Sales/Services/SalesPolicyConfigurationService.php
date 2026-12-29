@@ -43,6 +43,135 @@ final class SalesPolicyConfigurationService
         return $this->resolve($organizationId, $unitId, $base);
     }
 
+    /**
+     * @return array{fields:array<int,array<string,mixed>>,values:array<string,array<string,mixed>>}
+     */
+    public function getConfiguration(?int $organizationId, ?int $unitId): array
+    {
+        $globalPolicy = $this->policyValues($this->resolve(null, null));
+        $organizationPolicy = $organizationId === null
+            ? $globalPolicy
+            : $this->policyValues($this->resolve($organizationId, null));
+        $unitPolicy = ($organizationId === null || $unitId === null)
+            ? $organizationPolicy
+            : $this->policyValues($this->resolve($organizationId, $unitId));
+
+        $registry = SalesPolicyConfiguration::registry();
+        $metadata = $this->loadGlobalMetadata($registry);
+        $fields = [];
+
+        foreach ($registry->all() as $settingName => $definition) {
+            $key = substr($settingName, strlen('sales.'));
+            $field = $metadata[$key] ?? [];
+            $options = [];
+
+            if (is_string($field['field_options'] ?? null) && trim($field['field_options']) !== '') {
+                try {
+                    $decoded = json_decode($field['field_options'], true, 512, JSON_THROW_ON_ERROR);
+                    if (is_array($decoded)) {
+                        foreach ($decoded as $option) {
+                            if (
+                                is_array($option)
+                                && isset($option['label'])
+                                && array_key_exists('value', $option)
+                                && is_string($option['label'])
+                            ) {
+                                $options[] = [
+                                    'label' => $option['label'],
+                                    'value' => $option['value'],
+                                ];
+                            }
+                        }
+                    }
+                } catch (\\JsonException) {
+                    log_message('warning', '[Sales Policy] Invalid field_options JSON for {key}.', ['key' => $key]);
+                }
+            }
+
+            if ($options === []) {
+                $options = array_map(
+                    static fn (mixed $value): array => [
+                        'label' => ucfirst((string) $value),
+                        'value' => $value,
+                    ],
+                    $definition['options'] ?? []
+                );
+            }
+
+            $fields[] = [
+                'name' => $settingName,
+                'key' => $key,
+                'type' => $definition['type'],
+                'scope' => $definition['scope'],
+                'input' => $field['field_input'] ?? ($definition['options'] ?? null ? 'select' : 'number'),
+                'label' => $field['field_label'] ?? ucwords(str_replace('_', ' ', $key)),
+                'description' => $field['field_description'] ?? ($definition['description'] ?? ''),
+                'options' => $options,
+                'default' => $definition['default'],
+                'values' => [
+                    'global' => $globalPolicy[$key],
+                    'organization' => $organizationPolicy[$key],
+                    'unit' => $unitPolicy[$key],
+                ],
+            ];
+        }
+
+        return [
+            'fields' => $fields,
+            'values' => [
+                'global' => $globalPolicy,
+                'organization' => $organizationPolicy,
+                'unit' => $unitPolicy,
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    private function policyValues(SalesPolicy $policy): array
+    {
+        return [
+            'max_item_discount_percent' => $policy->maxItemDiscountPercent,
+            'max_header_discount_percent' => $policy->maxHeaderDiscountPercent,
+            'tax_mode' => $policy->taxMode,
+            'tax_rate_percent' => $policy->taxRatePercent,
+            'sale_date_max_age_hours' => $policy->saleDateMaxAgeHours,
+        ];
+    }
+
+    /**
+     * @return array<string,array<string,mixed>>
+     */
+    private function loadGlobalMetadata(ConfigurationRegistry $registry): array
+    {
+        if (
+            !$this->globalSettingsDb->tableExists('settings')
+            || !$this->globalSettingsDb->fieldExists('field_input', 'settings')
+        ) {
+            return [];
+        }
+
+        $keys = array_map(
+            static fn (string $settingName): string => substr($settingName, strlen('sales.')),
+            array_keys($registry->all())
+        );
+        $rows = $this->globalSettingsDb->table('settings')
+            ->select('key, field_input, field_label, field_options, field_description')
+            ->where('class', 'Sales')
+            ->where('context', null)
+            ->whereIn('key', $keys)
+            ->get()
+            ->getResultArray();
+
+        $metadata = [];
+        foreach ($rows as $row) {
+            $metadata[(string) $row['key']] = $row;
+        }
+
+        return $metadata;
+    }
+
     public function resolve(
         ?int $organizationId,
         ?int $unitId,
