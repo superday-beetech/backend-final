@@ -139,6 +139,7 @@ final class SalesPolicyConfigurationService
     private function policyValues(SalesPolicy $policy): array
     {
         return [
+            'price_mode' => $policy->priceMode,
             'max_item_discount_percent' => $policy->maxItemDiscountPercent,
             'max_header_discount_percent' => $policy->maxHeaderDiscountPercent,
             'tax_mode' => $policy->taxMode,
@@ -221,6 +222,7 @@ final class SalesPolicyConfigurationService
         $resolved = (new ConfigurationResolver($registry))->resolveAll($valuesByKey);
         $policy = $base ?? new SalesPolicy();
 
+        $policy->priceMode = (string) $resolved['sales.price_mode'];
         $policy->maxItemDiscountPercent = (float) $resolved['sales.max_item_discount_percent'];
         $policy->maxHeaderDiscountPercent = (float) $resolved['sales.max_header_discount_percent'];
         $policy->taxMode = (string) $resolved['sales.tax_mode'];
