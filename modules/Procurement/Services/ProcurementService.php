@@ -2069,19 +2069,14 @@ class ProcurementService
                 self::MONEY_SCALE
             );
 
-            if (bccomp($item['discount_amount'], $gross, self::MONEY_SCALE) > 0) {
-                throw DomainException::validation("Item {$n}: diskon melebihi nilai item.");
-            }
-
-            $itemDiscountLimit = bcdiv(
-                bcmul($gross, number_format($policy['max_item_discount_percent'], 4, '.', ''), 8),
-                '100',
-                self::MONEY_SCALE
-            );
-            if (bccomp($item['discount_amount'], $itemDiscountLimit, self::MONEY_SCALE) > 0) {
-                throw DomainException::validation(
-                    "Item {$n}: diskon melebihi batas kebijakan Procurement ({$policy['max_item_discount_percent']}%)."
+            try {
+                ProcurementDiscountPolicy::assertItemDiscount(
+                    $gross,
+                    $item['discount_amount'],
+                    $policy['max_item_discount_percent']
                 );
+            } catch (DomainException $exception) {
+                throw DomainException::validation("Item {$n}: " . $exception->getMessage());
             }
 
             $lineSubtotal = bcsub($gross, $item['discount_amount'], self::MONEY_SCALE);
@@ -2099,20 +2094,11 @@ class ProcurementService
             ];
         }
 
-        if (bccomp($data['discount_amount'], $subtotal, self::MONEY_SCALE) > 0) {
-            throw DomainException::validation('Diskon melebihi subtotal Purchase Order.');
-        }
-
-        $headerDiscountLimit = bcdiv(
-            bcmul($subtotal, number_format($policy['max_header_discount_percent'], 4, '.', ''), 8),
-            '100',
-            self::MONEY_SCALE
+        ProcurementDiscountPolicy::assertHeaderDiscount(
+            $subtotal,
+            $data['discount_amount'],
+            $policy['max_header_discount_percent']
         );
-        if (bccomp($data['discount_amount'], $headerDiscountLimit, self::MONEY_SCALE) > 0) {
-            throw DomainException::validation(
-                "Diskon total Purchase Order melebihi batas kebijakan Procurement ({$policy['max_header_discount_percent']}%)."
-            );
-        }
 
         $total = bcadd(
             bcsub($subtotal, $data['discount_amount'], self::MONEY_SCALE),
