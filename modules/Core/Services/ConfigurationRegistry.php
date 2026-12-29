@@ -16,6 +16,36 @@ final class ConfigurationRegistry
 {
     private const TYPES = ['string', 'integer', 'float', 'boolean', 'json'];
     private const SCOPES = ['global', 'organization', 'unit'];
+    private const INPUT_TYPES = ['input', 'textarea', 'radio', 'checkbox', 'dropdown', 'timezones', 'file'];
+
+    /** @return list<string> */
+    public static function supportedTypes(): array
+    {
+        return self::TYPES;
+    }
+
+    /** @return list<string> */
+    public static function supportedScopes(): array
+    {
+        return self::SCOPES;
+    }
+
+    /** @return list<string> */
+    public static function supportedInputTypes(): array
+    {
+        return self::INPUT_TYPES;
+    }
+
+    public static function normalizeType(?string $type): string
+    {
+        return match (strtolower((string) $type)) {
+            'bool', 'boolean' => 'boolean',
+            'int', 'integer' => 'integer',
+            'float', 'double' => 'float',
+            'array', 'json', 'object' => 'json',
+            default => 'string',
+        };
+    }
 
     /** @var array<string, array<string, mixed>> */
     private array $definitions = [];
