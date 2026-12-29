@@ -8,20 +8,14 @@ use App\Repositories\StorageFileRepository;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use InvalidArgumentException;
 use Modules\Core\Models\OrganizationSettingModel;
+use Modules\Core\Services\ConfigurationRegistry;
 use RuntimeException;
 use Config\Database;
 use Throwable;
 
 final class OrganizationSettingsService
 {
-    private OrganizationSettingModel $model;
-
-    private const ALLOWED_SCOPES = [
-        'organization',
-        'unit',
-    ];
-
-    private const ALLOWED_METADATA = [
+    private OrganizationSettingModel $model;private const ALLOWED_METADATA = [
         'input_type',
         'options',
         'is_type',
@@ -32,19 +26,7 @@ final class OrganizationSettingsService
         'validation',
         'sort_order',
         'type',
-    ];
-
-    private const ALLOWED_INPUT_TYPES = [
-        'input',
-        'textarea',
-        'radio',
-        'checkbox',
-        'dropdown',
-        'timezones',
-        'file',
-    ];
-
-    public function __construct(
+    ];public function __construct(
         ?OrganizationSettingModel $model = null
     ) {
         $this->model = $model ?? new OrganizationSettingModel();
