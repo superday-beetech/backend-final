@@ -71,66 +71,11 @@ class SettingApiController extends ApiController
     }
 
     /**
-     * Mengubah nilai JSON/API menjadi tipe data sesuai pengaturan.
+     * Convert request input through the shared configuration type registry.
      */
     private function parseValue(mixed $value, string $type): mixed
     {
-        if (! in_array($type, ConfigurationRegistry::supportedTypes(), true)) {
-            throw new InvalidArgumentException('Tipe data tidak didukung.');
-        }
-
-        return match ($type) {
-            'string' => is_scalar($value) || $value === null
-                ? (string) ($value ?? '')
-                : throw new InvalidArgumentException(
-                    'Nilai string tidak valid.'
-                ),
-
-            'integer' => filter_var(
-                is_scalar($value) ? (string) $value : '',
-                FILTER_VALIDATE_INT
-            ) !== false
-                ? (int) $value
-                : throw new InvalidArgumentException(
-                    'Nilai harus berupa bilangan bulat.'
-                ),
-
-            'float' => is_numeric($value)
-                && is_finite((float) $value)
-                ? (float) $value
-                : throw new InvalidArgumentException(
-                    'Nilai harus berupa angka yang valid.'
-                ),
-
-            'boolean' => is_bool($value)
-                ? $value
-                : match (strtolower(trim((string) $value))) {
-                    'true', '1', 'yes', 'on' => true,
-                    'false', '0', 'no', 'off' => false,
-                    default => throw new InvalidArgumentException(
-                        'Nilai boolean tidak valid.'
-                    ),
-                },
-
-            'json' => $this->parseJsonValue($value),
-        };
-    }
-
-    private function parseJsonValue(mixed $value): mixed
-    {
-        if (is_string($value)) {
-            return json_decode(
-                $value,
-                true,
-                512,
-                JSON_THROW_ON_ERROR
-            );
-        }
-
-        // JSON API dapat mengirim array, object, angka, boolean, atau null.
-        json_encode($value, JSON_THROW_ON_ERROR);
-
-        return $value;
+        return ConfigurationRegistry::parseValue($value, $type);
     }
 
     private function inputString(mixed $value, string $field): string
