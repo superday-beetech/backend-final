@@ -98,12 +98,17 @@ final class SalesPolicyConfigurationService
                 );
             }
 
+            $input = $field['field_input'] ?? null;
+            if (!is_string($input) || trim($input) === '') {
+                $input = !empty($definition['options']) ? 'select' : 'number';
+            }
+
             $fields[] = [
                 'name' => $settingName,
                 'key' => $key,
                 'type' => $definition['type'],
                 'scope' => $definition['scope'],
-                'input' => $field['field_input'] ?? ($definition['options'] ?? null ? 'select' : 'number'),
+                'input' => $input,
                 'label' => $field['field_label'] ?? ucwords(str_replace('_', ' ', $key)),
                 'description' => $field['field_description'] ?? ($definition['description'] ?? ''),
                 'options' => $options,
