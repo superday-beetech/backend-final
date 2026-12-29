@@ -256,15 +256,23 @@ modules/Sales/Services/Support/TransactionManager.php
 
 ## 9. Database connection boundary for settings
 
-- The global platform settings table `settings` belongs to the `default` connection (`cakra`).
-- Custom organization/unit settings in `tbl_settings` belong to the `default` connection (`cakra`).
-- `App\\Models\\SettingModel`, `Modules\\Core\\Models\\OrganizationSettingModel`, and `Modules\\Core\\Models\\PlatformSettingModel` use `DBGroup = default`.
-- Organization-setting file uploads start their database transaction on `default`, matching the settings model and primary storage metadata.
-- Do not use `tbl_settings` as a second global platform configuration store. `HardenOrganizationSettings` explicitly rejects rows with `organization_id IS NULL`; platform-wide baselines belong in `settings`.
-- The `settings` and `tbl_settings` stores share the `cakra` database and can participate in one local transaction when accessed through the same connection. `cakra_apps` remains reserved for business-operational data.
+- Both `settings` and `tbl_settings` are stored in the primary `cakra` database and use the `default` connection.
+- `settings` is the platform/framework settings table. It follows the CodeIgniter Settings `class/key/value/type/context` convention.
+- `tbl_settings` is the ACN custom settings table. Organization and unit overrides are tenant-scoped and use `organization_id` / `unit_id`.
+- `PlatformSettingModel` owns reads from `settings`; `SettingModel` and `OrganizationSettingModel` own reads/writes to `tbl_settings`. All three use `DBGroup = default`.
+- `SettingAppModel` remains a backward-compatible alias of `SettingModel`.
+- `OrganizationSettingsService` file-upload transactions use the same `default` connection as the setting model.
+- `cakra_apps` remains the operational database for business tables; it is not the storage location for either settings table.
+- The `HardenOrganizationSettings` migration currently requires tenant-owned rows in `tbl_settings` and rejects NULL `organization_id`. Do not seed global platform baselines there; use `settings`.
 
+## 9A. Canonical settings storage implementation
 
-## 9A. Canonical settings storage implementation\n\n- `PlatformSettingModel` owns access to the existing `cakra.settings` table. It retains the `class/key/context` convention and reads optional ACN field metadata when the metadata migration has been applied.\n- `SettingModel` and `OrganizationSettingModel` own custom `cakra.tbl_settings` values and organization/unit scopes. Their database group is `default`, not `apps`.\n- `ConfigurationStorageAdapter` is the shared typed reader used by Inventory, Sales, and Procurement. It validates persisted values through `ConfigurationRegistry` and applies exact scope filtering.\n- `OrganizationSettingsService` file-upload transactions now use the same `default` connection as its setting model.\n- `cakra_apps` is not used for either settings table; it remains the operational database for business data.\n\n## 10. Inventory policy registry integration
+- `PlatformSettingModel` centralizes access to the existing `cakra.settings` table and optional ACN field metadata.
+- `SettingModel` and `OrganizationSettingModel` centralize access to `cakra.tbl_settings` and its organization/unit scopes.
+- `ConfigurationStorageAdapter` is the shared typed reader used by Inventory, Sales, and Procurement. It validates persisted values through `ConfigurationRegistry` and filters each tenant scope exactly.
+- `settings` and `tbl_settings` are in the same database, so operations that genuinely need both can use one local transaction on the `default` connection. Do not involve `cakra_apps` for settings persistence.
+
+## 10. Inventory policy registry integration
 
 The inventory policy values now have one backend definition source in `Modules\\Inventory\\Config\\InventoryPolicyConfiguration`:
 
@@ -290,7 +298,7 @@ The Inventory baseline values are seeded in `cakra.settings` under class `Invent
 4. Unit override from `cakra.tbl_settings`.
 5. Product override from `product_inventory_settings`, after verifying product visibility.
 
-The tenant settings model reads only `cakra.tbl_settings`; it must not query NULL-organization global rows. The Core settings migration enforces this boundary.
+The tenant settings model reads scoped values from `cakra.tbl_settings`; platform baselines are read from `cakra.settings`.
 
 
 The inventory policy configuration endpoint (`GET /api/v1/inventory/inventory-api/policy-configuration`) now exposes the registry-backed field metadata and scope-specific values to the Inventory UI. The page no longer owns the policy labels/options/defaults in its Vue component. The endpoint reads global metadata from `settings` and exact organization/unit overrides from `tbl_settings`; it returns separate effective values for organization and unit so switching scope does not accidentally display a unit override while editing the organization.
