@@ -442,15 +442,16 @@ class InventoryApiController extends ApiController
                 $organizationId = (int) ($context['organization']['id'] ?? 0);
                 $unitId = (int) ($context['unit']['id'] ?? 0);
 
-                if ($organizationId < 1 || $unitId < 1) {
-                    throw new InvalidArgumentException(
-                        'Konteks organisasi dan unit aktif wajib dipilih.'
-                    );
+                if ($organizationId < 1) {
+                    throw new InvalidArgumentException('Konteks organisasi aktif wajib dipilih.');
                 }
 
                 $policy = new InventoryPolicyService(Database::connect('apps'));
 
-                return $policy->getConfiguration($organizationId, $unitId);
+                return $policy->getConfiguration(
+                    $organizationId,
+                    $unitId > 0 ? $unitId : null
+                );
             },
             'Konfigurasi kebijakan inventory berhasil dimuat.'
         );
