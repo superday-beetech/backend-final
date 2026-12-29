@@ -9,6 +9,7 @@ use Config\Database;
 use InvalidArgumentException;
 use Modules\Core\Models\OrganizationSettingModel;
 use Modules\Core\Services\ConfigurationRegistry;
+use Modules\Core\Services\ConfigurationResolver;
 use Modules\Inventory\Config\InventoryPolicyConfiguration;
 
 /**
@@ -47,9 +48,9 @@ final class InventoryPolicyService
             $defaults[substr($settingName, strlen('inventory.'))] = $definition['default'];
         }
 
-        $global = array_replace($defaults, $globalValues);
-        $organization = array_replace($global, $organizationValues);
-        $unit = array_replace($organization, $unitValues);
+        $global = $this->resolveScopedValues($registry, $globalValues, [], []);
+        $organization = $this->resolveScopedValues($registry, $globalValues, $organizationValues, []);
+        $unit = $this->resolveScopedValues($registry, $globalValues, $organizationValues, $unitValues);
         $fields = [];
 
         foreach ($registry->all() as $settingName => $definition) {
@@ -129,11 +130,12 @@ final class InventoryPolicyService
         $organizationValues = $this->loadTenantValues($organizationId, null, $registry);
         $unitValues = $this->loadTenantValues($organizationId, $unitId, $registry);
 
-        $policy = [];
-        foreach ($registry->all() as $settingName => $definition) {
-            $policy[substr($settingName, strlen('inventory.'))] = $definition['default'];
-        }
-        $policy = array_replace($policy, $globalValues, $organizationValues, $unitValues);
+        $policy = $this->resolveScopedValues(
+            $registry,
+            $globalValues,
+            $organizationValues,
+            $unitValues
+        );
 
         $productSettings = $this->apps->table('product_inventory_settings')
             ->where('product_id', $productId)
@@ -167,6 +169,49 @@ final class InventoryPolicyService
         }
 
         return $policy;
+    }
+
+    /**
+     * Apply the canonical Registry -> Resolver precedence to database values.
+     *
+     * @param array<string,mixed> $globalValues
+     * @param array<string,mixed> $organizationValues
+     * @param array<string,mixed> $unitValues
+     * @return array<string,mixed>
+     */
+    private function resolveScopedValues(
+        ConfigurationRegistry $registry,
+        array $globalValues,
+        array $organizationValues,
+        array $unitValues
+    ): array {
+        $valuesByKey = [];
+
+        foreach ($registry->all() as $settingName => $_definition) {
+            $key = substr($settingName, strlen('inventory.'));
+            $scoped = [];
+
+            if (array_key_exists($key, $globalValues)) {
+                $scoped['global'] = $globalValues[$key];
+            }
+            if (array_key_exists($key, $organizationValues)) {
+                $scoped['organization'] = $organizationValues[$key];
+            }
+            if (array_key_exists($key, $unitValues)) {
+                $scoped['unit'] = $unitValues[$key];
+            }
+
+            $valuesByKey[$settingName] = $scoped;
+        }
+
+        $resolved = (new ConfigurationResolver($registry))->resolveAll($valuesByKey);
+        $byShortKey = [];
+
+        foreach ($resolved as $settingName => $value) {
+            $byShortKey[substr($settingName, strlen('inventory.'))] = $value;
+        }
+
+        return $byShortKey;
     }
 
     private function assertTenant(int $organizationId, int $unitId): void
