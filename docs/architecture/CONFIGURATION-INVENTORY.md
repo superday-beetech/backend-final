@@ -257,14 +257,14 @@ modules/Sales/Services/Support/TransactionManager.php
 ## 9. Database connection boundary for settings
 
 - The global platform settings table `settings` belongs to the `default` connection (`cakra`).
-- Tenant operational settings in `tbl_settings` belong to the `apps` connection (`cakra_apps`).
-- `App\\Models\\SettingModel` and `Modules\\Core\\Models\\OrganizationSettingModel` explicitly use `DBGroup = apps`.
-- Organization-setting file uploads start their database transaction on `apps`, matching the tenant setting model and tenant storage records.
+- Custom organization/unit settings in `tbl_settings` belong to the `default` connection (`cakra`).
+- `App\\Models\\SettingModel`, `Modules\\Core\\Models\\OrganizationSettingModel`, and `Modules\\Core\\Models\\PlatformSettingModel` use `DBGroup = default`.
+- Organization-setting file uploads start their database transaction on `default`, matching the settings model and primary storage metadata.
 - Do not use `tbl_settings` as a second global platform configuration store. `HardenOrganizationSettings` explicitly rejects rows with `organization_id IS NULL`; platform-wide baselines belong in `settings`.
-- A cross-database operation involving both stores cannot rely on one local transaction. Keep writes isolated to their owning store or implement an explicit distributed/compensating workflow before combining them.
+- The `settings` and `tbl_settings` stores share the `cakra` database and can participate in one local transaction when accessed through the same connection. `cakra_apps` remains reserved for business-operational data.
 
 
-## 10. Inventory policy registry integration
+## 9A. Canonical settings storage implementation\n\n- `PlatformSettingModel` owns access to the existing `cakra.settings` table. It retains the `class/key/context` convention and reads optional ACN field metadata when the metadata migration has been applied.\n- `SettingModel` and `OrganizationSettingModel` own custom `cakra.tbl_settings` values and organization/unit scopes. Their database group is `default`, not `apps`.\n- `ConfigurationStorageAdapter` is the shared typed reader used by Inventory, Sales, and Procurement. It validates persisted values through `ConfigurationRegistry` and applies exact scope filtering.\n- `OrganizationSettingsService` file-upload transactions now use the same `default` connection as its setting model.\n- `cakra_apps` is not used for either settings table; it remains the operational database for business data.\n\n## 10. Inventory policy registry integration
 
 The inventory policy values now have one backend definition source in `Modules\\Inventory\\Config\\InventoryPolicyConfiguration`:
 
@@ -286,11 +286,11 @@ The Inventory baseline values are seeded in `cakra.settings` under class `Invent
 
 1. Registry default.
 2. Platform baseline from `settings` (`class=Inventory`, `context IS NULL`).
-3. Organization override from `cakra_apps.tbl_settings`.
-4. Unit override from `cakra_apps.tbl_settings`.
+3. Organization override from `cakra.tbl_settings`.
+4. Unit override from `cakra.tbl_settings`.
 5. Product override from `product_inventory_settings`, after verifying product visibility.
 
-The tenant settings model reads only `cakra_apps.tbl_settings`; it must not query NULL-organization global rows. The Core settings migration enforces this boundary.
+The tenant settings model reads only `cakra.tbl_settings`; it must not query NULL-organization global rows. The Core settings migration enforces this boundary.
 
 
 The inventory policy configuration endpoint (`GET /api/v1/inventory/inventory-api/policy-configuration`) now exposes the registry-backed field metadata and scope-specific values to the Inventory UI. The page no longer owns the policy labels/options/defaults in its Vue component. The endpoint reads global metadata from `settings` and exact organization/unit overrides from `tbl_settings`; it returns separate effective values for organization and unit so switching scope does not accidentally display a unit override while editing the organization.
@@ -309,7 +309,7 @@ The Sales module now defines configurable business policies in `Modules\\Sales\\
 | `sales.tax_rate_percent` | Unit | 0% | 0–100 |
 | `sales.sale_date_max_age_hours` | Unit | 24 | 0–168 |
 
-Global baselines are seeded under class `Sales` in `cakra.settings`; organization and unit overrides use `cakra_apps.tbl_settings`. `SalesServiceFactory` resolves these values before constructing the pricing/date collaborators. Existing technical controls such as DB isolation, reservation limits/TTL, idempotency retention, access policy, and stock-assignment transition flags remain in code and are not exposed as ordinary business settings.
+Global baselines are seeded under class `Sales` in `cakra.settings`; organization and unit overrides use `cakra.tbl_settings`. `SalesServiceFactory` resolves these values before constructing the pricing/date collaborators. Existing technical controls such as DB isolation, reservation limits/TTL, idempotency retention, access policy, and stock-assignment transition flags remain in code and are not exposed as ordinary business settings.
 
 
 The Sales policy endpoint (`GET /api/v1/sales/sales-api/policy-configuration`) returns the registry-backed field metadata plus distinct global, organization, and unit values. The corresponding frontend component is `modules/sales/views/SalesPolicyView.vue`; it is ready to be attached to the Sales Settings navigation entry. The backend remains authoritative for range validation when a transaction is created or posted.
@@ -324,6 +324,6 @@ Procurement now uses `Modules\\Procurement\\Config\\ProcurementPolicyConfigurati
 | `procurement.max_item_discount_percent` | Unit | 100% | 0–100 |
 | `procurement.max_header_discount_percent` | Unit | 100% | 0–100 |
 
-Global baselines are seeded in `cakra.settings` under class `Procurement`; organization and unit overrides are stored in `cakra_apps.tbl_settings`. `ProcurementService::buildLines()` enforces the limits for both initial PO creation and PO updates. The default of 100% deliberately preserves existing behavior until the organization configures a stricter limit.
+Global baselines are seeded in `cakra.settings` under class `Procurement`; organization and unit overrides are stored in `cakra.tbl_settings`. `ProcurementService::buildLines()` enforces the limits for both initial PO creation and PO updates. The default of 100% deliberately preserves existing behavior until the organization configures a stricter limit.
 
 The following values remain technical invariants and must not become ordinary business settings: BCMath precision scales, transaction/locking behavior, tenant scoping, document-number serialization, and the maximum request payload line count. Approval stages and actor separation are already workflow data/policies, not duplicate static settings.
