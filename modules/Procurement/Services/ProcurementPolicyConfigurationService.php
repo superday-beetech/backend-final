@@ -7,8 +7,11 @@ namespace Modules\Procurement\Services;
 use CodeIgniter\Database\BaseConnection;
 use Config\Database;
 use InvalidArgumentException;
+use Modules\Core\Models\OrganizationSettingModel;
+use Modules\Core\Models\PlatformSettingModel;
 use Modules\Core\Services\ConfigurationRegistry;
 use Modules\Core\Services\ConfigurationResolver;
+use Modules\Core\Services\ConfigurationStorageAdapter;
 use Modules\Procurement\Config\ProcurementPolicyConfiguration;
 
 /** Resolves Procurement policy from platform settings and tenant overrides. */
@@ -16,6 +19,7 @@ final class ProcurementPolicyConfigurationService
 {
     private BaseConnection $globalSettingsDb;
     private BaseConnection $tenantSettingsDb;
+    private ConfigurationStorageAdapter $configurationStorage;
 
     public function __construct(
         BaseConnection $apps,
@@ -25,6 +29,10 @@ final class ProcurementPolicyConfigurationService
         // $apps remains in the constructor for backward compatibility with existing service factories.
         $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
         $this->tenantSettingsDb = $tenantSettingsDb ?? Database::connect();
+        $this->configurationStorage = new ConfigurationStorageAdapter(
+            new PlatformSettingModel($this->globalSettingsDb),
+            new OrganizationSettingModel($this->tenantSettingsDb)
+        );
     }
 
     /** @return array{max_item_discount_percent:float,max_header_discount_percent:float} */
@@ -125,34 +133,11 @@ final class ProcurementPolicyConfigurationService
     /** @return array<string,mixed> */
     private function loadGlobalValues(ConfigurationRegistry $registry): array
     {
-        if (!$this->globalSettingsDb->tableExists('settings')) {
-            return [];
-        }
-
-        $keys = array_map(
-            static fn (string $name): string => substr($name, strlen('procurement.')),
-            array_keys($registry->all())
+        return $this->configurationStorage->loadGlobalValues(
+            'Procurement',
+            'procurement.',
+            $registry
         );
-        $rows = $this->globalSettingsDb->table('settings')
-            ->select('key, value')
-            ->where('class', 'Procurement')
-            ->where('context', null)
-            ->whereIn('key', $keys)
-            ->get()
-            ->getResultArray();
-
-        $values = [];
-        foreach ($rows as $row) {
-            $name = 'procurement.' . (string) ($row['key'] ?? '');
-            if (!$registry->has($name)) {
-                continue;
-            }
-            $definition = $registry->get($name);
-            $parsed = ConfigurationRegistry::parseValue($row['value'] ?? null, $definition['type']);
-            $values[substr($name, strlen('procurement.'))] = $registry->validateValue($name, $parsed);
-        }
-
-        return $values;
     }
 
     /** @return array<string,mixed> */
@@ -161,44 +146,25 @@ final class ProcurementPolicyConfigurationService
         ?int $unitId,
         ConfigurationRegistry $registry
     ): array {
-        if (!$this->tenantSettingsDb->tableExists('tbl_settings')) {
-            return [];
-        }
-
-        $names = array_keys($registry->all());
-        $builder = $this->tenantSettingsDb->table('tbl_settings')
-            ->select('name, value')
-            ->where('organization_id', $organizationId)
-            ->where('deleted', 0)
-            ->whereIn('name', $names);
-
-        $unitId === null
-            ? $builder->where('unit_id', null)
-            : $builder->where('unit_id', $unitId);
-
-        $values = [];
-        foreach ($builder->get()->getResultArray() as $row) {
-            $name = (string) ($row['name'] ?? '');
-            if (!$registry->has($name)) {
-                continue;
-            }
-            $definition = $registry->get($name);
-            $parsed = ConfigurationRegistry::parseValue($row['value'] ?? null, $definition['type']);
-            $values[substr($name, strlen('procurement.'))] = $registry->validateValue($name, $parsed);
-        }
-
-        return $values;
+        return $this->configurationStorage->loadTenantValues(
+            $organizationId,
+            $unitId,
+            'procurement.',
+            $registry
+        );
     }
 
     /** @return array<string,array<string,mixed>> */
     private function loadGlobalMetadata(ConfigurationRegistry $registry): array
     {
-        if (
-            !$this->globalSettingsDb->tableExists('settings')
-            || !$this->globalSettingsDb->fieldExists('field_input', 'settings')
-        ) {
-            return [];
-        }
+        return $this->configurationStorage->loadGlobalMetadata(
+            'Procurement',
+            'procurement.',
+            $registry
+        );
+    }
+
+}
 
         $keys = array_map(
             static fn (string $name): string => substr($name, strlen('procurement.')),
