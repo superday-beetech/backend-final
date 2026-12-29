@@ -260,7 +260,7 @@ modules/Sales/Services/Support/TransactionManager.php
 - Tenant operational settings in `tbl_settings` belong to the `apps` connection (`cakra_apps`).
 - `App\\Models\\SettingModel` and `Modules\\Core\\Models\\OrganizationSettingModel` explicitly use `DBGroup = apps`.
 - Organization-setting file uploads start their database transaction on `apps`, matching the tenant setting model and tenant storage records.
-- Do not use `tbl_settings` as a second global platform configuration store. Any legacy NULL-scope rows in that table must be treated as tenant-setting definitions/fallback metadata until their existing consumers and data are migrated deliberately.
+- Do not use `tbl_settings` as a second global platform configuration store. `HardenOrganizationSettings` explicitly rejects rows with `organization_id IS NULL`; platform-wide baselines belong in `settings`.
 - A cross-database operation involving both stores cannot rely on one local transaction. Keep writes isolated to their owning store or implement an explicit distributed/compensating workflow before combining them.
 
 
@@ -280,3 +280,14 @@ The inventory policy values now have one backend definition source in `Modules\\
 `InventoryPolicyService` now parses persisted organization/unit values and product overrides through `ConfigurationRegistry`, so invalid options and malformed boolean values fail validation instead of silently entering the stock engine. Existing storage and precedence remain unchanged in this stage.
 
 Important domain distinction: FEFO is an issue/picking strategy based on expiry date, not a valuation costing algorithm. The current valuation contract remains FIFO or moving weighted average (`weighted_average`). Do not add FEFO to the costing options unless the stock valuation engine is deliberately redesigned; the two policies are independent.
+
+
+The Inventory baseline values are seeded in `cakra.settings` under class `Inventory` by `2026-12-29-000002_SeedGlobalInventoryPolicySettings`. Runtime resolution now follows:
+
+1. Registry default.
+2. Platform baseline from `settings` (`class=Inventory`, `context IS NULL`).
+3. Organization override from `cakra_apps.tbl_settings`.
+4. Unit override from `cakra_apps.tbl_settings`.
+5. Product override from `product_inventory_settings`, after verifying product visibility.
+
+The tenant settings model reads only `cakra_apps.tbl_settings`; it must not query NULL-organization global rows. The Core settings migration enforces this boundary.
