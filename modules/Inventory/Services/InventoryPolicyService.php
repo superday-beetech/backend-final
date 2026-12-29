@@ -7,6 +7,8 @@ namespace Modules\Inventory\Services;
 use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
 use Modules\Core\Models\OrganizationSettingModel;
+use Modules\Core\Services\ConfigurationRegistry;
+use Modules\Inventory\Config\InventoryPolicyConfiguration;
 
 /**
  * Resolves inventory behavior from global -> organization -> unit -> product.
