@@ -35,9 +35,12 @@ final class InventoryPolicyService
      *
      * @return array{fields: array<int,array<string,mixed>>, values: array<string,array<string,mixed>>}
      */
-    public function getConfiguration(int $organizationId, int $unitId): array
+    public function getConfiguration(int $organizationId, ?int $unitId): array
     {
-        $this->assertTenant($organizationId, $unitId);
+        $this->assertOrganization($organizationId);
+        if ($unitId !== null && $unitId < 1) {
+            throw new InvalidArgumentException('ID unit inventory tidak valid.');
+        }
         $registry = InventoryPolicyConfiguration::registry();
         [$globalValues, $metadata] = $this->loadGlobalConfiguration($registry);
         $organizationValues = $this->loadTenantValues($organizationId, null, $registry);
@@ -207,6 +210,13 @@ final class InventoryPolicyService
         }
 
         return $byShortKey;
+    }
+
+    private function assertOrganization(int $organizationId): void
+    {
+        if ($organizationId < 1) {
+            throw new InvalidArgumentException('Konteks organisasi inventory tidak valid.');
+        }
     }
 
     private function assertTenant(int $organizationId, int $unitId): void
