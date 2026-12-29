@@ -39,6 +39,30 @@ final class ConfigurationRegistryTest extends TestCase
         self::assertSame('string', ConfigurationRegistry::normalizeType('unknown'));
     }
 
+
+    public function testParsesApiValuesUsingCanonicalTypes(): void
+    {
+        self::assertSame('sample', ConfigurationRegistry::parseValue('sample', 'string'));
+        self::assertSame(42, ConfigurationRegistry::parseValue('42', 'integer'));
+        self::assertSame(2.5, ConfigurationRegistry::parseValue('2.5', 'float'));
+        self::assertTrue(ConfigurationRegistry::parseValue('yes', 'boolean'));
+        self::assertFalse(ConfigurationRegistry::parseValue('off', 'boolean'));
+        self::assertSame(['enabled' => true], ConfigurationRegistry::parseValue('{"enabled":true}', 'json'));
+    }
+
+    public function testRejectsInvalidApiValues(): void
+    {
+        try {
+            ConfigurationRegistry::parseValue('not-an-int', 'integer');
+            self::fail('Expected invalid integer to be rejected.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+
+        $this->expectException(\\JsonException::class);
+        ConfigurationRegistry::parseValue('{invalid-json', 'json');
+    }
+
     public function testResolvesStorageFromConfigurationScope(): void
     {
         $registry = new ConfigurationRegistry([
