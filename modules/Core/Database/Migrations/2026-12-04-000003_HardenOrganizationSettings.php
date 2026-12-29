@@ -23,12 +23,12 @@ final class HardenOrganizationSettings extends Migration
             }
         }
 
-        // Global settings tidak boleh tinggal di tabel tenant.
+        // Custom global definitions (NULL / NULL) are valid fallback rows.
+        // A unit-scoped row must always belong to an organization.
         $this->assertNoRows(
-            'SELECT COUNT(*) AS total
-             FROM tbl_settings
-             WHERE organization_id IS NULL',
-            'Masih ada setting global. Migrasikan dahulu sebelum menjalankan migration.'
+            'SELECT COUNT(*) AS total FROM tbl_settings
+             WHERE organization_id IS NULL AND unit_id IS NOT NULL',
+            'Setting unit tidak boleh tanpa organization_id.'
         );
 
         // Organisasi harus valid.
@@ -37,7 +37,7 @@ final class HardenOrganizationSettings extends Migration
              FROM tbl_settings s
              LEFT JOIN core_organizations o
                 ON o.id = s.organization_id
-             WHERE o.id IS NULL',
+             WHERE s.organization_id IS NOT NULL AND o.id IS NULL',
             'Ditemukan organization_id yang tidak memiliki organisasi.'
         );
 
@@ -61,7 +61,7 @@ final class HardenOrganizationSettings extends Migration
                     COUNT(*) AS total
              FROM tbl_settings
              WHERE deleted = 0
-             GROUP BY organization_id, COALESCE(unit_id, 0), name
+             GROUP BY COALESCE(organization_id, 0), COALESCE(unit_id, 0), name
              HAVING COUNT(*) > 1',
             'Ditemukan duplikasi setting aktif pada scope yang sama.'
         );
@@ -77,20 +77,28 @@ final class HardenOrganizationSettings extends Migration
         // Samakan tipe dengan tabel Core.
         $this->db->query(
             'ALTER TABLE tbl_settings
-             MODIFY organization_id BIGINT UNSIGNED NOT NULL,
+             MODIFY organization_id BIGINT UNSIGNED NULL,
              MODIFY unit_id BIGINT UNSIGNED NULL'
         );
 
-        // Normalisasi NULL unit menjadi 0 untuk unique constraint.
+        // Normalize NULL organization/unit scopes to zero so MySQL unique
+        // indexes also protect global custom settings.
+        if (!$this->columnExists('tbl_settings', 'organization_scope_id')) {
+            $this->db->query(
+                'ALTER TABLE tbl_settings
+                 ADD COLUMN organization_scope_id BIGINT UNSIGNED
+GENERATED ALWAYS AS (
+    CASE WHEN deleted = 0 THEN IFNULL(organization_id, 0) ELSE NULL END
+) STORED'
+            );
+        }
+
         if (!$this->columnExists('tbl_settings', 'unit_scope_id')) {
             $this->db->query(
                 'ALTER TABLE tbl_settings
                  ADD COLUMN unit_scope_id BIGINT UNSIGNED
 GENERATED ALWAYS AS (
-    CASE
-        WHEN deleted = 0 THEN IFNULL(unit_id, 0)
-        ELSE NULL
-    END
+    CASE WHEN deleted = 0 THEN IFNULL(unit_id, 0) ELSE NULL END
 ) STORED'
             );
         }
@@ -109,7 +117,7 @@ GENERATED ALWAYS AS (
             'tbl_settings',
             'uq_settings_org_unit_name',
             'UNIQUE KEY uq_settings_org_unit_name
-             (organization_id, unit_scope_id, name)'
+             (organization_scope_id, unit_scope_id, name)'
         );
 
         $this->addIndex(
@@ -154,9 +162,10 @@ GENERATED ALWAYS AS (
         );
 
         if ($this->columnExists('tbl_settings', 'unit_scope_id')) {
-            $this->db->query(
-                'ALTER TABLE tbl_settings DROP COLUMN unit_scope_id'
-            );
+            $this->db->query('ALTER TABLE tbl_settings DROP COLUMN unit_scope_id');
+        }
+        if ($this->columnExists('tbl_settings', 'organization_scope_id')) {
+            $this->db->query('ALTER TABLE tbl_settings DROP COLUMN organization_scope_id');
         }
 
         $this->db->query(
