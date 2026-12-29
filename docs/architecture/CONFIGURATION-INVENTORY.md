@@ -252,3 +252,13 @@ modules/Sales/Services/Support/TransactionManager.php
 - Setiap key harus punya pemilik, tipe, scope, default, validator, dan consumer yang jelas.
 - Perubahan harus additive, kompatibel dengan data existing, dapat diaudit, dan diuji untuk tenant isolation.
 - UI tidak boleh menentukan authorization, harga final, pajak final, stok tersedia, atau status transaksi secara otoritatif.
+
+
+## 9. Database connection boundary for settings
+
+- The global platform settings table `settings` belongs to the `default` connection (`cakra`).
+- Tenant operational settings in `tbl_settings` belong to the `apps` connection (`cakra_apps`).
+- `App\\Models\\SettingModel` and `Modules\\Core\\Models\\OrganizationSettingModel` explicitly use `DBGroup = apps`.
+- Organization-setting file uploads start their database transaction on `apps`, matching the tenant setting model and tenant storage records.
+- Do not use `tbl_settings` as a second global platform configuration store. Any legacy NULL-scope rows in that table must be treated as tenant-setting definitions/fallback metadata until their existing consumers and data are migrated deliberately.
+- A cross-database operation involving both stores cannot rely on one local transaction. Keep writes isolated to their owning store or implement an explicit distributed/compensating workflow before combining them.
