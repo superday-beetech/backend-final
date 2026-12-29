@@ -29,7 +29,7 @@ final class InventoryPolicyConfigurationTest extends TestCase
 
         self::assertFalse($registry->validateValue(
             'inventory.allow_negative_stock',
-            $registry::parseValue('0', 'boolean')
+            ConfigurationRegistry::parseValue('0', 'boolean')
         ));
         self::assertTrue($registry->validateValue(
             'inventory.stock_managed',
