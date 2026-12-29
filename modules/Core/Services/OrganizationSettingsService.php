@@ -288,7 +288,7 @@ final class OrganizationSettingsService
 
         $metadata = $this->validateMetadata($metadata);
 
-        return $this->model->saveScoped(
+        $id = $this->model->saveScoped(
             $name,
             $value,
             $organizationId,
@@ -296,6 +296,10 @@ final class OrganizationSettingsService
             (int) $context['user_id'],
             $metadata
         );
+
+        $this->clearSettingCache();
+
+        return $id;
     }
 
     public function delete(
@@ -312,11 +316,30 @@ final class OrganizationSettingsService
             $context
         );
 
-        return $this->model->deleteScoped(
+        $deleted = $this->model->deleteScoped(
             $name,
             $organizationId,
             $unitId
         );
+
+        if ($deleted) {
+            $this->clearSettingCache();
+        }
+
+        return $deleted;
+    }
+
+    private function clearSettingCache(): void
+    {
+        try {
+            service('app_settings')->clearCache();
+        } catch (Throwable $exception) {
+            log_message(
+                'warning',
+                '[Organization Settings] Cache invalidation failed: {error}',
+                ['error' => $exception->getMessage()]
+            );
+        }
     }
 
     private function validateName(string $name): void
@@ -612,6 +635,7 @@ final class OrganizationSettingsService
             }
 
             $db->transCommit();
+            $this->clearSettingCache();
 
             return [
                 'name' => $name,
