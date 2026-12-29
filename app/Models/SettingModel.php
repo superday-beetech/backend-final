@@ -8,6 +8,9 @@ use CodeIgniter\Model;
 
 class SettingModel extends Model
 {
+    /** Tenant settings are stored in the cakra_apps database. */
+    protected $DBGroup = 'apps';
+
     protected $table          = 'tbl_settings';
     protected $primaryKey     = 'id';
     protected $returnType     = 'array';
