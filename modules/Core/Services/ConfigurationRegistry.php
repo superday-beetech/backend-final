@@ -100,7 +100,7 @@ final class ConfigurationRegistry
      * Parse API input into the canonical PHP type used by configuration.
      *
      * @throws InvalidArgumentException
-     * @throws \\JsonException
+     * @throws \JsonException
      */
     public static function parseValue(mixed $value, string $type): mixed
     {
@@ -133,7 +133,7 @@ final class ConfigurationRegistry
     }
 
     /**
-     * @throws \\JsonException
+     * @throws \JsonException
      */
     private static function parseJsonValue(mixed $value): mixed
     {
