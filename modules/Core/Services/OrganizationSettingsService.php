@@ -121,7 +121,7 @@ final class OrganizationSettingsService
         string $scope,
         array $context
     ): array {
-        if (!in_array($scope, self::ALLOWED_SCOPES, true)) {
+        if (!in_array($scope, array_slice(ConfigurationRegistry::supportedScopes(), 1), true)) {
             throw new InvalidArgumentException(
                 'Scope setting tidak valid.'
             );
@@ -389,7 +389,7 @@ final class OrganizationSettingsService
             isset($metadata['input_type'])
             && !in_array(
                 $metadata['input_type'],
-                self::ALLOWED_INPUT_TYPES,
+                ConfigurationRegistry::supportedInputTypes(),
                 true
             )
         ) {
