@@ -16,7 +16,7 @@ class DynamicRouter extends DynamicRouterBase
 
     /** @var array<string, list<string>> Custom actions requiring a PO ID. */
     protected array $customActions = [
-        'PurchaseApiController' => ['approve', 'submit', 'reject', 'cancel'],
+        'PurchaseApiController' => ['approve', 'submit', 'reject', 'cancel', 'policy-configuration'],
     ];
 
     protected array $requiredRoles = [];
