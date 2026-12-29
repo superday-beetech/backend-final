@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Modules\Inventory\Controllers\API\V1;
 
 use App\Core\ApiController;
+use Config\Database;
+use Modules\Core\Services\OrganizationContextService;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
 use Modules\Inventory\Services\InventoryService;
+use Modules\Inventory\Services\InventoryPolicyService;
 use Modules\Inventory\Services\ProductRecallService;
 use RuntimeException;
 use Throwable;
@@ -423,6 +426,33 @@ class InventoryApiController extends ApiController
                 $userId
             ),
             'Stock opname berhasil diposting.'
+        );
+    }
+
+    public function policyConfiguration(): ResponseInterface
+    {
+        return $this->respondWithService(
+            function (): array {
+                $userId = $this->requireUserId();
+                if ($userId < 1) {
+                    throw new InvalidArgumentException('User tidak terautentikasi.');
+                }
+
+                $context = (new OrganizationContextService())->getCurrentContext($userId);
+                $organizationId = (int) ($context['organization']['id'] ?? 0);
+                $unitId = (int) ($context['unit']['id'] ?? 0);
+
+                if ($organizationId < 1 || $unitId < 1) {
+                    throw new InvalidArgumentException(
+                        'Konteks organisasi dan unit aktif wajib dipilih.'
+                    );
+                }
+
+                $policy = new InventoryPolicyService(Database::connect('apps'));
+
+                return $policy->getConfiguration($organizationId, $unitId);
+            },
+            'Konfigurasi kebijakan inventory berhasil dimuat.'
         );
     }
 
