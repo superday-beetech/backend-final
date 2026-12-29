@@ -104,7 +104,7 @@ final class ConfigurationRegistryTest extends TestCase
                 'default' => 'standard',
             ],
         ]);
-        $resolver = new \\Modules\\Core\\Services\\ConfigurationResolver($registry);
+        $resolver = new \Modules\Core\Services\ConfigurationResolver($registry);
 
         self::assertSame('id-ID', $resolver->resolve('platform.locale', [
             'global' => 'id-ID',
