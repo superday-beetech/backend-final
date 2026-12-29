@@ -107,6 +107,8 @@ final class SalesPolicyConfigurationService
                 'label' => $field['field_label'] ?? ucwords(str_replace('_', ' ', $key)),
                 'description' => $field['field_description'] ?? ($definition['description'] ?? ''),
                 'options' => $options,
+                'min' => $definition['min'] ?? null,
+                'max' => $definition['max'] ?? null,
                 'default' => $definition['default'],
                 'values' => [
                     'global' => $globalPolicy[$key],
