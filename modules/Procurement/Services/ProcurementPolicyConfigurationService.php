@@ -15,12 +15,16 @@ use Modules\Procurement\Config\ProcurementPolicyConfiguration;
 final class ProcurementPolicyConfigurationService
 {
     private BaseConnection $globalSettingsDb;
+    private BaseConnection $tenantSettingsDb;
 
     public function __construct(
-        private BaseConnection $apps,
-        ?BaseConnection $globalSettingsDb = null
+        BaseConnection $apps,
+        ?BaseConnection $globalSettingsDb = null,
+        ?BaseConnection $tenantSettingsDb = null
     ) {
+        // $apps remains in the constructor for backward compatibility with existing service factories.
         $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
+        $this->tenantSettingsDb = $tenantSettingsDb ?? Database::connect();
     }
 
     /** @return array{max_item_discount_percent:float,max_header_discount_percent:float} */
@@ -157,12 +161,12 @@ final class ProcurementPolicyConfigurationService
         ?int $unitId,
         ConfigurationRegistry $registry
     ): array {
-        if (!$this->apps->tableExists('tbl_settings')) {
+        if (!$this->tenantSettingsDb->tableExists('tbl_settings')) {
             return [];
         }
 
         $names = array_keys($registry->all());
-        $builder = $this->apps->table('tbl_settings')
+        $builder = $this->tenantSettingsDb->table('tbl_settings')
             ->select('name, value')
             ->where('organization_id', $organizationId)
             ->where('deleted', 0)
