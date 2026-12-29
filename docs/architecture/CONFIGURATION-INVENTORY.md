@@ -19,12 +19,12 @@ Kriteria:
 
 ## 2. Temuan arsitektur penyimpanan saat ini
 
-1. `modules/Backend/Controllers/API/V1/SettingApiController.php` mengakses tabel global dari konfigurasi `Settings` (default nama tabel `settings`) dan mengubah nilai sesuai tipe data.
-2. `modules/Backend/Models/SettingAppModel.php` menunjuk langsung ke `tbl_settings`; model ini menyediakan resolusi global/organisasi/unit di tabel tenant lama.
-3. `modules/Core/Services/OrganizationSettingsService.php` memiliki daftar scope `organization|unit`, metadata yang diizinkan, dan jenis input yang ditulis langsung sebagai konstanta service.
+1. `modules/Backend/Controllers/API/V1/SettingApiController.php` mengakses tabel global `settings`; nilai tetap disimpan pada `value`, sedangkan metadata UI global kini disimpan pada kolom `field_*` di baris definisi yang sama.
+2. `modules/Backend/Models/SettingAppModel.php` kini menjadi alias kompatibilitas terhadap `App\\Models\\SettingModel`; keduanya tetap menunjuk ke `tbl_settings`. Model ini bukan penyimpanan global.
+3. `modules/Core/Services/OrganizationSettingsService.php` memakai `ConfigurationRegistry` untuk scope tenant dan input type; whitelist metadata serta validasi konteks/ownership tetap ditegakkan backend.
 4. `app/Libraries/SettingLibrary.php` + `app/Models/SettingModel.php` adalah jalur setting lain yang perlu diperiksa konsistensi pemakaiannya sebelum disatukan.
 5. `modules/Core/Database/Migrations/2026-12-04-000003_HardenOrganizationSettings.php` secara eksplisit menolak baris global di `tbl_settings`. Ini menguatkan pemisahan global dan tenant; jangan mengembalikan global setting ke `tbl_settings`.
-6. Belum ada bukti bahwa seluruh domain memakai satu registry metadata bersama. Terdapat kebijakan dalam Config class, konstanta Service, daftar opsi pada Service, serta tipe frontend yang berdiri sendiri.
+6. `modules/Core/Services/ConfigurationRegistry.php` kini menjadi kontrak bersama tipe, scope, input, parsing, dan validasi definisi; `ConfigurationResolver.php` menyediakan resolusi prioritas murni, tetapi adapter penyimpanan lintas `settings`/`tbl_settings` belum diintegrasikan. Domain lain masih perlu migrasi bertahap.
 
 ## 3. File prioritas yang sudah dibaca langsung
 
@@ -37,7 +37,7 @@ Kriteria:
 | `modules/Core/Services/OrganizationSettingsService.php` | Scope, metadata whitelist, input type, resolusi konteks organisasi/unit, file setting | R + C | Pindahkan definisi metadata ke registry; konteks tenant, whitelist, file authorization dan validasi tetap backend. |
 | `modules/Pharmacy/Services/PharmacyOperatingModeService.php` | Mode distribution/patient/hybrid, layanan pasien/distribusi, review apoteker, label dan opsi mode | O/U + R | Nilai operasional disimpan per unit; enum dan aturan kombinasi valid tetap kode; label/opsi dipublikasikan dari metadata. |
 | `modules/Backend/Models/SettingAppModel.php` | Penyimpanan dan prioritas global → organisasi → unit di `tbl_settings` | Legacy O/U | Jangan gunakan untuk nilai global; evaluasi konsolidasi dan kompatibilitas. |
-| `modules/Backend/Controllers/API/V1/SettingApiController.php` | Storage global `settings`, daftar tipe string/integer/float/boolean/json dan parser | G + R + C | Jadikan tipe/definisi terdaftar; parser dan validasi server tetap kode. |
+| `modules/Backend/Controllers/API/V1/SettingApiController.php` | Storage global `settings`, tipe kanonis, parser, metadata field `field_input/label/options/rows/placeholder/multiple/description` | G + R + C | Nilai dan metadata global dikelola pada satu tabel; validasi tipe dan payload tetap backend. |
 
 ### Catatan penting
 
@@ -45,6 +45,16 @@ Kriteria:
 - `maxItemDiscountPercent = 100` dan `maxHeaderDiscountPercent = 100` tidak boleh menjadi batas tanpa pagar. Registry harus menetapkan hard ceiling yang tidak dapat dilampaui nilai konfigurasi.
 - `InventoryPolicyService` saat ini memvalidasi costing `fifo|weighted_average`, sementara tipe frontend dan kebutuhan produk pernah mencakup opsi lain. Jangan menambahkan opsi UI sebelum seluruh jalur costing backend benar-benar mendukungnya.
 - `available_modes` dan `mode_labels` di Pharmacy service merupakan metadata yang diduplikasi dengan frontend; sumber kebenaran perlu backend registry/API.
+
+
+## 3A. Implementasi konfigurasi global yang sudah diterapkan
+
+- `ConfigurationRegistry` menjadi sumber kontrak tipe data, scope, input type, normalisasi alias tipe lama, dan parsing nilai.
+- `SettingApiController` memakai registry untuk parsing dan mempublikasikan metadata field dari kolom `settings.field_*`.
+- Migration `app/Database/Migrations/2026-12-29-000001_AddGlobalSettingFieldMetadata.php` menambahkan metadata pada tabel `settings` yang sudah ada dan melakukan seed definisi Theme/Platform. Nilai yang sudah ada tidak ditimpa.
+- `OrganizationSettingsService` menggunakan daftar scope/input dari registry. Data tenant tetap di `tbl_settings`.
+- `ConfigurationResolver` sudah memiliki unit test untuk prioritas global/organisasi/unit, tetapi belum menjadi adapter pembaca database. Jangan menganggap seluruh resolusi storage sudah disatukan.
+- Pengujian CI terakhir yang teramati untuk registry/resolver dan metadata global harus tetap dibedakan dari pengujian lokal aplikasi.
 
 ## 4. Peta kandidat backend berdasarkan domain
 
