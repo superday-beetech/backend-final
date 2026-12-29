@@ -152,6 +152,153 @@ class SettingApiController extends ApiController
         return $metadata === [] ? null : $metadata;
     }
 
+
+    /**
+     * Validate optional field metadata from a global setting editor payload.
+     *
+     * @return array<string, mixed> Database column values.
+     */
+    private function normalizeFieldMetadata(array $row): array
+    {
+        $field = $row['field'] ?? [];
+
+        if ($field === null || $field === []) {
+            return [];
+        }
+
+        if (!is_array($field)) {
+            throw new InvalidArgumentException('Metadata field setting tidak valid.');
+        }
+
+        $allowed = [
+            'input', 'label', 'options', 'rows',
+            'placeholder', 'multiple', 'description',
+        ];
+        $unknown = array_diff(array_keys($field), $allowed);
+
+        if ($unknown !== []) {
+            throw new InvalidArgumentException(
+                'Metadata field tidak diizinkan: ' . implode(', ', $unknown)
+            );
+        }
+
+        $metadata = [];
+
+        if (array_key_exists('input', $field)) {
+            if (
+                !is_string($field['input'])
+                || !in_array($field['input'], ConfigurationRegistry::supportedFieldInputTypes(), true)
+            ) {
+                throw new InvalidArgumentException('Jenis input setting tidak didukung.');
+            }
+            $metadata['field_input'] = $field['input'];
+        }
+
+        if (array_key_exists('label', $field)) {
+            if (!is_string($field['label']) || strlen($field['label']) > 128) {
+                throw new InvalidArgumentException('Label field setting tidak valid.');
+            }
+            $metadata['field_label'] = $field['label'];
+        }
+
+        if (array_key_exists('options', $field)) {
+            if (!is_array($field['options']) || count($field['options']) > 200) {
+                throw new InvalidArgumentException('Pilihan field setting tidak valid.');
+            }
+
+            foreach ($field['options'] as $option) {
+                if (
+                    !is_array($option)
+                    || !array_key_exists('label', $option)
+                    || !array_key_exists('value', $option)
+                    || !is_string($option['label'])
+                    || (!is_string($option['value']) && !is_int($option['value']) && !is_float($option['value']))
+                    || strlen($option['label']) > 128
+                ) {
+                    throw new InvalidArgumentException('Format opsi field setting tidak valid.');
+                }
+
+                foreach (['icon', 'color'] as $optional) {
+                    if (
+                        array_key_exists($optional, $option)
+                        && $option[$optional] !== null
+                        && (!is_string($option[$optional]) || strlen($option[$optional]) > 64)
+                    ) {
+                        throw new InvalidArgumentException("Metadata opsi {$optional} tidak valid.");
+                    }
+                }
+            }
+
+            $metadata['field_options'] = json_encode(
+                array_values($field['options']),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
+            );
+        }
+
+        if (array_key_exists('rows', $field)) {
+            $rows = filter_var($field['rows'], FILTER_VALIDATE_INT);
+            if ($rows === false || $rows < 1 || $rows > 100) {
+                throw new InvalidArgumentException('Jumlah baris field setting tidak valid.');
+            }
+            $metadata['field_rows'] = $rows;
+        }
+
+        if (array_key_exists('placeholder', $field)) {
+            if (!is_string($field['placeholder']) || strlen($field['placeholder']) > 255) {
+                throw new InvalidArgumentException('Placeholder field setting tidak valid.');
+            }
+            $metadata['field_placeholder'] = $field['placeholder'];
+        }
+
+        if (array_key_exists('multiple', $field)) {
+            if (!is_bool($field['multiple'])) {
+                throw new InvalidArgumentException('Multiple field setting harus boolean.');
+            }
+            $metadata['field_multiple'] = $field['multiple'] ? 1 : 0;
+        }
+
+        if (array_key_exists('description', $field)) {
+            if (!is_string($field['description']) || strlen($field['description']) > 2000) {
+                throw new InvalidArgumentException('Deskripsi field setting tidak valid.');
+            }
+            $metadata['field_description'] = $field['description'];
+        }
+
+        return $metadata;
+    }
+
+    private function saveFieldMetadata(
+        $db,
+        string $table,
+        string $class,
+        string $property,
+        ?string $context,
+        array $metadata
+    ): void {
+        if ($metadata === []) {
+            return;
+        }
+
+        if (!$db->fieldExists('field_input', $table)) {
+            throw new RuntimeException(
+                'Metadata field global belum dimigrasikan. Jalankan migration settings terlebih dahulu.'
+            );
+        }
+
+        $query = $this->contextWhere(
+            $db->table($table)
+                ->where('class', $class)
+                ->where('key', $property),
+            $context
+        );
+
+        if (!$query->update($metadata + ['updated_at' => date('Y-m-d H:i:s')])) {
+            throw new RuntimeException(
+                "Metadata field {$class}.{$property} gagal disimpan."
+            );
+        }
+    }
+
     private function inputString(mixed $value, string $field): string
     {
         if (
