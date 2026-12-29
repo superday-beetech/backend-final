@@ -212,7 +212,7 @@ class SettingApiController extends ApiController
                     || !array_key_exists('label', $option)
                     || !array_key_exists('value', $option)
                     || !is_string($option['label'])
-                    || (!is_string($option['value']) && !is_int($option['value']) && !is_float($option['value']))
+                    || (!is_string($option['value']) && !is_int($option['value']) && !is_float($option['value']) && !is_bool($option['value']))
                     || strlen($option['label']) > 128
                 ) {
                     throw new InvalidArgumentException('Format opsi field setting tidak valid.');
