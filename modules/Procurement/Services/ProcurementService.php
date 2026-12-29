@@ -19,6 +19,7 @@ use Modules\Procurement\Models\GoodsReceiptItemModel;
 use Modules\Procurement\Models\GoodsReceiptModel;
 use Modules\Procurement\Models\PurchaseOrderItemModel;
 use Modules\Procurement\Models\PurchaseOrderModel;
+use Modules\Procurement\Services\ProcurementPolicyConfigurationService;
 use RuntimeException;
 use Throwable;
 
@@ -50,6 +51,7 @@ class ProcurementService
 
     protected DatabaseConnect $dbGroup;
     private ?array $tenantContext = null;
+    private ?array $resolvedProcurementPolicy = null;
 
     public function __construct()
     {
@@ -2004,6 +2006,24 @@ class ProcurementService
         }
     }
 
+    /**
+     * Resolve the tenant's purchasing limits once per service instance.
+     *
+     * @return array{max_item_discount_percent:float,max_header_discount_percent:float}
+     */
+    private function procurementPolicy(array $tenant): array
+    {
+        if ($this->resolvedProcurementPolicy !== null) {
+            return $this->resolvedProcurementPolicy;
+        }
+
+        return $this->resolvedProcurementPolicy = (new ProcurementPolicyConfigurationService($this->db))
+            ->resolve(
+                (int) $tenant['organization_id'],
+                (int) $tenant['organization_unit_id']
+            );
+    }
+
     /* ------------------------------------------------------------------
      | Perhitungan item & total
      * ----------------------------------------------------------------- */
@@ -2032,6 +2052,7 @@ class ProcurementService
 
         $lines = [];
         $subtotal = '0.00';
+        $policy = $this->procurementPolicy($tenant);
 
         foreach ($data['items'] as $index => $item) {
             $n = $index + 1;
@@ -2052,6 +2073,20 @@ class ProcurementService
                 throw DomainException::validation("Item {$n}: diskon melebihi nilai item.");
             }
 
+            $itemDiscountLimit = $this->bcRound(
+                bcdiv(
+                    bcmul($gross, sprintf('%.4F', $policy['max_item_discount_percent']), 8),
+                    '100',
+                    8
+                ),
+                self::MONEY_SCALE
+            );
+            if (bccomp($item['discount_amount'], $itemDiscountLimit, self::MONEY_SCALE) > 0) {
+                throw DomainException::validation(
+                    "Item {$n}: diskon melebihi batas kebijakan Procurement ({$policy['max_item_discount_percent']}%)."
+                );
+            }
+
             $lineSubtotal = bcsub($gross, $item['discount_amount'], self::MONEY_SCALE);
             $subtotal = bcadd($subtotal, $lineSubtotal, self::MONEY_SCALE);
 
@@ -2069,6 +2104,20 @@ class ProcurementService
 
         if (bccomp($data['discount_amount'], $subtotal, self::MONEY_SCALE) > 0) {
             throw DomainException::validation('Diskon melebihi subtotal Purchase Order.');
+        }
+
+        $headerDiscountLimit = $this->bcRound(
+            bcdiv(
+                bcmul($subtotal, sprintf('%.4F', $policy['max_header_discount_percent']), 8),
+                '100',
+                8
+            ),
+            self::MONEY_SCALE
+        );
+        if (bccomp($data['discount_amount'], $headerDiscountLimit, self::MONEY_SCALE) > 0) {
+            throw DomainException::validation(
+                "Diskon total Purchase Order melebihi batas kebijakan Procurement ({$policy['max_header_discount_percent']}%)."
+            );
         }
 
         $total = bcadd(
