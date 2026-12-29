@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 26, 2026 at 11:18 PM
+-- Generation Time: Dec 29, 2026 at 04:08 PM
 -- Server version: 8.4.3
 -- PHP Version: 8.3.16
 
@@ -261,7 +261,7 @@ CREATE TABLE `cashier_shifts` (
 
 INSERT INTO `cashier_shifts` (`id`, `organization_id`, `organization_unit_id`, `cashier_user_id`, `shift_number`, `status`, `opened_at`, `opening_cash`, `closed_at`, `closing_cash`, `expected_cash`, `cash_difference`, `total_cash_in`, `total_cash_out`, `total_non_cash_in`, `total_non_cash_out`, `opening_note`, `closing_note`, `opened_by`, `closed_by`, `created_at`, `updated_at`) VALUES
 (1, 2, 3, 1, 'SH-CABMAJ-20261218-96891', 'closed', '2026-12-18 18:56:15', 100000.00, '2026-12-19 15:31:42', 100000.00, 100000.00, 0.00, 0.00, 0.00, 0.00, 0.00, 'test pertama', NULL, 1, 1, '2026-12-18 18:56:15', '2026-12-19 15:31:42'),
-(2, 2, 3, 1, 'SH-CABMAJ-20261219-19789', 'open', '2026-12-19 17:53:26', 20000.00, NULL, NULL, NULL, NULL, 0.00, 0.00, 0.00, 0.00, NULL, NULL, 1, NULL, '2026-12-19 17:53:26', '2026-12-19 17:53:26');
+(2, 2, 3, 1, 'SH-CABMAJ-20261219-19789', 'closed', '2026-12-19 17:53:26', 20000.00, '2026-12-28 04:22:06', 20000.00, 20000.00, 0.00, 0.00, 0.00, 0.00, 0.00, NULL, NULL, 1, 1, '2026-12-19 17:53:26', '2026-12-28 04:22:06');
 
 -- --------------------------------------------------------
 
@@ -285,6 +285,13 @@ CREATE TABLE `cash_transactions` (
   `organization_unit_id` bigint UNSIGNED NOT NULL,
   `cashier_shift_id` bigint UNSIGNED DEFAULT NULL
 ) ;
+
+--
+-- Dumping data for table `cash_transactions`
+--
+
+INSERT INTO `cash_transactions` (`id`, `transaction_number`, `transaction_date`, `transaction_type`, `reference_type`, `reference_id`, `description`, `amount`, `payment_method`, `created_by`, `created_at`, `organization_id`, `organization_unit_id`, `cashier_shift_id`) VALUES
+(23, 'CASH-SP-CABMAJ-20261228-000001', '2026-12-28 00:00:00', 'out', 'supplier_payment', 5, 'Pembayaran supplier: KIMIA FARMA', 51500.00, 'cash', 1, '2026-12-28 05:18:09', 2, 3, NULL);
 
 -- --------------------------------------------------------
 
@@ -884,6 +891,7 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 ('good_receipt', '20261222', 2, 3, '', 5, '2026-12-22 11:58:05', '2026-12-22 15:39:54'),
 ('good_receipt', '20261223', 2, 3, '', 3, '2026-12-23 20:24:22', '2026-12-23 21:12:23'),
 ('good_receipt', '20261224', 2, 3, '', 6, '2026-12-24 00:23:20', '2026-12-24 16:41:30'),
+('good_receipt', '20261228', 2, 3, '', 2, '2026-12-28 05:16:14', '2026-12-28 05:16:14'),
 ('inventory', '20261130', 0, 0, 'CAB-MAJ', 2, '2026-11-30 00:51:59', '2026-11-30 00:51:59'),
 ('purchase_invoice', '20261207', 2, 3, '', 2, '2026-12-07 19:40:45', '2026-12-07 19:40:45'),
 ('purchase_invoice', '20261211', 2, 3, '', 2, '2026-12-11 03:59:06', '2026-12-11 03:59:06'),
@@ -891,9 +899,11 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 ('purchase_invoice', '20261222', 2, 3, '', 5, '2026-12-22 16:36:48', '2026-12-22 22:20:50'),
 ('purchase_invoice', '20261223', 2, 3, '', 2, '2026-12-23 20:25:04', '2026-12-23 20:25:04'),
 ('purchase_invoice', '20261224', 2, 3, '', 3, '2026-12-24 03:56:21', '2026-12-24 04:29:23'),
+('purchase_invoice', '20261228', 2, 3, '', 2, '2026-12-28 05:17:27', '2026-12-28 05:17:27'),
 ('purchase_order', '20261213', 2, 3, '', 4, '2026-12-13 05:48:02', '2026-12-13 05:48:02'),
 ('purchase_order', '20261219', 2, 3, '', 2, '2026-12-19 16:56:35', '2026-12-19 16:56:35'),
 ('purchase_order', '20261222', 2, 3, '', 2, '2026-12-22 11:56:03', '2026-12-22 11:56:03'),
+('purchase_order', '20261228', 2, 3, '', 2, '2026-12-28 05:11:13', '2026-12-28 05:11:13'),
 ('sales', '20261130', 2, 3, '', 6, '2026-11-30 00:50:15', '2026-11-30 19:31:15'),
 ('sales', '20261201', 2, 3, '', 6, '2026-12-01 09:06:38', '2026-12-01 13:59:59'),
 ('sales', '20261202', 2, 3, '', 3, '2026-12-02 05:07:37', '2026-12-02 05:10:22'),
@@ -906,9 +916,11 @@ INSERT INTO `document_number_counters` (`document_type`, `date_key`, `organizati
 ('sales', '20261220', 2, 3, '', 8, '2026-12-20 14:16:12', '2026-12-20 23:35:04'),
 ('sales', '20261221', 2, 3, '', 5, '2026-12-21 00:02:14', '2026-12-21 14:22:52'),
 ('sales', '20261226', 2, 3, '', 2, '2026-12-26 21:04:20', '2026-12-26 21:04:20'),
+('sales', '20261228', 2, 3, '', 2, '2026-12-28 04:22:00', '2026-12-28 04:22:00'),
 ('supplier_payment', '20261222', 2, 3, '', 3, '2026-12-22 17:46:35', '2026-12-22 22:20:18'),
 ('supplier_payment', '20261223', 2, 3, '', 2, '2026-12-23 11:44:45', '2026-12-23 11:44:45'),
-('supplier_payment', '20261224', 2, 3, '', 2, '2026-12-24 04:57:56', '2026-12-24 04:57:56');
+('supplier_payment', '20261224', 2, 3, '', 2, '2026-12-24 04:57:56', '2026-12-24 04:57:56'),
+('supplier_payment', '20261228', 2, 3, '', 2, '2026-12-28 05:18:09', '2026-12-28 05:18:09');
 
 -- --------------------------------------------------------
 
@@ -1020,6 +1032,13 @@ CREATE TABLE `goods_receipts` (
   `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Dumping data for table `goods_receipts`
+--
+
+INSERT INTO `goods_receipts` (`id`, `receipt_number`, `purchase_order_id`, `supplier_id`, `received_date`, `supplier_delivery_number`, `status`, `void_reason`, `voided_by`, `voided_at`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `location_id`, `deleted_at`, `deleted_by`) VALUES
+(1, 'GR-CABMAJ-20261228-000001', 1, 3, '2026-12-28', 'SJ-001', 'posted', NULL, NULL, NULL, NULL, 1, 1, '2026-12-28 05:16:14', '2026-12-28 05:16:56', 2, 3, 1, NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -1043,6 +1062,14 @@ CREATE TABLE `goods_receipt_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Dumping data for table `goods_receipt_items`
+--
+
+INSERT INTO `goods_receipt_items` (`id`, `goods_receipt_id`, `purchase_order_item_id`, `product_id`, `quantity_received`, `unit_id`, `conversion_factor`, `batch_number`, `expired_at`, `unit_cost`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 1, 1, 19, 20.000, 3, 1.000000, NULL, NULL, 700.000000, NULL, '2026-12-28 05:16:14', '2026-12-28 05:16:14'),
+(2, 1, 2, 8, 25.000, 3, 1.000000, NULL, NULL, 1500.000000, NULL, '2026-12-28 05:16:14', '2026-12-28 05:16:14');
+
 -- --------------------------------------------------------
 
 --
@@ -1059,6 +1086,14 @@ CREATE TABLE `goods_receipt_item_lines` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
+
+--
+-- Dumping data for table `goods_receipt_item_lines`
+--
+
+INSERT INTO `goods_receipt_item_lines` (`id`, `goods_receipt_item_id`, `batch_number`, `serial_number`, `expired_at`, `quantity`, `created_at`, `updated_at`) VALUES
+(12, 1, 'BATCH-001', NULL, '2026-12-31', 20.000, '2026-12-28 05:16:56', '2026-12-28 05:16:56'),
+(13, 2, 'BATCH-001', NULL, '2026-12-31', 25.000, '2026-12-28 05:16:56', '2026-12-28 05:16:56');
 
 -- --------------------------------------------------------
 
@@ -1103,7 +1138,9 @@ INSERT INTO `inventory_balances` (`id`, `organization_id`, `organization_unit_id
 (14, 2, 3, 1, 12, 64, 3.000, 0.000, 3.000, 450.000000, '2026-12-24 00:28:42', '2026-12-24 00:28:42'),
 (15, 2, 3, 1, 12, 65, 11.000, 0.000, 11.000, 450.000000, '2026-12-24 01:28:02', '2026-12-24 01:28:02'),
 (16, 2, 3, 1, 12, 66, 3.000, 0.000, 3.000, 450.000000, '2026-12-24 16:39:08', '2026-12-24 16:39:08'),
-(17, 2, 3, 1, 12, 67, 8.000, 0.000, 8.000, 450.000000, '2026-12-24 16:41:53', '2026-12-24 16:41:53');
+(17, 2, 3, 1, 12, 67, 8.000, 0.000, 8.000, 450.000000, '2026-12-24 16:41:53', '2026-12-24 16:41:53'),
+(18, 2, 3, 1, 19, 1, 20.000, 0.000, 20.000, 700.000000, '2026-12-28 05:16:56', '2026-12-28 05:16:56'),
+(19, 2, 3, 1, 8, 2, 25.000, 0.000, 25.000, 1500.000000, '2026-12-28 05:16:56', '2026-12-28 05:16:56');
 
 --
 -- Triggers `inventory_balances`
@@ -1166,7 +1203,9 @@ INSERT INTO `inventory_layers` (`id`, `organization_id`, `organization_unit_id`,
 (20, 2, 3, 1, 12, 64, 3.000, 450.000000, '2026-12-24 00:00:00', '2026-12-31 00:00:00', 'goods_receipt', 26, 3.000, '2026-12-24 00:28:42', '2026-12-24 00:28:42'),
 (21, 2, 3, 1, 12, 65, 11.000, 450.000000, '2026-12-24 00:00:00', '2026-12-24 00:00:00', 'goods_receipt', 27, 11.000, '2026-12-24 01:28:02', '2026-12-24 01:28:02'),
 (22, 2, 3, 1, 12, 66, 3.000, 450.000000, '2026-12-24 00:00:00', '2026-12-31 00:00:00', 'goods_receipt', 28, 3.000, '2026-12-24 16:39:08', '2026-12-24 16:39:08'),
-(23, 2, 3, 1, 12, 67, 8.000, 450.000000, '2026-12-24 00:00:00', '2026-12-31 00:00:00', 'goods_receipt', 29, 8.000, '2026-12-24 16:41:53', '2026-12-24 16:41:53');
+(23, 2, 3, 1, 12, 67, 8.000, 450.000000, '2026-12-24 00:00:00', '2026-12-31 00:00:00', 'goods_receipt', 29, 8.000, '2026-12-24 16:41:53', '2026-12-24 16:41:53'),
+(24, 2, 3, 1, 19, 1, 20.000, 700.000000, '2026-12-28 00:00:00', '2026-12-31 00:00:00', 'goods_receipt', 1, 20.000, '2026-12-28 05:16:56', '2026-12-28 05:16:56'),
+(25, 2, 3, 1, 8, 2, 25.000, 1500.000000, '2026-12-28 00:00:00', '2026-12-31 00:00:00', 'goods_receipt', 1, 25.000, '2026-12-28 05:16:56', '2026-12-28 05:16:56');
 
 --
 -- Triggers `inventory_layers`
@@ -1343,6 +1382,15 @@ CREATE TABLE `journal_entries` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Dumping data for table `journal_entries`
+--
+
+INSERT INTO `journal_entries` (`id`, `organization_id`, `organization_unit_id`, `journal_number`, `journal_date`, `period_id`, `description`, `source_type`, `source_id`, `source_number`, `journal_code`, `status`, `total_debit`, `total_credit`, `reversed_from_id`, `posted_at`, `posted_by`, `created_at`, `created_by`) VALUES
+(1, 2, 3, 'JRN-202612-00000001', '2026-12-28', 1, 'Penerimaan barang GR-CABMAJ-20261228-000001', 'goods_receipt', 1, 'GR-CABMAJ-20261228-000001', 'goods_receipt_post', 'posted', 51500.00, 51500.00, NULL, '2026-12-28 05:16:56', 1, '2026-12-28 05:16:56', 1),
+(2, 2, 3, 'JRN-202612-00000002', '2026-12-28', 1, 'Pengakuan invoice pembelian PI-CABMAJ-20261228-000001', 'purchase_invoice', 1, 'PI-CABMAJ-20261228-000001', 'purchase_invoice_post', 'posted', 51500.00, 51500.00, NULL, '2026-12-28 05:17:41', 1, '2026-12-28 05:17:41', 1),
+(3, 2, 3, 'JRN-202612-00000003', '2026-12-28', 1, 'Pembayaran supplier SP-CABMAJ-20261228-000001', 'supplier_payment', 5, 'SP-CABMAJ-20261228-000001', 'supplier_payment_post', 'posted', 51500.00, 51500.00, NULL, '2026-12-28 05:18:09', 1, '2026-12-28 05:18:09', 1);
+
+--
 -- Triggers `journal_entries`
 --
 DELIMITER $$
@@ -1461,6 +1509,18 @@ CREATE TABLE `journal_lines` (
   `partner_id` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `journal_lines`
+--
+
+INSERT INTO `journal_lines` (`id`, `journal_entry_id`, `organization_id`, `organization_unit_id`, `line_number`, `account_id`, `description`, `debit`, `credit`, `partner_type`, `partner_id`, `created_at`) VALUES
+(1, 1, 2, 3, 1, 4, 'Penerimaan persediaan', 51500.00, 0.00, NULL, NULL, '2026-12-28 05:16:56'),
+(2, 1, 2, 3, 2, 7, 'Akrual barang diterima belum ditagih', 0.00, 51500.00, NULL, NULL, '2026-12-28 05:16:56'),
+(3, 2, 2, 3, 1, 7, 'Penyelesaian akrual Goods Receipt', 51500.00, 0.00, NULL, NULL, '2026-12-28 05:17:41'),
+(4, 2, 2, 3, 2, 6, 'Utang supplier PI-CABMAJ-20261228-000001', 0.00, 51500.00, 'supplier', 3, '2026-12-28 05:17:41'),
+(5, 3, 2, 3, 1, 6, 'Pelunasan utang supplier', 51500.00, 0.00, 'supplier', 3, '2026-12-28 05:18:09'),
+(6, 3, 2, 3, 2, 1, 'Pengeluaran kas/bank metode cash', 0.00, 51500.00, NULL, NULL, '2026-12-28 05:18:09');
 
 --
 -- Triggers `journal_lines`
@@ -2020,6 +2080,14 @@ CREATE TABLE `product_batches` (
   `expiry_sort` date GENERATED ALWAYS AS (coalesce(`expired_at`,_utf8mb4'9999-12-31')) STORED
 ) ;
 
+--
+-- Dumping data for table `product_batches`
+--
+
+INSERT INTO `product_batches` (`id`, `lot_code`, `product_id`, `goods_receipt_item_id`, `source_type`, `source_id`, `source_line_id`, `source_batch_id`, `batch_number`, `serial_number`, `expired_at`, `received_quantity`, `quantity_remaining`, `unit_cost`, `status`, `status_before_recall`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`) VALUES
+(1, 'LOT-20261228-433EDBFC1D', 19, 1, 'goods_receipt', 1, 1, NULL, 'BATCH-001', NULL, '2026-12-31', 20.000, 20.000, 700.000000, 'available', NULL, '2026-12-28 05:16:56', '2026-12-28 05:16:56', 2, 3),
+(2, 'LOT-20261228-FD600209A6', 8, 2, 'goods_receipt', 1, 2, NULL, 'BATCH-001', NULL, '2026-12-31', 25.000, 25.000, 1500.000000, 'available', NULL, '2026-12-28 05:16:56', '2026-12-28 05:16:56', 2, 3);
+
 -- --------------------------------------------------------
 
 --
@@ -2348,6 +2416,13 @@ CREATE TABLE `purchase_invoices` (
   `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Dumping data for table `purchase_invoices`
+--
+
+INSERT INTO `purchase_invoices` (`id`, `invoice_number`, `supplier_invoice_number`, `supplier_id`, `source_type`, `purchase_order_id`, `invoice_date`, `due_date`, `subtotal`, `discount_amount`, `tax_amount`, `other_charges`, `total_amount`, `receipt_verification_status`, `verified_by`, `verified_at`, `status`, `notes`, `void_reason`, `created_by`, `updated_by`, `posted_by`, `posted_at`, `organization_id`, `organization_unit_id`, `created_at`, `updated_at`, `deleted_at`, `deleted_by`) VALUES
+(1, 'PI-CABMAJ-20261228-000001', 'INV-2026-001', 3, 'purchase_order', 1, '2026-12-28', NULL, 51500.00, 0.00, 0.00, 0.00, 51500.00, 'verified', 1, '2026-12-28 05:17:41', 'posted', 'Draft dibuat dari Goods Receipt GR-CABMAJ-20261228-000001', NULL, 1, 1, 1, '2026-12-28 05:17:41', 2, 3, '2026-12-28 05:17:27', '2026-12-28 05:17:41', NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -2376,6 +2451,14 @@ CREATE TABLE `purchase_invoice_items` (
   `updated_at` datetime DEFAULT NULL
 ) ;
 
+--
+-- Dumping data for table `purchase_invoice_items`
+--
+
+INSERT INTO `purchase_invoice_items` (`id`, `purchase_invoice_id`, `line_type`, `purchase_order_item_id`, `product_id`, `unit_id`, `account_id`, `description`, `quantity`, `conversion_factor`, `unit_price`, `discount_amount`, `tax_amount`, `subtotal`, `total_amount`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 1, 'inventory', 1, 19, 3, NULL, NULL, 20.000000, 1.000000, 700.00, 0.00, 0.00, 14000.00, 14000.00, NULL, '2026-12-28 05:17:27', '2026-12-28 05:17:27'),
+(2, 1, 'inventory', 2, 8, 3, NULL, NULL, 25.000000, 1.000000, 1500.00, 0.00, 0.00, 37500.00, 37500.00, NULL, '2026-12-28 05:17:27', '2026-12-28 05:17:27');
+
 -- --------------------------------------------------------
 
 --
@@ -2393,6 +2476,14 @@ CREATE TABLE `purchase_invoice_receipt_allocations` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `purchase_invoice_receipt_allocations`
+--
+
+INSERT INTO `purchase_invoice_receipt_allocations` (`id`, `purchase_invoice_item_id`, `goods_receipt_item_id`, `quantity_base_allocated`, `created_by`, `organization_id`, `organization_unit_id`, `created_at`, `updated_at`) VALUES
+(1, 1, 1, 20.000, 1, 2, 3, '2026-12-28 05:17:27', '2026-12-28 05:17:27'),
+(2, 2, 2, 25.000, 1, 2, 3, '2026-12-28 05:17:27', '2026-12-28 05:17:27');
 
 -- --------------------------------------------------------
 
@@ -2423,6 +2514,13 @@ CREATE TABLE `purchase_orders` (
   `deleted_by` bigint UNSIGNED DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Dumping data for table `purchase_orders`
+--
+
+INSERT INTO `purchase_orders` (`id`, `order_number`, `supplier_id`, `purchase_mode`, `order_date`, `expected_date`, `status`, `subtotal`, `discount_amount`, `tax_amount`, `total_amount`, `notes`, `created_by`, `updated_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`, `deleted_at`, `deleted_by`) VALUES
+(1, 'PO-CABMAJ-20261228-000001', 3, 'delivery', '2026-12-28', '2026-12-31', 'partial', 370000.00, 0.00, 0.00, 370000.00, 'pertama', 1, 1, '2026-12-28 05:11:13', '2026-12-28 05:16:56', 2, 3, NULL, NULL);
+
 -- --------------------------------------------------------
 
 --
@@ -2441,6 +2539,14 @@ CREATE TABLE `purchase_order_approval_events` (
   `reason` text COLLATE utf8mb4_unicode_ci,
   `created_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `purchase_order_approval_events`
+--
+
+INSERT INTO `purchase_order_approval_events` (`id`, `purchase_order_id`, `organization_id`, `organization_unit_id`, `event_type`, `from_status`, `to_status`, `actor_id`, `reason`, `created_at`) VALUES
+(1, 1, 2, 3, 'submitted', 'draft', 'pending', 1, NULL, '2026-12-28 05:15:11'),
+(2, 1, 2, 3, 'step_approved', 'pending', 'approved', 1, NULL, '2026-12-28 05:15:38');
 
 -- --------------------------------------------------------
 
@@ -2463,6 +2569,14 @@ CREATE TABLE `purchase_order_items` (
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL
 ) ;
+
+--
+-- Dumping data for table `purchase_order_items`
+--
+
+INSERT INTO `purchase_order_items` (`id`, `purchase_order_id`, `product_id`, `quantity`, `unit_id`, `conversion_factor`, `unit_cost`, `discount_amount`, `subtotal`, `notes`, `created_at`, `updated_at`) VALUES
+(1, 1, 19, 100.000, 3, 1.000000, 700.00, 0.00, 70000.00, NULL, '2026-12-28 05:11:13', '2026-12-28 05:11:13'),
+(2, 1, 8, 200.000, 3, 1.000000, 1500.00, 0.00, 300000.00, NULL, '2026-12-28 05:11:13', '2026-12-28 05:11:13');
 
 -- --------------------------------------------------------
 
@@ -2507,6 +2621,13 @@ CREATE TABLE `purchase_order_workflow_steps` (
   `created_at` datetime NOT NULL,
   `updated_at` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `purchase_order_workflow_steps`
+--
+
+INSERT INTO `purchase_order_workflow_steps` (`id`, `purchase_order_id`, `organization_id`, `organization_unit_id`, `workflow_config_id`, `workflow_round`, `step_order`, `step_key`, `step_label`, `required_permission`, `status`, `actor_id`, `acted_at`, `reason`, `created_at`, `updated_at`) VALUES
+(1, 1, 2, 3, NULL, 1, 1, 'final_approve', 'Persetujuan Akhir', 'procurement.purchase-api.approve', 'approved', 1, '2026-12-28 05:15:38', NULL, '2026-12-28 05:15:11', '2026-12-28 05:15:38');
 
 -- --------------------------------------------------------
 
@@ -2764,7 +2885,8 @@ INSERT INTO `sales_number_reservations` (`id`, `reservation_key`, `sale_number`,
 (77, 't2.u3.e2859c591900b75875367be3ed021bebaefdcec7581af70ebc2975bbcfcc115f', 'POS-CABMAJ-20261221-000002', 'CABMAJ', 2, 3, 1, 42, 'consumed', '2026-12-21 00:02:46', '2026-12-21 00:03:20'),
 (78, 't2.u3.28fcde4ac4f3c7c063b019f810732a7546e7793040c75c65d631e79958494e6c', 'POS-CABMAJ-20261221-000003', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-21 00:09:21', '2026-12-21 00:09:21'),
 (79, 't2.u3.a7f913c5644176ff5e599180b11055bf7d5ac09f79860fa8a5a127aa31e8c0ef', 'POS-CABMAJ-20261221-000004', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-21 14:22:52', '2026-12-21 14:22:52'),
-(80, 't2.u3.5f75f19102b7d69c6c86d9f29fee75cfbae1adb78844233dde00b0deb2adbb23', 'POS-CABMAJ-20261226-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-26 21:04:20', '2026-12-26 21:04:20');
+(80, 't2.u3.5f75f19102b7d69c6c86d9f29fee75cfbae1adb78844233dde00b0deb2adbb23', 'POS-CABMAJ-20261226-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-26 21:04:20', '2026-12-26 21:04:20'),
+(81, 't2.u3.ba44b2fa4381592a7b363383456fa38a6649fb1a08de71bac7b0b3715acb4587', 'POS-CABMAJ-20261228-000001', 'CABMAJ', 2, 3, 1, NULL, 'reserved', '2026-12-28 04:22:00', '2026-12-28 04:22:00');
 
 -- --------------------------------------------------------
 
@@ -3067,6 +3189,14 @@ CREATE TABLE `stock_movements` (
 ) ;
 
 --
+-- Dumping data for table `stock_movements`
+--
+
+INSERT INTO `stock_movements` (`id`, `product_id`, `batch_id`, `movement_date`, `movement_type`, `reference_type`, `reference_id`, `quantity_in`, `quantity_out`, `unit_cost`, `notes`, `created_by`, `created_at`, `organization_id`, `organization_unit_id`, `location_id`) VALUES
+(1, 19, 1, '2026-12-28 00:00:00', 'in', 'goods_receipt', 1, 20.000, 0.000, 700.000000, 'Goods Receipt GR-CABMAJ-20261228-000001', 1, NULL, 2, 3, 1),
+(2, 8, 2, '2026-12-28 00:00:00', 'in', 'goods_receipt', 1, 25.000, 0.000, 1500.000000, 'Goods Receipt GR-CABMAJ-20261228-000001', 1, NULL, 2, 3, 1);
+
+--
 -- Triggers `stock_movements`
 --
 DELIMITER $$
@@ -3176,6 +3306,13 @@ CREATE TABLE `supplier_payments` (
   `organization_unit_id` bigint UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Dumping data for table `supplier_payments`
+--
+
+INSERT INTO `supplier_payments` (`id`, `payment_number`, `idempotency_key`, `supplier_id`, `purchase_order_id`, `payment_date`, `amount`, `status`, `void_reason`, `voided_by`, `voided_at`, `payment_method`, `reference_number`, `notes`, `created_by`, `created_at`, `updated_at`, `organization_id`, `organization_unit_id`) VALUES
+(5, 'SP-CABMAJ-20261228-000001', '98a164e1-65e2-47b6-b5eb-482e0dab059f', 3, NULL, '2026-12-28', 51500.00, 'posted', NULL, NULL, NULL, 'cash', '001', 'dibayar cash', 1, NULL, NULL, 2, 3);
+
 -- --------------------------------------------------------
 
 --
@@ -3198,6 +3335,13 @@ CREATE TABLE `supplier_payment_allocations` (
   `voided_by` bigint UNSIGNED DEFAULT NULL,
   `void_reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `supplier_payment_allocations`
+--
+
+INSERT INTO `supplier_payment_allocations` (`id`, `supplier_payment_id`, `purchase_invoice_id`, `allocated_amount`, `allocation_date`, `notes`, `created_by`, `organization_id`, `organization_unit_id`, `created_at`, `updated_at`, `voided_at`, `voided_by`, `void_reason`) VALUES
+(6, 5, 1, 51500.00, '2026-12-28', 'dibayar cash', 1, 2, 3, '2026-12-28 05:18:09', '2026-12-28 05:18:09', NULL, NULL, NULL);
 
 -- --------------------------------------------------------
 
@@ -4206,13 +4350,13 @@ ALTER TABLE `units`
 -- AUTO_INCREMENT for table `accounting_account_mappings`
 --
 ALTER TABLE `accounting_account_mappings`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1947;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2108;
 
 --
 -- AUTO_INCREMENT for table `accounting_periods`
 --
 ALTER TABLE `accounting_periods`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=29;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=32;
 
 --
 -- AUTO_INCREMENT for table `account_types`
@@ -4260,7 +4404,7 @@ ALTER TABLE `category_types`
 -- AUTO_INCREMENT for table `chart_of_accounts`
 --
 ALTER TABLE `chart_of_accounts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1743;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1883;
 
 --
 -- AUTO_INCREMENT for table `customers`
@@ -4338,7 +4482,7 @@ ALTER TABLE `expenses`
 -- AUTO_INCREMENT for table `goods_receipts`
 --
 ALTER TABLE `goods_receipts`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `goods_receipt_items`
@@ -4404,13 +4548,13 @@ ALTER TABLE `inventory_transfer_item_layers`
 -- AUTO_INCREMENT for table `journal_entries`
 --
 ALTER TABLE `journal_entries`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `journal_lines`
 --
 ALTER TABLE `journal_lines`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
 
 --
 -- AUTO_INCREMENT for table `managed_devices`
@@ -4542,7 +4686,7 @@ ALTER TABLE `product_units`
 -- AUTO_INCREMENT for table `purchase_invoices`
 --
 ALTER TABLE `purchase_invoices`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `purchase_invoice_items`
@@ -4554,19 +4698,19 @@ ALTER TABLE `purchase_invoice_items`
 -- AUTO_INCREMENT for table `purchase_invoice_receipt_allocations`
 --
 ALTER TABLE `purchase_invoice_receipt_allocations`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `purchase_orders`
 --
 ALTER TABLE `purchase_orders`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `purchase_order_approval_events`
 --
 ALTER TABLE `purchase_order_approval_events`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `purchase_order_items`
@@ -4584,7 +4728,7 @@ ALTER TABLE `purchase_order_workflow_configs`
 -- AUTO_INCREMENT for table `purchase_order_workflow_steps`
 --
 ALTER TABLE `purchase_order_workflow_steps`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
 
 --
 -- AUTO_INCREMENT for table `purchase_returns`
@@ -4746,13 +4890,13 @@ ALTER TABLE `suppliers`
 -- AUTO_INCREMENT for table `supplier_payments`
 --
 ALTER TABLE `supplier_payments`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- AUTO_INCREMENT for table `supplier_payment_allocations`
 --
 ALTER TABLE `supplier_payment_allocations`
-  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
+  MODIFY `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
 
 --
 -- AUTO_INCREMENT for table `units`
