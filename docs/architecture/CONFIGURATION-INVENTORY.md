@@ -1,0 +1,244 @@
+# Inventaris Kandidat Konfigurasi — Backend ACN ERP
+
+Tanggal inventaris: 29 Desember 2026  
+Branch acuan: `main`  
+Repository: `superday-beetech/backend-final`
+
+## 1. Tujuan dan batas pemeriksaan
+
+Dokumen ini memetakan lokasi yang berpotensi menyimpan nilai bisnis, pilihan, default, batas, atau kebijakan yang saat ini ditulis di Config/Service/Model/Controller dan berpotensi perlu dikelola melalui pengaturan.
+
+**Ini inventaris tahap awal, bukan klaim audit semantik 100% untuk seluruh 142 file Service/Types yang terdeteksi.** Pemeriksaan dilakukan melalui tree repository dan pembacaan langsung file prioritas yang disebut pada bagian 3. File lain masuk daftar pemeriksaan lanjutan dan belum dinyatakan mengandung hardcode yang harus dipindah.
+
+Kriteria:
+- **G — Global `settings`:** perilaku platform yang seragam lintas organisasi.
+- **O/U — `tbl_settings`:** kebijakan operasional yang dapat berbeda per organisasi/unit.
+- **M — Master/transaction data:** data yang dikelola sebagai master atau konfigurasi transaksi khusus, bukan key-value setting generik.
+- **C — Code invariant:** keamanan, otorisasi, integritas data/keuangan/stok, algoritma, batas keselamatan, dan kontrak teknis yang harus tetap ditegakkan kode.
+- **R — Registry metadata:** definisi key, tipe, scope yang diizinkan, default, validasi, opsi dan label; metadata resmi tetap berada di backend, sedangkan nilai runtime berada di storage yang tepat.
+
+## 2. Temuan arsitektur penyimpanan saat ini
+
+1. `modules/Backend/Controllers/API/V1/SettingApiController.php` mengakses tabel global dari konfigurasi `Settings` (default nama tabel `settings`) dan mengubah nilai sesuai tipe data.
+2. `modules/Backend/Models/SettingAppModel.php` menunjuk langsung ke `tbl_settings`; model ini menyediakan resolusi global/organisasi/unit di tabel tenant lama.
+3. `modules/Core/Services/OrganizationSettingsService.php` memiliki daftar scope `organization|unit`, metadata yang diizinkan, dan jenis input yang ditulis langsung sebagai konstanta service.
+4. `app/Libraries/SettingLibrary.php` + `app/Models/SettingModel.php` adalah jalur setting lain yang perlu diperiksa konsistensi pemakaiannya sebelum disatukan.
+5. `modules/Core/Database/Migrations/2026-12-04-000003_HardenOrganizationSettings.php` secara eksplisit menolak baris global di `tbl_settings`. Ini menguatkan pemisahan global dan tenant; jangan mengembalikan global setting ke `tbl_settings`.
+6. Belum ada bukti bahwa seluruh domain memakai satu registry metadata bersama. Terdapat kebijakan dalam Config class, konstanta Service, daftar opsi pada Service, serta tipe frontend yang berdiri sendiri.
+
+## 3. File prioritas yang sudah dibaca langsung
+
+| Lokasi | Isi yang ditemukan | Klasifikasi awal | Arah |
+|---|---|---|---|
+| `modules/Sales/Config/SalesPolicy.php` | `priceMode`, toleransi harga, kebijakan akses transaksi, batas reservasi/TTL, retention sync, scope baca, diskon maksimum, mode/persentase pajak, umur tanggal penjualan; juga isolation level | Campuran O/U dan C | Nilai komersial/operasional dapat menjadi O/U dengan batas aman. Isolation level, integritas akses, dan kontrol transaksi tetap C/ops config terkontrol. |
+| `modules/Inventory/Services/InventoryPolicyService.php` | Default tracking `lot`, issue `fifo`, costing `fifo`, expiry, negative stock, stock managed; daftar key dan enum validasi | O/U + R + C | Kebijakan inventori menjadi O/U atau product policy; enum/validasi dan larangan kombinasi invalid tetap kode. Perlu rekonsiliasi dukungan `weighted_average` vs kebutuhan costing yang sudah disepakati. |
+| `modules/Procurement/Services/PurchaseOrderWorkflowDutyPolicy.php` | Pemisahan tugas pembuat PO dan aktor tiap tahap | C | Jangan dibuat toggle global yang dapat melemahkan kontrol. Konfigurasi workflow boleh menentukan tahap/permission; guard SoD tetap kode. |
+| `modules/Core/Services/DocumentNumberService.php` | Batas sequence 999999, validasi tipe/kode, prefix dari `document_number_types`, counter dengan row lock dan transaksi aktif | M + C | Prefix/format per jenis dokumen dikelola master `document_number_types`; counter/locking/validasi tetap kode. Jangan simpan nomor berikutnya di settings key-value. |
+| `modules/Core/Services/OrganizationSettingsService.php` | Scope, metadata whitelist, input type, resolusi konteks organisasi/unit, file setting | R + C | Pindahkan definisi metadata ke registry; konteks tenant, whitelist, file authorization dan validasi tetap backend. |
+| `modules/Pharmacy/Services/PharmacyOperatingModeService.php` | Mode distribution/patient/hybrid, layanan pasien/distribusi, review apoteker, label dan opsi mode | O/U + R | Nilai operasional disimpan per unit; enum dan aturan kombinasi valid tetap kode; label/opsi dipublikasikan dari metadata. |
+| `modules/Backend/Models/SettingAppModel.php` | Penyimpanan dan prioritas global → organisasi → unit di `tbl_settings` | Legacy O/U | Jangan gunakan untuk nilai global; evaluasi konsolidasi dan kompatibilitas. |
+| `modules/Backend/Controllers/API/V1/SettingApiController.php` | Storage global `settings`, daftar tipe string/integer/float/boolean/json dan parser | G + R + C | Jadikan tipe/definisi terdaftar; parser dan validasi server tetap kode. |
+
+### Catatan penting
+
+- `SalesPolicy::$taxMode = 'client'` adalah temuan risiko yang harus ditinjau terpisah. Memindahkannya menjadi setting tidak otomatis membuatnya aman; penghitungan pajak dan nominal transaksi harus authoritative di server sebelum produksi.
+- `maxItemDiscountPercent = 100` dan `maxHeaderDiscountPercent = 100` tidak boleh menjadi batas tanpa pagar. Registry harus menetapkan hard ceiling yang tidak dapat dilampaui nilai konfigurasi.
+- `InventoryPolicyService` saat ini memvalidasi costing `fifo|weighted_average`, sementara tipe frontend dan kebutuhan produk pernah mencakup opsi lain. Jangan menambahkan opsi UI sebelum seluruh jalur costing backend benar-benar mendukungnya.
+- `available_modes` dan `mode_labels` di Pharmacy service merupakan metadata yang diduplikasi dengan frontend; sumber kebenaran perlu backend registry/API.
+
+## 4. Peta kandidat backend berdasarkan domain
+
+| Domain | File kandidat utama | Kandidat untuk dipetakan |
+|---|---|---|
+| Platform / Backend | `app/Config/Feature.php`, `app/Config/Rbac.php`, `app/Config/Routes.php`, `modules/Backend/Services/EmailSettingsService.php`, `NavigationManagementService.php` | Pisahkan konfigurasi tampilan/fitur yang aman dari route, auth, RBAC, email secret, dan keamanan teknis. |
+| Core / Settings | `app/Libraries/SettingLibrary.php`, `app/Models/SettingModel.php`, `modules/Core/Services/OrganizationSettingsService.php`, `DocumentNumberService.php` | Resolver, metadata registry, prefix dokumen, default global dan override tenant. |
+| Inventory | `InventoryPolicyService.php`, `InventoryScopeService.php`, `InventoryIssueStrategyResolver.php`, `InventoryValidationHelpers.php`, `InventoryLocationService.php` | Tracking, issue strategy, costing, expiry, negative stock, lokasi; scope/stock invariant tetap kode. |
+| Procurement | `ProcurementService.php`, `PurchaseInvoiceService.php`, `PurchaseOrderWorkflowDutyPolicy.php` | Workflow, toleransi komersial, purchase mode, approval; pemisahan tugas dan posting tetap kode. |
+| Sales | `SalesPolicy.php`, `DiscountPolicy.php`, `TaxResolver.php`, `SaleNumberService.php`, `CashierShiftService.php`, `SalesOrderService.php` | Diskon, pajak, akses baca, reservasi, tanggal transaksi, nomor dokumen, shift; posting/settlement/integritas tetap kode. |
+| Pharmacy | `PharmacyOperatingModeService.php`, `PharmacyReplenishmentService.php`, `PrescriptionService.php` | Mode layanan, review, replenishment; aturan resep/interaksi/dispensing aman tetap kode. |
+| Master | `MasterCodeGeneratorService.php`, `ProductPriceResolver.php`, `ProductPriceService.php`, `ProductUnitService.php` | Pola kode, price policy, toleransi; identitas dan validasi master tetap kode. |
+| Finance / Accounting | `FinanceService.php`, `AccountingService.php` | Mapping akun/default periode/kebijakan operasional; journal posting, debit-kredit balance, period lock tetap C. |
+| Logistics / Returns / Distribution | `DeliveryService.php`, `SalesFulfillmentDeliveryService.php`, `ReturnsService.php`, `PurchaseReturnSettlement.php`, `DistributionService.php` | Pilihan fulfilment, carrier/status, toleransi retur; stok dan settlement invariant tetap C. |
+
+Peta ini adalah prioritas penelusuran, bukan pernyataan bahwa semua nilai di file tersebut layak dipindah.
+
+## 5. Daftar file Service/Types hasil pemindaian repository
+
+Tree `main` menemukan **142 file backend** di jalur bernama `Services`/interface terkait. Tidak semua berisi konfigurasi. Daftar ini menjadi cakupan kerja lanjutan.
+
+### Backend — daftar file
+
+```text
+app/Config/Services.php
+app/Services/AccessControlService.php
+app/Services/Api/ApiDataFilter.php
+app/Services/Api/ApiPagination.php
+app/Services/Api/ApiQueryBuilder.php
+app/Services/Api/ApiQueryParams.php
+app/Services/Api/ApiRequest.php
+app/Services/Api/ApiResource.php
+app/Services/Api/ApiTransaction.php
+app/Services/Api/ApiValidator.php
+app/Services/AuthorizationService.php
+app/Services/DeveloperRecoveryAuditService.php
+app/Services/DeveloperRecoveryService.php
+app/Services/DeveloperRecoverySessionService.php
+app/Services/DeveloperRecoveryTotpService.php
+app/Services/MenuRouteBridge.php
+app/Services/PermissionHealthCheckService.php
+app/Services/RouteRegistryAccessService.php
+app/Services/Storage/Contracts/StorageDriverInterface.php
+app/Services/Storage/Drivers/LocalStorageDriver.php
+app/Services/Storage/Drivers/PublicStorageDriver.php
+app/Services/Storage/FileHandler.php
+app/Services/Storage/ImageHandler.php
+app/Services/Storage/Images/ImageVariantService.php
+app/Services/Storage/StorageFacade.php
+app/Services/Storage/StorageFileMetadata.php
+app/Services/Storage/StorageFileRelation.php
+app/Services/Storage/StorageManager.php
+app/Services/Storage/StorageMetadataService.php
+app/Services/Storage/StorageService.php
+app/Services/Storage/StorageValidationService.php
+app/Services/Storage/UserProfilePhotoService.php
+app/Services/TabulatorQueryService.php
+modules/Accounting/Services/AccountingService.php
+modules/Auth/Config/Services.php
+modules/Auth/Services/AuthService.php
+modules/Auth/Services/AuthenticationService.php
+modules/Auth/Services/TokenAuthenticationService.php
+modules/Auth/Services/UserService.php
+modules/Auth/Services/WebAuthenticationService.php
+modules/Backend/Services/AuditLogService.php
+modules/Backend/Services/EmailSettingsService.php
+modules/Backend/Services/EmailTemplateService.php
+modules/Backend/Services/IntegrationApiKeyService.php
+modules/Backend/Services/IntegrationApiLogService.php
+modules/Backend/Services/IntegrationApiScopeService.php
+modules/Backend/Services/NavigationManagementService.php
+modules/Core/Services/Audit/AuditLogService.php
+modules/Core/Services/DocumentNumberService.php
+modules/Core/Services/Notifications/NotificationService.php
+modules/Core/Services/OrganizationContextResolver.php
+modules/Core/Services/OrganizationContextService.php
+modules/Core/Services/OrganizationMembershipService.php
+modules/Core/Services/OrganizationService.php
+modules/Core/Services/OrganizationSettingsService.php
+modules/Core/Services/OrganizationUnitTypeService.php
+modules/Distribution/Services/DistributionService.php
+modules/Finance/Services/FinanceService.php
+modules/Finance/Services/financeServiceBuatanSayaCobaCek.php
+modules/Inventory/Services/Adjustment/InventoryAdjustmentService.php
+modules/Inventory/Services/InventoryBalanceService.php
+modules/Inventory/Services/InventoryPolicyService.php
+modules/Inventory/Services/InventoryScopeService.php
+modules/Inventory/Services/InventoryService.php
+modules/Inventory/Services/InventoryServiceRefactor.php
+modules/Inventory/Services/Location/InventoryLocationService.php
+modules/Inventory/Services/Opname/StockOpnameService.php
+modules/Inventory/Services/ProductRecallService.php
+modules/Inventory/Services/Query/InventoryMovementQueryService.php
+modules/Inventory/Services/Query/InventoryQueryService.php
+modules/Inventory/Services/Receipt/GoodsReceiptPostingService.php
+modules/Inventory/Services/Support/InventoryIssueStrategyResolver.php
+modules/Inventory/Services/Support/InventoryTenantContext.php
+modules/Inventory/Services/Support/InventoryValidationHelpers.php
+modules/Inventory/Services/Transfer/InventoryTransferService.php
+modules/Logistic/Services/DeliveryService.php
+modules/Logistic/Services/SalesFulfillmentDeliveryService.php
+modules/Master/Services/DashboardService.php
+modules/Master/Services/MasterCodeGeneratorService.php
+modules/Master/Services/ProductAttributeService.php
+modules/Master/Services/ProductCatalogService.php
+modules/Master/Services/ProductImageService.php
+modules/Master/Services/ProductPriceResolver.php
+modules/Master/Services/ProductPriceService.php
+modules/Master/Services/ProductUnitService.php
+modules/Pharmacy/Services/DashboardService.php
+modules/Pharmacy/Services/PharmacyInventoryAnalysisService.php
+modules/Pharmacy/Services/PharmacyOperatingModeService.php
+modules/Pharmacy/Services/PharmacyReplenishmentService.php
+modules/Pharmacy/Services/PrescriptionService.php
+modules/Pharmacy/Services/ReportService.php
+modules/Procurement/Services/ProcurementService.php
+modules/Procurement/Services/PurchaseInvoiceService.php
+modules/Procurement/Services/PurchaseOrderWorkflowDutyPolicy.php
+modules/Rbac/Services/GroupPermissionService.php
+modules/Rbac/Services/GroupService.php
+modules/Rbac/Services/PermissionService.php
+modules/Rbac/Services/PermissionSyncService.php
+modules/Rbac/Services/RbacService.php
+modules/Rbac/Services/UserGroupService.php
+modules/Rbac/Services/UserPermissionService.php
+modules/Return/Services/PurchaseReturnSettlement.php
+modules/Return/Services/ReturnsService.php
+modules/RouteRegistry/Services/ModuleScannerService.php
+modules/RouteRegistry/Services/RouteRegistryService.php
+modules/Sales/Services/CashierShiftService.php
+modules/Sales/Services/Charges/AdditionalChargeService.php
+modules/Sales/Services/Customer/CustomerResolver.php
+modules/Sales/Services/Draft/DraftCreator.php
+modules/Sales/Services/Draft/DraftUpdater.php
+modules/Sales/Services/Draft/SaleHeaderLocker.php
+modules/Sales/Services/Items/PricePolicyApplier.php
+modules/Sales/Services/Items/SaleItemPersister.php
+modules/Sales/Services/Items/SaleItemPreparer.php
+modules/Sales/Services/Items/SaleUnitLoader.php
+modules/Sales/Services/Lifecycle/SaleStatusTransitioner.php
+modules/Sales/Services/Maintenance/SaleMaintenanceService.php
+modules/Sales/Services/Posting/PaymentRecorder.php
+modules/Sales/Services/Posting/PaymentStatusResolver.php
+modules/Sales/Services/Posting/PostingIntegrityChecker.php
+modules/Sales/Services/Posting/SalePoster.php
+modules/Sales/Services/Posting/SettlementResolver.php
+modules/Sales/Services/Pricing/DiscountPolicy.php
+modules/Sales/Services/Pricing/TaxResolver.php
+modules/Sales/Services/Query/SaleDetailQuery.php
+modules/Sales/Services/Query/SaleListQuery.php
+modules/Sales/Services/SaleNumberService.php
+modules/Sales/Services/SalesFulfillmentService.php
+modules/Sales/Services/SalesInvoiceService.php
+modules/Sales/Services/SalesOrderService.php
+modules/Sales/Services/SalesService.php
+modules/Sales/Services/SalesServiceFactory.php
+modules/Sales/Services/Stock/StockAllocator.php
+modules/Sales/Services/Support/BranchContextResolver.php
+modules/Sales/Services/Support/DateNormalizer.php
+modules/Sales/Services/Support/IdempotencyService.php
+modules/Sales/Services/Support/NumberGenerator.php
+modules/Sales/Services/Support/SaleClock.php
+modules/Sales/Services/Support/SaleHashNormalizer.php
+modules/Sales/Services/Support/SaleLogger.php
+modules/Sales/Services/Support/SaleValidator.php
+modules/Sales/Services/Support/TransactionManager.php
+```
+
+## 6. Keputusan awal: mana yang masuk ke mana
+
+| Jenis nilai | Penyimpanan/definisi yang disarankan |
+|---|---|
+| Pengaturan platform yang seragam (locale default, platform feature availability, default tampilan) | Nilai di `settings`; definisi di Registry |
+| Kebijakan bisnis yang dapat berbeda antar organisasi/unit (discount ceiling dalam safe cap, inventory tracking/costing, pharmacy operating mode, approval workflow options) | Nilai di `tbl_settings` atau tabel domain khusus yang sudah ada; definisi di Registry |
+| Prefix/jenis dokumen | Master domain `document_number_types`, bukan duplikasi key generik |
+| Workflow yang memiliki tahapan, aktor, histori, dan status | Tabel domain workflow khusus; Registry hanya mendefinisikan metadata dan batas |
+| Pilihan yang berasal dari master data (supplier, payment account, location, unit, tax code) | API master data, bukan options statis di Types |
+| Enum kontrak API dan validasi invariant | Kode backend; frontend hanya merefleksikan metadata/API |
+| Rahasia, credential, token, private key | Secret store/secure server config; jangan dikirim ke browser atau disimpan sebagai setting biasa |
+| Algoritma transaksi, RBAC, tenant isolation, locking, idempotency, journal guards | Kode dan constraint database |
+
+## 7. Tahapan inventarisasi berikutnya
+
+1. Baca semua Service kandidat domain secara bertahap dan tandai setiap literal/array/threshold beserta pemakai dan dampaknya.
+2. Telusuri Controller/Model/Config/Database migrations untuk membuktikan sumber nilai dan storage yang sudah ada.
+3. Bandingkan definisi backend dengan tipe, option list, composable, dan service frontend.
+4. Buat matriks key final: `key | description | data_type | allowed_scope | default | validator | options_source | consumers | migration`.
+5. Baru implementasikan Registry dan resolver setelah daftar key disepakati secara teknis; tidak perlu mengubah seluruh domain sekaligus.
+
+## 8. Prinsip migrasi
+
+- Tidak menghapus atau mengganti `settings` dan `tbl_settings` secara massal.
+- Jangan membuat setting global pada `tbl_settings`; migration hardening saat ini mengharuskan tenant ownership.
+- Jangan memindahkan invariants ke database settings.
+- Setiap key harus punya pemilik, tipe, scope, default, validator, dan consumer yang jelas.
+- Perubahan harus additive, kompatibel dengan data existing, dapat diaudit, dan diuji untuk tenant isolation.
+- UI tidak boleh menentukan authorization, harga final, pajak final, stok tersedia, atau status transaksi secara otoritatif.
