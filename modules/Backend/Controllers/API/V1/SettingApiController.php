@@ -467,6 +467,7 @@ class SettingApiController extends ApiController
             $databaseClass = $this->databaseClass($classInput);
             $groupName = $this->displayGroup($databaseClass);
             $value = $this->parseValue($rawValue, $type);
+            $fieldMetadata = $this->normalizeFieldMetadata($data);
 
             if (! empty($this->settingsConfig()->database['deferWrites'])) {
                 return $this->apiFail(
@@ -498,6 +499,15 @@ class SettingApiController extends ApiController
                 $groupName . '.' . $property,
                 $value,
                 $context
+            );
+
+            $this->saveFieldMetadata(
+                $db,
+                $table,
+                $databaseClass,
+                $property,
+                $context,
+                $fieldMetadata
             );
 
             if ($db->transStatus() === false) {
