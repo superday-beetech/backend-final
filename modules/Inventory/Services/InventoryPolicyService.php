@@ -43,11 +43,6 @@ final class InventoryPolicyService
         $organizationValues = $this->loadTenantValues($organizationId, null, $registry);
         $unitValues = $this->loadTenantValues($organizationId, $unitId, $registry);
 
-        $defaults = [];
-        foreach ($registry->all() as $settingName => $definition) {
-            $defaults[substr($settingName, strlen('inventory.'))] = $definition['default'];
-        }
-
         $global = $this->resolveScopedValues($registry, $globalValues, [], []);
         $organization = $this->resolveScopedValues($registry, $globalValues, $organizationValues, []);
         $unit = $this->resolveScopedValues($registry, $globalValues, $organizationValues, $unitValues);
