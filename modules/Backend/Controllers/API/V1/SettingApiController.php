@@ -353,8 +353,14 @@ class SettingApiController extends ApiController
             $db = $this->db();
             $table = $this->settingsTable();
 
+            $columns = 'class, key, type, context';
+            if ($db->fieldExists('field_input', $table)) {
+                $columns .= ', field_input, field_label, field_options, field_rows'
+                    . ', field_placeholder, field_multiple, field_description';
+            }
+
             $rows = $db->table($table)
-                ->select('class, key, type, context, field_input, field_label, field_options, field_rows, field_placeholder, field_multiple, field_description')
+                ->select($columns)
                 ->orderBy('class', 'ASC')
                 ->orderBy('context', 'ASC')
                 ->orderBy('key', 'ASC')
