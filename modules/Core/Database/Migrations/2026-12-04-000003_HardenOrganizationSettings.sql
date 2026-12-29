@@ -110,7 +110,7 @@ DEALLOCATE PREPARE settings_stmt;
 SET @ddl = IF(
     (SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
      WHERE CONSTRAINT_SCHEMA = DATABASE()
-       AND CONSTRAINT_NAME = 'fk_settings_organization') = 0,
+       AND CONSTRAINT_NAME IN ('fk_settings_organization', 'fk_tbl_settings_org')) = 0,
     'ALTER TABLE tbl_settings ADD CONSTRAINT fk_settings_organization FOREIGN KEY (organization_id) REFERENCES core_organizations (id) ON DELETE RESTRICT ON UPDATE CASCADE',
     'SELECT 1'
 );
@@ -121,7 +121,7 @@ DEALLOCATE PREPARE settings_stmt;
 SET @ddl = IF(
     (SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
      WHERE CONSTRAINT_SCHEMA = DATABASE()
-       AND CONSTRAINT_NAME = 'fk_settings_unit_organization') = 0,
+       AND CONSTRAINT_NAME IN ('fk_settings_unit_organization', 'fk_tbl_settings_unit_org')) = 0,
     'ALTER TABLE tbl_settings ADD CONSTRAINT fk_settings_unit_organization FOREIGN KEY (organization_id, unit_id) REFERENCES core_organization_units (organization_id, id) ON DELETE RESTRICT ON UPDATE CASCADE',
     'SELECT 1'
 );
