@@ -12,9 +12,8 @@ use Modules\Core\Services\ConfigurationRegistry;
 use Modules\Inventory\Config\InventoryPolicyConfiguration;
 
 /**
- * Resolves inventory behavior from global -> organization -> unit -> product.
- * Product overrides are only read after verifying that the product is visible
- * to the active organization (organization-owned or shared).
+ * Resolves inventory behavior from platform -> organization -> unit -> product.
+ * Product overrides are read only after verifying product visibility.
  */
 final class InventoryPolicyService
 {
@@ -30,9 +29,84 @@ final class InventoryPolicyService
         $this->globalSettingsDb = $globalSettingsDb ?? Database::connect();
     }
 
+    /**
+     * Return the editable policy metadata and effective values for each scope.
+     *
+     * @return array{fields: array<int,array<string,mixed>>, values: array<string,array<string,mixed>>}
+     */
+    public function getConfiguration(int $organizationId, int $unitId): array
+    {
+        $this->assertTenant($organizationId, $unitId);
+        $registry = InventoryPolicyConfiguration::registry();
+        [$globalValues, $metadata] = $this->loadGlobalConfiguration($registry);
+        $organizationValues = $this->loadTenantValues($organizationId, null, $registry);
+        $unitValues = $this->loadTenantValues($organizationId, $unitId, $registry);
+
+        $defaults = [];
+        foreach ($registry->all() as $settingName => $definition) {
+            $defaults[substr($settingName, strlen('inventory.'))] = $definition['default'];
+        }
+
+        $global = array_replace($defaults, $globalValues);
+        $organization = array_replace($global, $organizationValues);
+        $unit = array_replace($organization, $unitValues);
+        $fields = [];
+
+        foreach ($registry->all() as $settingName => $definition) {
+            $key = substr($settingName, strlen('inventory.'));
+            $field = $metadata[$key] ?? [];
+            $options = $this->decodeOptions($field['field_options'] ?? null);
+
+            if ($options === null) {
+                $options = array_map(
+                    static fn (mixed $value): array => [
+                        'label' => is_bool($value) ? ($value ? 'Ya' : 'Tidak') : ucfirst((string) $value),
+                        'value' => $value,
+                    ],
+                    $definition['options'] ?? []
+                );
+            }
+
+            if ($definition['type'] === 'boolean' && $options === []) {
+                $options = [
+                    ['label' => 'Tidak', 'value' => false],
+                    ['label' => 'Ya', 'value' => true],
+                ];
+            }
+
+            $fields[] = [
+                'name' => $settingName,
+                'key' => $key,
+                'type' => $definition['type'],
+                'scope' => $definition['scope'],
+                'input' => $field['field_input'] ?? ($definition['type'] === 'boolean' ? 'switch' : ($options !== [] ? 'select' : 'text')),
+                'label' => $field['field_label'] ?? ucwords(str_replace('_', ' ', $key)),
+                'description' => $field['field_description'] ?? ($definition['description'] ?? ''),
+                'options' => $options,
+                'default' => $definition['default'],
+                'values' => [
+                    'global' => $global[$key],
+                    'organization' => $organization[$key],
+                    'unit' => $unit[$key],
+                ],
+            ];
+        }
+
+        return [
+            'fields' => $fields,
+            'values' => [
+                'global' => $global,
+                'organization' => $organization,
+                'unit' => $unit,
+            ],
+        ];
+    }
+
     public function resolve(int $organizationId, int $unitId, int $productId): array
     {
-        if ($organizationId < 1 || $unitId < 1 || $productId < 1) {
+        $this->assertTenant($organizationId, $unitId);
+
+        if ($productId < 1) {
             throw new InvalidArgumentException('Konteks kebijakan inventory tidak valid.');
         }
 
@@ -51,55 +125,15 @@ final class InventoryPolicyService
         }
 
         $registry = InventoryPolicyConfiguration::registry();
-        $policy = [];
+        [$globalValues] = $this->loadGlobalConfiguration($registry);
+        $organizationValues = $this->loadTenantValues($organizationId, null, $registry);
+        $unitValues = $this->loadTenantValues($organizationId, $unitId, $registry);
 
+        $policy = [];
         foreach ($registry->all() as $settingName => $definition) {
             $policy[substr($settingName, strlen('inventory.'))] = $definition['default'];
         }
-
-        // Platform-wide baseline comes from cakra.settings. Tenant overrides
-        // remain in cakra_apps.tbl_settings and are applied afterwards.
-        $globalKeys = array_map(
-            static fn (string $settingName): string => substr($settingName, strlen('inventory.')),
-            array_keys($registry->all())
-        );
-        $globalRows = $this->globalSettingsDb->table('settings')
-            ->select('key, value')
-            ->where('class', 'Inventory')
-            ->where('context', null)
-            ->whereIn('key', $globalKeys)
-            ->get()
-            ->getResultArray();
-
-        foreach ($globalRows as $setting) {
-            $settingName = 'inventory.' . (string) $setting['key'];
-            if (!$registry->has($settingName)) {
-                continue;
-            }
-
-            $definition = $registry->get($settingName);
-            $parsed = ConfigurationRegistry::parseValue(
-                $setting['value'] ?? null,
-                $definition['type']
-            );
-            $policy[substr($settingName, strlen('inventory.'))] =
-                $registry->validateValue($settingName, $parsed);
-        }
-
-        foreach ($this->settings->getResolvedSettings($organizationId, $unitId, 'inventory') as $setting) {
-            $name = (string) ($setting['name'] ?? '');
-            $value = (string) ($setting['value'] ?? '');
-
-            if (!str_starts_with($name, 'inventory.') || !$registry->has($name)) {
-                continue;
-            }
-
-            $key = substr($name, strlen('inventory.'));
-            $settingName = $name;
-            $definition = $registry->get($settingName);
-            $parsed = ConfigurationRegistry::parseValue($value, $definition['type']);
-            $policy[$key] = $registry->validateValue($settingName, $parsed);
-        }
+        $policy = array_replace($policy, $globalValues, $organizationValues, $unitValues);
 
         $productSettings = $this->apps->table('product_inventory_settings')
             ->where('product_id', $productId)
@@ -133,5 +167,148 @@ final class InventoryPolicyService
         }
 
         return $policy;
+    }
+
+    private function assertTenant(int $organizationId, int $unitId): void
+    {
+        if ($organizationId < 1 || $unitId < 1) {
+            throw new InvalidArgumentException('Konteks kebijakan inventory tidak valid.');
+        }
+    }
+
+    /**
+     * @return array{0:array<string,mixed>,1:array<string,array<string,mixed>>}
+     */
+    private function loadGlobalConfiguration(ConfigurationRegistry $registry): array
+    {
+        $keys = array_map(
+            static fn (string $settingName): string => substr($settingName, strlen('inventory.')),
+            array_keys($registry->all())
+        );
+
+        $columns = 'key, value';
+        if ($this->globalSettingsDb->fieldExists('field_input', 'settings')) {
+            $columns .= ', field_input, field_label, field_options, field_description';
+        }
+
+        $rows = $this->globalSettingsDb->table('settings')
+            ->select($columns)
+            ->where('class', 'Inventory')
+            ->where('context', null)
+            ->whereIn('key', $keys)
+            ->get()
+            ->getResultArray();
+
+        $values = [];
+        $metadata = [];
+
+        foreach ($rows as $row) {
+            $key = (string) ($row['key'] ?? '');
+            $settingName = 'inventory.' . $key;
+            if (!$registry->has($settingName)) {
+                continue;
+            }
+
+            $definition = $registry->get($settingName);
+            $parsed = ConfigurationRegistry::parseValue(
+                $row['value'] ?? null,
+                $definition['type']
+            );
+            $values[$key] = $registry->validateValue($settingName, $parsed);
+            $metadata[$key] = $row;
+        }
+
+        return [$values, $metadata];
+    }
+
+    /**
+     * Read only one tenant scope. Global defaults are never read from tbl_settings.
+     *
+     * @return array<string,mixed>
+     */
+    private function loadTenantValues(
+        int $organizationId,
+        ?int $unitId,
+        ConfigurationRegistry $registry
+    ): array {
+        $names = [];
+        foreach ($registry->all() as $settingName => $definition) {
+            if ($unitId !== null && $definition['scope'] !== 'unit') {
+                continue;
+            }
+            $names[] = $settingName;
+        }
+
+        if ($names === []) {
+            return [];
+        }
+
+        $builder = $this->apps->table('tbl_settings')
+            ->select('name, value')
+            ->where('organization_id', $organizationId)
+            ->where('deleted', 0)
+            ->whereIn('name', $names);
+
+        $unitId === null
+            ? $builder->where('unit_id', null)
+            : $builder->where('unit_id', $unitId);
+
+        $rows = $builder->get()->getResultArray();
+        $values = [];
+
+        foreach ($rows as $row) {
+            $settingName = (string) ($row['name'] ?? '');
+            if (!$registry->has($settingName)) {
+                continue;
+            }
+
+            $definition = $registry->get($settingName);
+            $parsed = ConfigurationRegistry::parseValue(
+                $row['value'] ?? null,
+                $definition['type']
+            );
+            $values[substr($settingName, strlen('inventory.'))] =
+                $registry->validateValue($settingName, $parsed);
+        }
+
+        return $values;
+    }
+
+    /**
+     * @return array<int,array{label:string,value:mixed}>|null
+     */
+    private function decodeOptions(mixed $options): ?array
+    {
+        if (!is_string($options) || trim($options) === '') {
+            return null;
+        }
+
+        try {
+            $decoded = json_decode($options, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        if (!is_array($decoded)) {
+            return null;
+        }
+
+        $normalized = [];
+        foreach ($decoded as $option) {
+            if (
+                !is_array($option)
+                || !isset($option['label'])
+                || !array_key_exists('value', $option)
+                || !is_string($option['label'])
+            ) {
+                return null;
+            }
+            $normalized[] = [
+                'label' => $option['label'],
+                'value' => $option['value'],
+            ];
+        }
+
+        return $normalized;
     }
 }
