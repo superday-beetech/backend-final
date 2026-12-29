@@ -103,7 +103,7 @@ final class OrganizationSettingsService
         string $scope,
         array $context
     ): array {
-        if (!in_array($scope, array_slice(ConfigurationRegistry::supportedScopes(), 1), true)) {
+        if (!in_array($scope, ConfigurationRegistry::supportedTenantScopes(), true)) {
             throw new InvalidArgumentException(
                 'Scope setting tidak valid.'
             );
