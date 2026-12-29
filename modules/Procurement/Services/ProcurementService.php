@@ -2075,7 +2075,7 @@ class ProcurementService
 
             $itemDiscountLimit = $this->bcRound(
                 bcdiv(
-                    bcmul($gross, sprintf('%.4F', $policy['max_item_discount_percent']), 8),
+                    bcmul($gross, number_format($policy['max_item_discount_percent'], 4, '.', ''), 8),
                     '100',
                     8
                 ),
@@ -2108,7 +2108,7 @@ class ProcurementService
 
         $headerDiscountLimit = $this->bcRound(
             bcdiv(
-                bcmul($subtotal, sprintf('%.4F', $policy['max_header_discount_percent']), 8),
+                bcmul($subtotal, number_format($policy['max_header_discount_percent'], 4, '.', ''), 8),
                 '100',
                 8
             ),
