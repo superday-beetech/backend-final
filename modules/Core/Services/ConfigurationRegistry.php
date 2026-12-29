@@ -95,6 +95,57 @@ final class ConfigurationRegistry
         return $this->definitions;
     }
 
+
+    /**
+     * Parse API input into the canonical PHP type used by configuration.
+     *
+     * @throws InvalidArgumentException
+     * @throws \\JsonException
+     */
+    public static function parseValue(mixed $value, string $type): mixed
+    {
+        if (!in_array($type, self::TYPES, true)) {
+            throw new InvalidArgumentException('Tipe data tidak didukung.');
+        }
+
+        return match ($type) {
+            'string' => is_scalar($value) || $value === null
+                ? (string) ($value ?? '')
+                : throw new InvalidArgumentException('Nilai string tidak valid.'),
+            'integer' => filter_var(
+                is_scalar($value) ? (string) $value : '',
+                FILTER_VALIDATE_INT
+            ) !== false
+                ? (int) $value
+                : throw new InvalidArgumentException('Nilai harus berupa bilangan bulat.'),
+            'float' => is_numeric($value) && is_finite((float) $value)
+                ? (float) $value
+                : throw new InvalidArgumentException('Nilai harus berupa angka yang valid.'),
+            'boolean' => is_bool($value)
+                ? $value
+                : match (strtolower(trim((string) $value))) {
+                    'true', '1', 'yes', 'on' => true,
+                    'false', '0', 'no', 'off' => false,
+                    default => throw new InvalidArgumentException('Nilai boolean tidak valid.'),
+                },
+            'json' => self::parseJsonValue($value),
+        };
+    }
+
+    /**
+     * @throws \\JsonException
+     */
+    private static function parseJsonValue(mixed $value): mixed
+    {
+        if (is_string($value)) {
+            return json_decode($value, true, 512, JSON_THROW_ON_ERROR);
+        }
+
+        json_encode($value, JSON_THROW_ON_ERROR);
+
+        return $value;
+    }
+
     public function validateValue(string $key, mixed $value): mixed
     {
         $definition = $this->get($key);
