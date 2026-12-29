@@ -309,3 +309,6 @@ The Sales module now defines configurable business policies in `Modules\\Sales\\
 | `sales.sale_date_max_age_hours` | Unit | 24 | 0–168 |
 
 Global baselines are seeded under class `Sales` in `cakra.settings`; organization and unit overrides use `cakra_apps.tbl_settings`. `SalesServiceFactory` resolves these values before constructing the pricing/date collaborators. Existing technical controls such as DB isolation, reservation limits/TTL, idempotency retention, access policy, and stock-assignment transition flags remain in code and are not exposed as ordinary business settings.
+
+
+The Sales policy endpoint (`GET /api/v1/sales/sales-api/policy-configuration`) returns the registry-backed field metadata plus distinct global, organization, and unit values. The corresponding frontend component is `modules/sales/views/SalesPolicyView.vue`; it is ready to be attached to the Sales Settings navigation entry. The backend remains authoritative for range validation when a transaction is created or posted.
