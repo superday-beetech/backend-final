@@ -22,9 +22,9 @@ Kriteria:
 1. `modules/Backend/Controllers/API/V1/SettingApiController.php` mengakses tabel global `settings`; nilai tetap disimpan pada `value`, sedangkan metadata UI global kini disimpan pada kolom `field_*` di baris definisi yang sama.
 2. `modules/Backend/Models/SettingAppModel.php` kini menjadi alias kompatibilitas terhadap `App\Models\SettingModel`; keduanya tetap menunjuk ke `tbl_settings`. Model ini bukan penyimpanan global.
 3. `modules/Core/Services/OrganizationSettingsService.php` memakai `ConfigurationRegistry` untuk scope tenant dan input type; whitelist metadata serta validasi konteks/ownership tetap ditegakkan backend.
-4. `app/Libraries/SettingLibrary.php` + `app/Models/SettingModel.php` adalah jalur setting lain yang perlu diperiksa konsistensi pemakaiannya sebelum disatukan.
+4. `app/Libraries/SettingLibrary.php` adalah facade kompatibilitas untuk custom settings `tbl_settings`, termasuk fallback global custom dan override organisasi/unit.
 5. `modules/Core/Database/Migrations/2026-12-04-000003_HardenOrganizationSettings.php` secara eksplisit menolak baris global di `tbl_settings`. Ini menguatkan pemisahan global dan tenant; jangan mengembalikan global setting ke `tbl_settings`.
-6. `modules/Core/Services/ConfigurationRegistry.php` kini menjadi kontrak bersama tipe, scope, input, parsing, dan validasi definisi; `ConfigurationResolver.php` menyediakan resolusi prioritas murni, tetapi adapter penyimpanan lintas `settings`/`tbl_settings` belum diintegrasikan. Domain lain masih perlu migrasi bertahap.
+6. `ConfigurationRegistry.php` dan `ConfigurationResolver.php` menyediakan kontrak definisi serta resolusi; `ConfigurationStorageAdapter.php` kini menyatukan pembacaan typed untuk Inventory, Sales, dan Procurement. Domain lain masih perlu migrasi bertahap.
 
 ## 3. File prioritas yang sudah dibaca langsung
 
@@ -53,7 +53,7 @@ Kriteria:
 - `SettingApiController` memakai registry untuk parsing dan mempublikasikan metadata field dari kolom `settings.field_*`.
 - Migration `app/Database/Migrations/2026-12-29-000001_AddGlobalSettingFieldMetadata.php` menambahkan metadata pada tabel `settings` yang sudah ada dan melakukan seed definisi Theme/Platform. Nilai yang sudah ada tidak ditimpa.
 - `OrganizationSettingsService` menggunakan daftar scope/input dari registry. Data tenant tetap di `tbl_settings`.
-- `ConfigurationResolver` sudah memiliki unit test untuk prioritas global/organisasi/unit, tetapi belum menjadi adapter pembaca database. Jangan menganggap seluruh resolusi storage sudah disatukan.
+- `ConfigurationResolver` memiliki unit test untuk prioritas global/organisasi/unit. `ConfigurationStorageAdapter` kini menjadi adapter pembaca database untuk tiga domain yang telah dimigrasikan.
 - Pengujian CI terakhir yang teramati untuk registry/resolver dan metadata global harus tetap dibedakan dari pengujian lokal aplikasi.
 
 ## 4. Peta kandidat backend berdasarkan domain
@@ -247,7 +247,7 @@ modules/Sales/Services/Support/TransactionManager.php
 ## 8. Prinsip migrasi
 
 - Tidak menghapus atau mengganti `settings` dan `tbl_settings` secara massal.
-- Jangan membuat setting global pada `tbl_settings`; migration hardening saat ini mengharuskan tenant ownership.
+- Jangan menduplikasi pengaturan framework/platform `settings` ke `tbl_settings`. `tbl_settings` boleh memiliki custom global fallback (`organization_id=NULL`, `unit_id=NULL`) serta override organisasi/unit.
 - Jangan memindahkan invariants ke database settings.
 - Setiap key harus punya pemilik, tipe, scope, default, validator, dan consumer yang jelas.
 - Perubahan harus additive, kompatibel dengan data existing, dapat diaudit, dan diuji untuk tenant isolation.
@@ -258,12 +258,12 @@ modules/Sales/Services/Support/TransactionManager.php
 
 - Both `settings` and `tbl_settings` are stored in the primary `cakra` database and use the `default` connection.
 - `settings` is the platform/framework settings table. It follows the CodeIgniter Settings `class/key/value/type/context` convention.
-- `tbl_settings` is the ACN custom settings table. Organization and unit overrides are tenant-scoped and use `organization_id` / `unit_id`.
+- `tbl_settings` is the ACN custom settings table. It supports custom global fallback rows plus organization/unit overrides using `organization_id` / `unit_id`.
 - `PlatformSettingModel` owns reads from `settings`; `SettingModel` and `OrganizationSettingModel` own reads/writes to `tbl_settings`. All three use `DBGroup = default`.
 - `SettingAppModel` remains a backward-compatible alias of `SettingModel`.
 - `OrganizationSettingsService` file-upload transactions use the same `default` connection as the setting model.
 - `cakra_apps` remains the operational database for business tables; it is not the storage location for either settings table.
-- The `HardenOrganizationSettings` migration currently requires tenant-owned rows in `tbl_settings` and rejects NULL `organization_id`. Do not seed global platform baselines there; use `settings`.
+- `tbl_settings` supports global custom fallback rows (`organization_id=NULL`, `unit_id=NULL`) and organization/unit overrides. A unit row must always have a valid organization. Platform/framework baselines belong in `settings`.
 
 ## 9A. Canonical settings storage implementation
 
@@ -298,7 +298,7 @@ The Inventory baseline values are seeded in `cakra.settings` under class `Invent
 4. Unit override from `cakra.tbl_settings`.
 5. Product override from `product_inventory_settings`, after verifying product visibility.
 
-The tenant settings model reads scoped values from `cakra.tbl_settings`; platform baselines are read from `cakra.settings`.
+The configuration adapter reads platform baselines from `cakra.settings` and exact organization/unit overrides from `cakra.tbl_settings`. The legacy `SettingLibrary` continues to resolve custom global fallback rows from `tbl_settings`.
 
 
 The inventory policy configuration endpoint (`GET /api/v1/inventory/inventory-api/policy-configuration`) now exposes the registry-backed field metadata and scope-specific values to the Inventory UI. The page no longer owns the policy labels/options/defaults in its Vue component. The endpoint reads global metadata from `settings` and exact organization/unit overrides from `tbl_settings`; it returns separate effective values for organization and unit so switching scope does not accidentally display a unit override while editing the organization.
