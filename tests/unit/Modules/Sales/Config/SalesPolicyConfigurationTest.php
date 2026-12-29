@@ -14,6 +14,8 @@ final class SalesPolicyConfigurationTest extends TestCase
     {
         $registry = SalesPolicyConfiguration::registry();
 
+        self::assertSame('enforce', $registry->get('sales.price_mode')['default']);
+        self::assertSame(['off', 'warn', 'enforce'], $registry->get('sales.price_mode')['options']);
         self::assertSame(100.0, $registry->get('sales.max_item_discount_percent')['default']);
         self::assertSame(100.0, $registry->get('sales.max_header_discount_percent')['default']);
         self::assertSame('client', $registry->get('sales.tax_mode')['default']);
