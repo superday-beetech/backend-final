@@ -83,7 +83,7 @@ final class SalesPolicyConfigurationService
                             }
                         }
                     }
-                } catch (\\JsonException) {
+                } catch (\JsonException) {
                     log_message('warning', '[Sales Policy] Invalid field_options JSON for {key}.', ['key' => $key]);
                 }
             }
