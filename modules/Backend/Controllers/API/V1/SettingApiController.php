@@ -620,6 +620,7 @@ class SettingApiController extends ApiController
 
             $values = [];
             $submitted = [];
+            $fieldMetadataUpdates = [];
 
             foreach ($rows as $row) {
                 if (! is_array($row)) {
@@ -675,6 +676,11 @@ class SettingApiController extends ApiController
 
                 $values[$groupName . '.' . $actualProperty] =
                     $this->parseValue($rawValue, $type);
+
+                $fieldMetadata = $this->normalizeFieldMetadata($row);
+                if ($fieldMetadata !== []) {
+                    $fieldMetadataUpdates[$actualProperty] = $fieldMetadata;
+                }
             }
 
             $forgetKeys = [];
@@ -720,6 +726,17 @@ class SettingApiController extends ApiController
 
             if ($values !== []) {
                 $settings->setMany($values, $context);
+            }
+
+            foreach ($fieldMetadataUpdates as $property => $fieldMetadata) {
+                $this->saveFieldMetadata(
+                    $db,
+                    $table,
+                    $databaseClass,
+                    $property,
+                    $context,
+                    $fieldMetadata
+                );
             }
 
             if ($db->transStatus() === false) {
