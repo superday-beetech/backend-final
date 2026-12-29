@@ -17,6 +17,10 @@ final class ConfigurationRegistry
     private const TYPES = ['string', 'integer', 'float', 'boolean', 'json'];
     private const SCOPES = ['global', 'organization', 'unit'];
     private const INPUT_TYPES = ['input', 'textarea', 'radio', 'checkbox', 'dropdown', 'timezones', 'file'];
+    private const FIELD_INPUT_TYPES = [
+        'text', 'textarea', 'select', 'color', 'number', 'switch',
+        'checkbox', 'checkbox-group', 'radio', 'file', 'json',
+    ];
 
     /** @return list<string> */
     public static function supportedTypes(): array
@@ -40,6 +44,12 @@ final class ConfigurationRegistry
     public static function supportedTenantScopes(): array
     {
         return ['organization', 'unit'];
+    }
+
+    /** @return list<string> */
+    public static function supportedFieldInputTypes(): array
+    {
+        return self::FIELD_INPUT_TYPES;
     }
 
     public static function normalizeType(?string $type): string
