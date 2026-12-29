@@ -9,7 +9,7 @@ use RuntimeException;
 
 /**
  * Adds platform-wide baseline values and editor metadata for inventory policy.
- * Tenant overrides remain in cakra_apps.tbl_settings.
+ * Tenant overrides remain in cakra.tbl_settings.
  */
 final class SeedGlobalInventoryPolicySettings extends Migration
 {
