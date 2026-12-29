@@ -57,21 +57,12 @@ final class InventoryPolicyService
             $name = (string) ($setting['name'] ?? '');
             $value = (string) ($setting['value'] ?? '');
 
-            $key = match ($name) {
-                'inventory.tracking_method' => 'tracking_method',
-                'inventory.issue_strategy' => 'issue_strategy',
-                'inventory.costing_method' => 'costing_method',
-                'inventory.requires_expiry' => 'requires_expiry',
-                'inventory.allow_negative_stock' => 'allow_negative_stock',
-                'inventory.stock_managed' => 'stock_managed',
-                default => null,
-            };
-
-            if ($key === null) {
+            if (!str_starts_with($name, 'inventory.') || !$registry->has($name)) {
                 continue;
             }
 
-            $settingName = 'inventory.' . $key;
+            $key = substr($name, strlen('inventory.'));
+            $settingName = $name;
             $definition = $registry->get($settingName);
             $parsed = ConfigurationRegistry::parseValue($value, $definition['type']);
             $policy[$key] = $registry->validateValue($settingName, $parsed);
@@ -98,15 +89,6 @@ final class InventoryPolicyService
             }
         }
 
-        if (!in_array($policy['tracking_method'], ['none', 'lot', 'serial'], true)) {
-            throw new InvalidArgumentException('Kebijakan tracking inventory tidak valid.');
-        }
-        if (!in_array($policy['issue_strategy'], ['fifo', 'fefo', 'manual'], true)) {
-            throw new InvalidArgumentException('Kebijakan issue strategy inventory tidak valid.');
-        }
-        if (!in_array($policy['costing_method'], ['fifo', 'weighted_average'], true)) {
-            throw new InvalidArgumentException('Kebijakan costing inventory tidak valid.');
-        }
         if ($policy['requires_expiry'] && $policy['tracking_method'] === 'none') {
             throw new InvalidArgumentException('Produk yang mewajibkan expiry harus menggunakan tracking lot atau serial.');
         }
