@@ -14,6 +14,7 @@ use Modules\Inventory\Services\InventoryBalanceService;
 use Modules\Inventory\Services\InventoryPolicyService;
 use Modules\Master\Services\ProductPriceResolver;
 use Modules\Sales\Config\SalesPolicy;
+use Modules\Sales\Services\SalesPolicyConfigurationService;
 use Modules\Sales\Services\Charges\AdditionalChargeService;
 use Modules\Sales\Services\Customer\CustomerResolver;
 use Modules\Sales\Services\Draft\DraftCreator;
@@ -71,7 +72,13 @@ final class SalesServiceFactory
         ?Closure $clock = null,
         ?DocumentNumberService $documentNumbers = null
     ): SalesService {
-        $policy = $policy ?? new SalesPolicy();
+        if ($db === null) {
+            $dbGroup = config(DatabaseConnect::class);
+            $db = Database::connect($dbGroup->con);
+        }
+
+        $policy = $policy ?? (new SalesPolicyConfigurationService($db))
+            ->resolveCurrent(new SalesPolicy());
 
         if (!in_array($policy->priceMode, ['off', 'warn', 'enforce'], true)) {
             throw new RuntimeException('Konfigurasi priceMode tidak valid.');
@@ -107,11 +114,6 @@ final class SalesServiceFactory
 
         if ($policy->saleDateMaxAgeHours < 0 || $policy->saleDateMaxAgeHours > 168) {
             throw new RuntimeException('Konfigurasi saleDateMaxAgeHours harus antara 0 dan 168.');
-        }
-
-        if ($db === null) {
-            $dbGroup = config(DatabaseConnect::class);
-            $db = Database::connect($dbGroup->con);
         }
 
         // ---- Support ----
