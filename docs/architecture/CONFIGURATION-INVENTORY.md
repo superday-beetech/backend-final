@@ -262,3 +262,21 @@ modules/Sales/Services/Support/TransactionManager.php
 - Organization-setting file uploads start their database transaction on `apps`, matching the tenant setting model and tenant storage records.
 - Do not use `tbl_settings` as a second global platform configuration store. Any legacy NULL-scope rows in that table must be treated as tenant-setting definitions/fallback metadata until their existing consumers and data are migrated deliberately.
 - A cross-database operation involving both stores cannot rely on one local transaction. Keep writes isolated to their owning store or implement an explicit distributed/compensating workflow before combining them.
+
+
+## 10. Inventory policy registry integration
+
+The inventory policy values now have one backend definition source in `Modules\\Inventory\\Config\\InventoryPolicyConfiguration`:
+
+| Key | Scope | Default | Allowed values |
+|---|---|---|---|
+| `inventory.tracking_method` | Unit (with organization/global fallback) | `lot` | `none`, `lot`, `serial` |
+| `inventory.issue_strategy` | Unit (with organization/global fallback) | `fifo` | `fifo`, `fefo`, `manual` |
+| `inventory.costing_method` | Unit (with organization/global fallback) | `fifo` | `fifo`, `weighted_average` |
+| `inventory.requires_expiry` | Unit | `false` | Boolean |
+| `inventory.allow_negative_stock` | Unit | `false` | Boolean |
+| `inventory.stock_managed` | Unit | `true` | Boolean |
+
+`InventoryPolicyService` now parses persisted organization/unit values and product overrides through `ConfigurationRegistry`, so invalid options and malformed boolean values fail validation instead of silently entering the stock engine. Existing storage and precedence remain unchanged in this stage.
+
+Important domain distinction: FEFO is an issue/picking strategy based on expiry date, not a valuation costing algorithm. The current valuation contract remains FIFO or moving weighted average (`weighted_average`). Do not add FEFO to the costing options unless the stock valuation engine is deliberately redesigned; the two policies are independent.
