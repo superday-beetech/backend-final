@@ -557,7 +557,7 @@ final class OrganizationSettingsService
             );
         }
 
-        $db = Database::connect();
+        $db = Database::connect('apps');
         $db->transBegin();
 
         try {
