@@ -158,3 +158,21 @@ Request preview values must not be persisted implicitly. Preserve current bounds
 - Pharmacy operating-settings API and prescription endpoints traced: `require_pharmacist_review` is always enforced for dispense/link in the inspected service path, but the persisted false setting is not consumed there. Patient-service and distribution mutation endpoints remain to be traced.
 - Runtime source, migration and API behavior: **not yet changed in this stage**.
 - Next coding gate: confirm Master price/tax source and SO revision behavior, then implement shared policy boundary in a vertical slice.
+
+## Update — Sales Order discount enforcement
+
+Implemented on `main`:
+
+- `SalesOrderService::create()` now loads `SalesPolicy` and applies the shared `DiscountPolicy` to every item discount using the gross item base (`quantity × unit_price`).
+- Header discount is checked against the subtotal after item discounts.
+- Limits are read from `maxItemDiscountPercent` and `maxHeaderDiscountPercent`; the policy's existing 100% defaults preserve current behavior until configured.
+- Tax handling is unchanged.
+
+Still open before price enforcement and tenant-isolation closure:
+
+- `ProductPriceResolver` and `ProductPriceRepository::findEffective()` resolve by product/unit/quantity/customer type/time, but do not accept organization or unit scope. Do not call them from Sales Order until product-price ownership is made tenant-safe or an authoritative shared-catalog contract is confirmed.
+- Sales Order product and product-unit lookups currently use global IDs without an organization ownership predicate. The product/catalog ownership model and the authoritative organization-product mapping must be established before adding a tenant predicate; guessing a column or table would risk rejecting valid shared catalog products.
+- Customer type field/value contract and price-effective timestamp semantics (order date vs creation time, timezone) remain unverified. Price enforcement remains unimplemented.
+- Add integration tests for item/header discount boundaries, tenant-crossing product IDs, customer-specific/general price fallback, and no-effective-price modes before enabling runtime price enforcement.
+
+This change is a scoped runtime improvement, not a production-readiness sign-off. It has not yet been executed against the local database or user workflows.
