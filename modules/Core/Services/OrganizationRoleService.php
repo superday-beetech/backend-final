@@ -94,6 +94,7 @@ final class OrganizationRoleService
                 throw new RuntimeException('Gagal memperbarui permission role.');
             }
             $this->db->transCommit();
+            service('accessControl')->clearCache();
         } catch (Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -132,6 +133,7 @@ final class OrganizationRoleService
                 throw new RuntimeException('Gagal memperbarui role membership.');
             }
             $this->db->transCommit();
+            service('accessControl')->clearCache((int) $membership['user_id']);
         } catch (Throwable $e) {
             $this->db->transRollback();
             throw $e;
