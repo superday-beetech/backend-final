@@ -29,6 +29,10 @@ class OrganizationMembershipsController extends ApiController
      */
     public function index(): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-memberships.view')) {
+            return $denied;
+        }
+
         $userId = $this->requireUserId();
 
         if ($userId instanceof ResponseInterface) {
@@ -78,6 +82,10 @@ class OrganizationMembershipsController extends ApiController
      */
     public function show($id = null): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-memberships.view')) {
+            return $denied;
+        }
+
         $userId = $this->requireUserId();
 
         if ($userId instanceof ResponseInterface) {
@@ -129,6 +137,10 @@ class OrganizationMembershipsController extends ApiController
      */
     public function create(): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-memberships.create')) {
+            return $denied;
+        }
+
         $userId = $this->requireUserId();
 
         if ($userId instanceof ResponseInterface) {
@@ -187,6 +199,10 @@ class OrganizationMembershipsController extends ApiController
      */
     public function update($id = null): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-memberships.update')) {
+            return $denied;
+        }
+
         $userId = $this->requireUserId();
 
         if ($userId instanceof ResponseInterface) {
@@ -254,6 +270,10 @@ class OrganizationMembershipsController extends ApiController
      */
     public function delete($id = null): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-memberships.delete')) {
+            return $denied;
+        }
+
         $userId = $this->requireUserId();
 
         if ($userId instanceof ResponseInterface) {
@@ -297,6 +317,10 @@ class OrganizationMembershipsController extends ApiController
      */
     public function indexUsers(): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-memberships.view')) {
+            return $denied;
+        }
+
         $userId = $this->requireUserId();
 
         if ($userId instanceof ResponseInterface) {
@@ -416,4 +440,26 @@ class OrganizationMembershipsController extends ApiController
             'Gagal memproses data membership.'
         );
     }
+
+    private function denyUnlessPermission(string $permission): ?ResponseInterface
+    {
+        $user = service('authResolver')->getAuthenticatedUser();
+
+        if (
+            $user !== null
+            && (
+                $user->inGroup('superadmin')
+                || $user->can($permission)
+            )
+        ) {
+            return null;
+        }
+
+        return $this->apiFail(
+            'FORBIDDEN',
+            'Anda tidak memiliki izin untuk mengelola keanggotaan organisasi.',
+            403
+        );
+    }
+
 }
