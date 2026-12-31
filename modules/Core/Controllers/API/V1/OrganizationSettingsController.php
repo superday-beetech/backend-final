@@ -45,6 +45,10 @@ final class OrganizationSettingsController extends ApiController
      */
     public function index(): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-settings.view')) {
+            return $denied;
+        }
+
         try {
             $type = $this->request->getGet('type');
 
@@ -71,6 +75,10 @@ final class OrganizationSettingsController extends ApiController
      */
     public function save(): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-settings.update')) {
+            return $denied;
+        }
+
         try {
             $data = $this->getRequestData();
 
@@ -148,6 +156,10 @@ final class OrganizationSettingsController extends ApiController
      */
     public function deleteSetting(): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-settings.update')) {
+            return $denied;
+        }
+
         try {
             $data = $this->getRequestData();
 
@@ -210,6 +222,10 @@ final class OrganizationSettingsController extends ApiController
     */
     public function preview(string $fileId): ResponseInterface
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-settings.view')) {
+            return $denied;
+        }
+
         $id = filter_var(
             $fileId,
             FILTER_VALIDATE_INT,
@@ -318,6 +334,10 @@ final class OrganizationSettingsController extends ApiController
 
     public function upload()
     {
+        if ($denied = $this->denyUnlessPermission('core.organization-settings.update')) {
+            return $denied;
+        }
+
         $file = $this->request->getFile('file');
 
         $settingName = trim(
@@ -395,4 +415,23 @@ final class OrganizationSettingsController extends ApiController
                 ]);
         }
     }
+
+    private function denyUnlessPermission(string $permission): ?ResponseInterface
+    {
+        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
+
+        if (
+            $userId > 0
+            && service('accessControl')->hasPermission($userId, $permission)
+        ) {
+            return null;
+        }
+
+        return $this->apiFail(
+            'FORBIDDEN',
+            'Anda tidak memiliki izin untuk mengelola pengaturan organisasi.',
+            403
+        );
+    }
+
 }
