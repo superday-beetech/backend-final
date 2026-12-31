@@ -8,7 +8,6 @@ use App\Core\ApiController;
 use App\Libraries\Pagination\PaginationRequest;
 use CodeIgniter\HTTP\ResponseInterface;
 use InvalidArgumentException;
-use Modules\Core\Services\OrganizationContextService;
 use Modules\Core\Services\OrganizationMembershipService;
 use RuntimeException;
 use Throwable;
@@ -16,12 +15,10 @@ use Throwable;
 class OrganizationMembershipsController extends ApiController
 {
     private OrganizationMembershipService $membershipService;
-    private OrganizationContextService $contextService;
 
     public function __construct()
     {
         $this->membershipService = new OrganizationMembershipService();
-        $this->contextService = new OrganizationContextService();
     }
 
     /**
@@ -360,7 +357,7 @@ class OrganizationMembershipsController extends ApiController
         ?int $organizationId = null
     ): ?ResponseInterface {
         try {
-            $context = $this->contextService->getCurrentContext($userId);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(false, $userId);
 
             if (
                 $context === null
@@ -385,6 +382,12 @@ class OrganizationMembershipsController extends ApiController
             }
 
             return null;
+        } catch (\\Modules\\Core\\Exceptions\\OrganizationAccessDeniedException) {
+            return $this->apiFail(
+                'ORGANIZATION_CONTEXT_REQUIRED',
+                'Konteks organisasi aktif tidak valid atau tidak sesuai membership.',
+                409
+            );
         } catch (Throwable $e) {
             log_message(
                 'error',
