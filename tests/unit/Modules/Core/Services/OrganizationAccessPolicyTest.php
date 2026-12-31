@@ -67,7 +67,7 @@ final class OrganizationAccessPolicyTest extends TestCase
 
     public function testCrossOrganizationRequestIsRejected(): void
     {
-        $this->expectException(\Modules\\Core\\Exceptions\\OrganizationAccessDeniedException::class);
+        $this->expectException(\Modules\Core\Exceptions\OrganizationAccessDeniedException::class);
 
         (new OrganizationAccessPolicy())->assertOrganization([
             'organization' => ['id' => 17],
@@ -88,7 +88,7 @@ final class OrganizationAccessPolicyTest extends TestCase
 
         $policy->assertUnit($context, 29);
 
-        $this->expectException(\Modules\\Core\\Exceptions\\OrganizationAccessDeniedException::class);
+        $this->expectException(\Modules\Core\Exceptions\OrganizationAccessDeniedException::class);
         $policy->assertUnit($context, 30);
     }
 
