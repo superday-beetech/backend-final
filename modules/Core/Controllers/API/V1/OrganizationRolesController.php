@@ -112,8 +112,8 @@ final class OrganizationRolesController extends ApiController
             $membershipRole = strtolower(trim((string) ($context['membership']['role'] ?? '')));
             $isPlatformSuperadmin = service('accessControl')->isSuperadmin((int) $user->id);
 
-            if (!$isPlatformSuperadmin && !in_array($membershipRole, ['owner', 'admin'], true)) {
-                return $this->apiFail('FORBIDDEN', 'Hanya owner atau admin organisasi yang dapat mengelola role dan permission.', 403);
+            if (!$isPlatformSuperadmin && !in_array($membershipRole, ['owner'], true)) {
+                return $this->apiFail('FORBIDDEN', 'Hanya owner organisasi yang dapat mengelola role dan permission.', 403);
             }
 
             return $context;
