@@ -139,6 +139,19 @@ class AuthController extends ApiController
         $profile['groups']         = $user->getGroups();
         $profile['identities']     = $user->identities;
 
+        // Organization permissions are derived only from the active membership.
+        $profile['organization_permissions'] = [];
+        $profile['organization_role_ids'] = [];
+        $context = service('organizationContext')->getCurrentContext((int) $user->id);
+        $organizationId = (int) ($context['organization']['id'] ?? 0);
+        $membershipId = (int) ($context['membership_id'] ?? $context['membership']['id'] ?? 0);
+        if ($organizationId > 0 && $membershipId > 0) {
+            $profile['organization_permissions'] = service('organizationRoleService')
+                ->getEffectivePermissions((int) $user->id, $organizationId);
+            $profile['organization_role_ids'] = service('organizationRoleService')
+                ->getMembershipRoleIds($organizationId, $membershipId);
+        }
+
         return $this->apiOk(
             $profile,
             'Profil pengguna berhasil diambil.'
