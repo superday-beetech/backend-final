@@ -40,7 +40,8 @@ membership or Shield data.
 
 All endpoints require an authenticated user and a validated active organization
 context. The organization ID is taken from that context, never trusted from request
-payloads.
+payloads. Management is restricted to membership roles `owner` or `admin`, or a
+platform superadmin; a regular membership cannot assign itself elevated permissions.
 
 | Endpoint | Method | Action |
 |---|---|---|
