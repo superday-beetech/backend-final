@@ -19,12 +19,12 @@ final class OrganizationAccessPolicy
     }
 
     /** @return array<string, mixed> */
-    public function requireCurrentContext(bool $requireUnit = false): array
+    public function requireCurrentContext(bool $requireUnit = false, ?int $expectedUserId = null): array
     {
         $user = service('authResolver')->getAuthenticatedUser();
         $userId = (int) ($user?->id ?? 0);
 
-        if ($userId < 1) {
+        if ($userId < 1 || ($expectedUserId !== null && $expectedUserId !== $userId)) {
             throw new OrganizationAccessDeniedException('Autentikasi diperlukan.');
         }
 
