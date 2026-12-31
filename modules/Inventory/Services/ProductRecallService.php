@@ -33,7 +33,7 @@ class ProductRecallService
             throw new RuntimeException('User tidak terautentikasi.');
         }
 
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(false, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         if ($organizationId < 1) {
             throw new RuntimeException('Konteks organisasi aktif wajib dipilih.');
