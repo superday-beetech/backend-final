@@ -183,7 +183,7 @@ Implemented on `main` in commit `9c329436ca60de58d6e99c13c83936e892f707b9`:
 
 - Sales Order now resolves the effective Sales policy through `SalesPolicyConfigurationService::resolveCurrent()`, so global, organization, and unit settings apply to the active context. Discount limits and price mode no longer rely only on the static config defaults.
 - Sales Order uses `ProductPriceResolver` for the selected product, selling unit, entered quantity, customer type, and order date.
-- Customer type resolution uses the customer's canonical `customer_type_id` relationship when present, validates that the type is active and either global or owned by the current organization, and retains the legacy customer type label for matching existing `product_prices.customer_type` values. Legacy customer type text remains a compatibility fallback.
+- Customer type resolution uses the customer's canonical `customer_type_id` relationship when present, validates that the type is active and either global or owned by the customer record's organization (a global customer can only reference a global type), and retains the legacy customer type label for matching existing `product_prices.customer_type` values. Legacy customer type text remains a compatibility fallback.
 - `price_mode=off`: do not resolve or compare reference prices.
 - `price_mode=warn`: accept the submitted price but log missing/mismatched reference prices.
 - `price_mode=enforce`: reject missing effective prices and submitted prices outside `price_tolerance`.
