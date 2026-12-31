@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Core\\Controllers\\API\\V1;
+namespace Modules\Core\Controllers\API\V1;
 
-use App\\Core\\ApiController;
-use CodeIgniter\\HTTP\\ResponseInterface;
-use Modules\\Core\\Exceptions\\DomainException;
+use App\Core\ApiController;
+use CodeIgniter\HTTP\ResponseInterface;
+use Modules\Core\Exceptions\DomainException;
 use Throwable;
 
 final class OrganizationRolesController extends ApiController
