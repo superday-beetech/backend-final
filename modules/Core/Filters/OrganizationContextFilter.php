@@ -100,9 +100,7 @@ final class OrganizationContextFilter implements FilterInterface
                 );
             }
 
-            $context = service('organizationContext')->getCurrentContext(
-                (int) $user->id
-            );
+            $context = service('organizationAccessPolicy')->requireCurrentContext();
 
             if (
                 $context === null
@@ -116,7 +114,7 @@ final class OrganizationContextFilter implements FilterInterface
             }
 
             return null;
-        } catch (\InvalidArgumentException) {
+        } catch (\Modules\Core\Exceptions\OrganizationAccessDeniedException) {
             return $this->deny(
                 'ORGANIZATION_CONTEXT_INVALID',
                 'Organisasi atau unit yang dipilih tidak valid.',
