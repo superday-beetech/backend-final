@@ -91,7 +91,7 @@ class ProcurementService
             return $this->tenantContext;
         }
 
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true));
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $this->currentUserId());
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
 
@@ -110,7 +110,7 @@ class ProcurementService
     {
         $tenant = $this->currentTenant();
 
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true));
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true);
 
         $locationCode = strtoupper(trim(
             (string) ($context['unit']['code'] ?? '')
@@ -139,7 +139,7 @@ class ProcurementService
     public function previewPurchaseNumber(): string
     {
         $tenant = $this->currentTenant();
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true));
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true);
 
         $locationCode = strtoupper(trim(
             (string) ($context['unit']['code'] ?? '')
@@ -1276,7 +1276,7 @@ class ProcurementService
             }
 
             if ($data['number_mode'] === 'auto') {
-                $context = service('organizationAccessPolicy')->requireCurrentContext(true));
+                $context = service('organizationAccessPolicy')->requireCurrentContext(true);
 
                 $locationCode = strtoupper(trim(
                     (string) ($context['unit']['code'] ?? '')
