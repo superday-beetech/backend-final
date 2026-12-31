@@ -440,9 +440,16 @@ class PrescriptionService
             }
             throw new InvalidArgumentException('Resep sudah dikaitkan dengan transaksi penjualan lain.');
         }
-        if ($prescription['status'] !== 'reviewed') {
-            throw new InvalidArgumentException('Resep harus disetujui apoteker sebelum dikaitkan dengan penyerahan.');
+        $reviewRequired = (bool) ($this->context()[3]['require_pharmacist_review'] ?? true);
+        $allowedStatuses = $reviewRequired ? ['reviewed'] : ['pending', 'reviewed'];
+        if (!in_array((string) $prescription['status'], $allowedStatuses, true)) {
+            throw new InvalidArgumentException(
+                $reviewRequired
+                    ? 'Resep harus disetujui apoteker sebelum dikaitkan dengan penyerahan.'
+                    : 'Hanya resep pending atau reviewed yang dapat dikaitkan dengan penyerahan.'
+            );
         }
+        $previousStatus = (string) $prescription['status'];
 
         $rxItems = $this->db->table('prescription_items')->where('prescription_id', $id)->get()->getResultArray();
         $saleItems = $this->db->table('sale_items')->where('sale_id', $saleId)->get()->getResultArray();
@@ -467,7 +474,7 @@ class PrescriptionService
             }
             $this->db->table('prescriptions')->where('id', $id)
                 ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
-                ->where('status', 'reviewed')->where('sale_id', null)->update([
+                ->where('status', $previousStatus)->where('sale_id', null)->update([
                 'sale_id' => $saleId,
                 'status' => 'dispensed',
                 'dispensed_by' => $userId,
@@ -478,7 +485,7 @@ class PrescriptionService
             if ($this->db->affectedRows() !== 1) {
                 throw new InvalidArgumentException('Resep sudah berubah atau dikaitkan dengan transaksi lain. Muat ulang detail resep.');
             }
-            $this->recordEvent($id, $orgId, $unitId, $userId, 'dispensed', 'reviewed', 'dispensed', $saleId, 'Resep dikaitkan dengan transaksi POS.', ['sale_id' => $saleId]);
+            $this->recordEvent($id, $orgId, $unitId, $userId, 'dispensed', $previousStatus, 'dispensed', $saleId, $reviewRequired ? 'Resep disetujui apoteker dan dikaitkan dengan transaksi POS.' : 'Pemeriksaan apoteker tidak diwajibkan oleh pengaturan unit; resep dikaitkan dengan transaksi POS.', ['sale_id' => $saleId, 'pharmacist_review_required' => $reviewRequired]);
             if (!$this->db->transStatus()) throw new RuntimeException('Gagal mengaitkan transaksi penyerahan obat.');
             $this->db->transCommit();
         } catch (Throwable $e) {
