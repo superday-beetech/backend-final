@@ -110,7 +110,7 @@ class ProcurementService
     {
         $tenant = $this->currentTenant();
 
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $this->currentUserId());
 
         $locationCode = strtoupper(trim(
             (string) ($context['unit']['code'] ?? '')
@@ -139,7 +139,7 @@ class ProcurementService
     public function previewPurchaseNumber(): string
     {
         $tenant = $this->currentTenant();
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $this->currentUserId());
 
         $locationCode = strtoupper(trim(
             (string) ($context['unit']['code'] ?? '')
@@ -205,7 +205,7 @@ class ProcurementService
         return $this->transactional(function () use ($data, $tenant, $userId): int {
             $orderNumber = $data['order_number'];
 
-            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
 
             $locationCode = strtoupper(trim(
                 (string) ($context['unit']['code'] ?? '')
@@ -1276,7 +1276,7 @@ class ProcurementService
             }
 
             if ($data['number_mode'] === 'auto') {
-                $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+                $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
 
                 $locationCode = strtoupper(trim(
                     (string) ($context['unit']['code'] ?? '')
