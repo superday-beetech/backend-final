@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace Modules\Inventory\Services\Support;
 
-use InvalidArgumentException;
-use Modules\Core\Services\OrganizationContextService;
+use Modules\Core\Services\OrganizationAccessPolicy;
 
-class InventoryTenantContext
+final class InventoryTenantContext
 {
     private ?array $tenantContext = null;
 
     /**
-     * Resolve the authenticated user's active organization and unit.
-     * Operational inventory queries fail closed when no unit context exists.
+     * Resolve the active tenant using the shared Core policy.
+     * Inventory operations require an explicit active unit and fail closed.
+     *
+     * @return array{organization_id:int,organization_unit_id:int}
      */
     public function current(): array
     {
@@ -21,25 +22,12 @@ class InventoryTenantContext
             return $this->tenantContext;
         }
 
-        $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
-
-        if ($userId < 1) {
-            throw new InvalidArgumentException('User tidak terautentikasi.');
-        }
-
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
-        $organizationId = (int) ($context['organization']['id'] ?? 0);
-        $unitId = (int) ($context['unit']['id'] ?? 0);
-
-        if ($organizationId < 1 || $unitId < 1) {
-            throw new InvalidArgumentException(
-                'Konteks organisasi dan unit aktif wajib dipilih.'
-            );
-        }
+        $context = service('organizationAccessPolicy')
+            ->requireCurrentContext(true);
 
         return $this->tenantContext = [
-            'organization_id' => $organizationId,
-            'organization_unit_id' => $unitId,
+            'organization_id' => (int) $context['organization']['id'],
+            'organization_unit_id' => (int) $context['unit']['id'],
         ];
     }
 }
