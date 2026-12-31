@@ -144,8 +144,26 @@ class AccessControlService
             return [];
         }
 
-        if (array_key_exists($userId, $this->effectivePermissionsCache)) {
-            return $this->effectivePermissionsCache[$userId];
+        $organizationContext = null;
+        $organizationId = 0;
+        $membershipId = 0;
+
+        try {
+            $organizationContext = service('organizationContext')->getCurrentContext($userId);
+            $organizationId = (int) ($organizationContext['organization']['id'] ?? 0);
+            $membershipId = (int) ($organizationContext['membership']['id'] ?? 0);
+        } catch (\\Throwable $e) {
+            // Global Shield permission resolution remains available when a user
+            // has no active organization. Organization grants fail closed.
+            log_message('warning', 'Organization permission context unavailable for user {userId}: {message}', [
+                'userId' => $userId,
+                'message' => $e->getMessage(),
+            ]);
+        }
+
+        $cacheKey = $userId . ':' . $organizationId . ':' . $membershipId;
+        if (array_key_exists($cacheKey, $this->effectivePermissionsCache)) {
+            return $this->effectivePermissionsCache[$cacheKey];
         }
 
         // Permission yang diberikan langsung kepada user.
@@ -176,6 +194,39 @@ class AccessControlService
             }
         }
 
+        // Add organization-owned grants only for the validated active membership.
+        // Global Shield grants are retained for backward compatibility; they are
+        // not copied into organization role assignments.
+        if ($organizationId > 0 && $membershipId > 0) {
+            try {
+                $organizationRows = $this->db->table('core_organization_memberships m')
+                    ->select('ap.name AS permission')
+                    ->distinct()
+                    ->join('core_organization_membership_roles mr', 'mr.organization_id = m.organization_id AND mr.membership_id = m.id', 'inner')
+                    ->join('core_organization_roles r', "r.organization_id = mr.organization_id AND r.id = mr.role_id AND r.status = 'active'", 'inner')
+                    ->join('core_organization_role_permissions rp', 'rp.organization_id = r.organization_id AND rp.role_id = r.id', 'inner')
+                    ->join('auth_permissions ap', 'ap.id = rp.permission_id', 'inner')
+                    ->where('m.id', $membershipId)
+                    ->where('m.user_id', $userId)
+                    ->where('m.organization_id', $organizationId)
+                    ->where('m.status', 'active')
+                    ->get()->getResultArray();
+
+                foreach ($organizationRows as $row) {
+                    $name = trim((string) ($row['permission'] ?? ''));
+                    if ($name !== '') {
+                        $permissions[$name] = $name;
+                    }
+                }
+            } catch (\\Throwable $e) {
+                log_message('error', 'Organization permission lookup failed closed for user {userId}, organization {organizationId}: {message}', [
+                    'userId' => $userId,
+                    'organizationId' => $organizationId,
+                    'message' => $e->getMessage(),
+                ]);
+            }
+        }
+
         $result = array_values($permissions);
 
         if ($result === []) {
@@ -186,7 +237,7 @@ class AccessControlService
             );
         }
 
-        return $this->effectivePermissionsCache[$userId] = $result;
+        return $this->effectivePermissionsCache[$cacheKey] = $result;
     }
 
     /**
