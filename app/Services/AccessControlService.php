@@ -399,8 +399,14 @@ class AccessControlService
         unset(
             $this->activeUserCache[$userId],
             $this->superadminCache[$userId],
-            $this->effectivePermissionsCache[$userId],
             $this->directPermissionsCache[$userId]
         );
+
+        $prefix = $userId . ':';
+        foreach (array_keys($this->effectivePermissionsCache) as $cacheKey) {
+            if (str_starts_with((string) $cacheKey, $prefix)) {
+                unset($this->effectivePermissionsCache[$cacheKey]);
+            }
+        }
     }
 }
