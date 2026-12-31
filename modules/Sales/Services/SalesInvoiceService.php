@@ -22,7 +22,7 @@ final class SalesInvoiceService
     {
         $userId = (int) (service('authResolver')->getAuthenticatedUser()?->id ?? 0);
         if ($userId < 1) throw new RuntimeException('Autentikasi diperlukan.');
-        $ctx = service('organizationAccessPolicy')->requireCurrentContext(true);
+        $ctx = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $org = (int) ($ctx['organization']['id'] ?? 0);
         $unit = (int) ($ctx['unit']['id'] ?? 0);
         if ($org < 1 || $unit < 1) throw new RuntimeException('Organisasi dan unit aktif wajib dipilih.');
