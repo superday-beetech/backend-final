@@ -382,7 +382,7 @@ class OrganizationMembershipsController extends ApiController
             }
 
             return null;
-        } catch (\\Modules\\Core\\Exceptions\\OrganizationAccessDeniedException) {
+        } catch (\Modules\Core\Exceptions\OrganizationAccessDeniedException) {
             return $this->apiFail(
                 'ORGANIZATION_CONTEXT_REQUIRED',
                 'Konteks organisasi aktif tidak valid atau tidak sesuai membership.',
