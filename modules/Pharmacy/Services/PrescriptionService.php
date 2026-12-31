@@ -421,7 +421,7 @@ class PrescriptionService
 
     public function attachPostedSale(int $id, int $saleId): array
     {
-        [$orgId, $unitId, $userId] = $this->context(true);
+        [$orgId, $unitId, $userId, $settings] = $this->context(true);
         $prescription = $this->db->table('prescriptions')->where('id', $id)
             ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
             ->get()->getRowArray();
@@ -440,7 +440,7 @@ class PrescriptionService
             }
             throw new InvalidArgumentException('Resep sudah dikaitkan dengan transaksi penjualan lain.');
         }
-        $reviewRequired = (bool) ($this->context()[3]['require_pharmacist_review'] ?? true);
+        $reviewRequired = (bool) ($settings['require_pharmacist_review'] ?? true);
         $allowedStatuses = $reviewRequired ? ['reviewed'] : ['pending', 'reviewed'];
         if (!in_array((string) $prescription['status'], $allowedStatuses, true)) {
             throw new InvalidArgumentException(
