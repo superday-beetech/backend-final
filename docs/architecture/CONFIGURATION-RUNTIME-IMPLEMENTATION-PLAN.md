@@ -26,7 +26,13 @@ Dokumen ini mengubah inventory/matrix menjadi urutan implementasi yang dapat diu
 | SO fulfillment + invoice | `SalesFulfillmentService::create()` reads persisted SO prices and discounts, allocates discounts and derives invoice tax from the SO tax ratio / remaining tax. It does not resolve Sales policy. Fulfillment and invoice are created in the same transaction. | It faithfully carries forward untrusted SO monetary inputs; it does not repair missing policy enforcement at SO creation. |
 | Sales invoice read | `SalesInvoiceService` is a read/service boundary; invoice is created by fulfillment flow. | Policy must be applied before SO monetary values are persisted, not retroactively on invoice reads. |
 
-### 2.2 Required target design
+### 2.2 Controller/API boundary confirmation
+
+The API controllers instantiate these services directly: `SalesOrderApiController` creates `SalesOrderService`, and `SalesFulfillmentApiController` creates `SalesFulfillmentService`. Neither controller injects or applies a Sales policy. This confirms the gap is below the HTTP form layer and must be fixed in service boundaries; adding frontend validation alone cannot close it.
+
+`ProductPriceResolver` is an existing Master service backed by `ProductPriceRepository::findEffective()`. It is the first candidate for authoritative price resolution, but the implementation still needs to inspect its full input contract (customer type, quantity, date, organization/unit) and confirm the product fallback behavior before wiring it into Sales Order.
+
+### 2.3 Required target design
 
 **One shared server-side policy application boundary** must be used by both direct sale and Sales Order creation. The policy service should resolve the active organization/unit once per transaction request and provide:
 
@@ -35,13 +41,13 @@ Dokumen ini mengubah inventory/matrix menjadi urutan implementasi yang dapat diu
 - Tax policy: production-safe default should be server-calculated from a server-owned tax basis/rate. Client-supplied tax must not be trusted merely because `tax_mode=client` is configured. Before changing existing behavior, inspect current tax master/accounting requirements and provide an explicit compatibility path for existing transactions. Never silently rewrite posted history.
 - Date policy: determine whether `sale_date_max_age_hours` is a direct-sale/offline synchronization rule only or also applies to SO order date. Do not apply a sale-date limit to requested delivery date.
 
-### 2.3 Proposed service boundary
+### 2.4 Proposed service boundary
 
 Introduce a small shared policy application component (name to be finalized against existing namespaces) that accepts normalized transaction input and resolved product/customer context, then returns normalized price, discount and tax values plus warnings. It must not open/commit transactions and must not persist records. Callers own their existing transaction boundaries.
 
 Avoid copying policy logic into `SalesOrderService`. Reuse the existing `DiscountPolicy`, `TaxResolver` where semantics fit, and existing Master price resolver rather than building parallel algorithms. If the existing price applier is tightly coupled to POS draft DTOs, extract a shared pure policy service and keep a compatibility adapter for POS.
 
-### 2.4 Compatibility and data safety
+### 2.5 Compatibility and data safety
 
 - Existing posted Sales and invoices are immutable historical facts.
 - Draft SOs created before rollout need an explicit rule: preserve stored amounts, or require a user-triggered reprice/revalidation before approval. Do not silently mutate them during read/list.
@@ -49,7 +55,7 @@ Avoid copying policy logic into `SalesOrderService`. Reuse the existing `Discoun
 - Repricing must revalidate stock reservation and fulfillment totals only where the user explicitly revises an eligible draft.
 - A policy change must not cause a retry to create duplicate invoices or payment allocations.
 
-### 2.5 Acceptance tests (must be covered before declaring this slice complete)
+### 2.6 Acceptance tests (must be covered before declaring this slice complete)
 
 1. Direct sale and SO with the same product/customer/unit resolve the same effective price under `enforce`.
 2. A client changes `unit_price` after loading the form: server rejects or replaces it according to policy; no client bypass.
@@ -76,6 +82,17 @@ Trace each persisted flag to its real endpoint and service boundary:
 | `default_mode` | Must determine which capabilities are available, not merely label the UI. Hybrid must expose both supported modes. |
 
 Acceptance: each flag is tested at the backend mutation endpoint, including direct API calls, not only hidden buttons. Existing records remain readable. Organization/unit scope must be enforced.
+
+### 3.1 Controller-level findings
+
+`PharmacyApiController` exposes operating-settings GET/POST separately from prescription list/create/review/dispense endpoints. Those prescription endpoints instantiate `PrescriptionService` directly. In the inspected `PrescriptionService::review()` and `attachPostedSale()` paths, review is mandatory for dispensing/linking; the service does not load `require_pharmacist_review`. Therefore the flag is not an effective runtime switch for the disabled case. The other two flags also require tracing the actual patient-service and distribution mutation controllers; the settings endpoint itself only persists/returns values and is not proof of enforcement.
+
+### 3.2 Required endpoint behavior
+
+- `require_pharmacist_review=true`: preserve mandatory pharmacist review.
+- `require_pharmacist_review=false`: allow the documented bypass only to an authorized actor and record who bypassed, when and why; do not silently mark a prescription reviewed.
+- `patient_service_enabled=false` and `distribution_enabled=false`: reject new matching business mutations server-side while keeping history and read endpoints available.
+- Resolve settings from the same active organization/unit context used by the mutation, within the operation boundary; do not trust organization IDs from request payload.
 
 ## 4. Priority 2 — Finance payment methods and Sales additional charges
 
@@ -115,6 +132,7 @@ Request preview values must not be persisted implicitly. Preserve current bounds
 ## 8. Current completion state
 
 - Configuration file-level inventory: backend 142/142 and frontend 73/73 inspected (see the two consumer matrices).
-- Sales policy call-path: direct POS, SO create, fulfillment/invoice creation traced; cross-path gap confirmed.
+- Sales policy call-path: direct POS, SO create, fulfillment/invoice creation and Sales API controller construction traced; cross-path gap confirmed.
+- Pharmacy operating-settings API and prescription endpoints traced: `require_pharmacist_review` is always enforced for dispense/link in the inspected service path, but the persisted false setting is not consumed there. Patient-service and distribution mutation endpoints remain to be traced.
 - Runtime source, migration and API behavior: **not yet changed in this stage**.
 - Next coding gate: confirm Master price/tax source and SO revision behavior, then implement shared policy boundary in a vertical slice.
