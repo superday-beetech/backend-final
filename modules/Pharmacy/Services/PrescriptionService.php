@@ -7,7 +7,6 @@ namespace Modules\Pharmacy\Services;
 use Config\Database;
 use InvalidArgumentException;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 use Throwable;
 
@@ -55,7 +54,7 @@ class PrescriptionService
             throw new RuntimeException('User tidak terautentikasi.');
         }
 
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $orgId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
         if ($orgId < 1 || $unitId < 1) {

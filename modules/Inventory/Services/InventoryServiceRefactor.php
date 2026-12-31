@@ -17,7 +17,6 @@ use DateTimeImmutable;
 use RuntimeException;
 use Throwable;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use Modules\Accounting\Services\AccountingService;
 
 class InventoryServiceRefactor
@@ -69,7 +68,7 @@ class InventoryServiceRefactor
             throw new InvalidArgumentException('User tidak terautentikasi.');
         }
 
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
 

@@ -6,7 +6,6 @@ namespace Modules\Inventory\Services;
 
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 use Throwable;
 
@@ -34,7 +33,7 @@ class ProductRecallService
             throw new RuntimeException('User tidak terautentikasi.');
         }
 
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(false, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         if ($organizationId < 1) {
             throw new RuntimeException('Konteks organisasi aktif wajib dipilih.');

@@ -24,6 +24,7 @@ use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Contracts\OrganizationContextInterface;
 use Modules\Core\Services\DocumentNumberService;
 use Modules\Core\Services\OrganizationContextResolver;
+use Modules\Core\Services\OrganizationAccessPolicy;
 use Modules\Core\Services\OrganizationSettingsService;
 
 /**
@@ -141,6 +142,17 @@ class Services extends BaseService
             return static::getSharedInstance('organizationContext');
         }
         return new OrganizationContextService();
+    }
+
+    /** Shared organization and unit access policy for business modules. */
+    public static function organizationAccessPolicy(
+        bool $getShared = true
+    ): OrganizationAccessPolicy {
+        if ($getShared) {
+            return static::getSharedInstance('organizationAccessPolicy');
+        }
+
+        return new OrganizationAccessPolicy(static::organizationContext());
     }
 
     /** Authentication-aware resolver for session and bearer-token requests. */

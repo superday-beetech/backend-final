@@ -6,7 +6,6 @@ namespace Modules\Sales\Services;
 
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use Modules\Sales\Config\SalesPolicy;
 use Modules\Sales\Services\Pricing\DiscountPolicy;
 use Modules\Master\Services\ProductPriceResolver;
@@ -39,7 +38,7 @@ final class SalesOrderService
             throw new RuntimeException('Autentikasi diperlukan.');
         }
 
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
         if ($organizationId < 1 || $unitId < 1) {

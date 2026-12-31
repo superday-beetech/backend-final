@@ -39,7 +39,7 @@ final class BranchContextResolver
             return $this->cache[$userId];
         }
 
-        $context = service('organizationContext')->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
 
         if (!is_array($context)) {
             throw new BusinessRuleException(

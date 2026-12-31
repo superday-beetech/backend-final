@@ -7,7 +7,6 @@ namespace Modules\Pharmacy\Services;
 use Config\Database;
 use InvalidArgumentException;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use RuntimeException;
 
 class ReportService
@@ -32,7 +31,7 @@ class ReportService
         if ($userId < 1) {
             throw new RuntimeException('User tidak terautentikasi.');
         }
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
         if ($organizationId < 1 || $unitId < 1) {

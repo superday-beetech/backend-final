@@ -6,7 +6,6 @@ namespace Modules\Sales\Services;
 
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use Modules\Accounting\Services\AccountingService;
 use RuntimeException;
 use Throwable;
@@ -31,7 +30,7 @@ final class SalesFulfillmentService
         if ($userId < 1) {
             throw new RuntimeException('Autentikasi diperlukan.');
         }
-        $ctx = (new OrganizationContextService())->getCurrentContext($userId);
+        $ctx = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $org = (int) ($ctx['organization']['id'] ?? 0);
         $unit = (int) ($ctx['unit']['id'] ?? 0);
         if ($org < 1 || $unit < 1) {
