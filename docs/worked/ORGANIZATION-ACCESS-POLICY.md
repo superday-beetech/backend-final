@@ -34,3 +34,27 @@ The current Shield group and permission tables are global (auth_groups_users, au
 ## Verification still required
 
 A complete rollout requires module-by-module query/mutation adoption and integration tests against two organizations and multiple units. The existence of this policy alone does not prove all business tables are isolated. The CI suite must include cross-tenant read, update, delete, post, nested-resource, forged-ID, membership-revocation, and token-header cases.
+
+## Current adoption
+
+The shared policy is registered in the application service container and is now used by:
+
+- Core API organization-context filter.
+- Inventory tenant context and product-recall/refactor service context.
+- Procurement service context resolution.
+- Finance service context resolution.
+- Sales branch, sales-order, sales-invoice, and fulfillment context resolution.
+- Pharmacy prescription, inventory analysis, dashboard, operating mode, replenishment, and reporting context resolution.
+
+Each use resolves the context for the authenticated request user. Services that receive a user ID also pass it as an expected identity, preventing an internal caller from resolving another user's tenant context.
+
+## Important data ownership boundaries
+
+- Operational transaction tables must use both organization and unit ownership in every lookup, update, delete, post, and child-row query.
+- Product batches can be shared between units inside the same organization only where the batch policy explicitly permits null unit ownership.
+- Global master/reference records are not automatically organization-owned. The current schema contains shared/global semantics (for example nullable organization ownership on customers). These semantics must not be changed by a blanket migration.
+- Shield group and permission assignment tables are global. They are not organization-scoped today. Organization-scoped role assignment requires a dedicated schema and a coordinated change to permission resolution, assignment APIs, UI, migrations, and revocation tests. Do not represent the existing global assignments as tenant-scoped.
+
+## Release gate
+
+This PR establishes and adopts a common context policy; it does not certify full tenant isolation. Release approval requires a successful CI run and database-backed tests proving cross-organization and cross-unit denial for read, update, delete, posting, nested resources, membership revocation, and token context headers. Any module that cannot demonstrate these cases remains outside the production tenant-isolation sign-off.
