@@ -140,6 +140,10 @@ class UserGroupsController extends ApiController
     {
         $user = service('authResolver')->getAuthenticatedUser();
 
-        return $user !== null && $user->can($permission);
+        return $user !== null
+            && (
+                $user->inGroup('superadmin')
+                || $user->can($permission)
+            );
     }
 }
