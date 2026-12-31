@@ -193,7 +193,12 @@ final class SalesOrderService
                     throw new RuntimeException('Mode validasi harga Sales tidak valid.');
                 }
                 if ($priceMode !== 'off') {
-                    $effectiveAt = $orderDate . ' 00:00:00';
+                    // Sales Order stores a DATE, not a transaction timestamp.
+                    // For today's order use the actual creation time so scheduled prices later today are not applied early.
+                    // For a backdated/future date, use the end-of-day convention until an explicit order-time field exists.
+                    $effectiveAt = $orderDate === date('Y-m-d')
+                        ? $now
+                        : $orderDate . ' 23:59:59';
                     $referencePrice = $priceResolver->resolve(
                         $productId,
                         $unitId,
