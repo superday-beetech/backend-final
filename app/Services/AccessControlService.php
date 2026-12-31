@@ -152,7 +152,7 @@ class AccessControlService
             $organizationContext = service('organizationContext')->getCurrentContext($userId);
             $organizationId = (int) ($organizationContext['organization']['id'] ?? 0);
             $membershipId = (int) ($organizationContext['membership']['id'] ?? 0);
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             // Global Shield permission resolution remains available when a user
             // has no active organization. Organization grants fail closed.
             log_message('warning', 'Organization permission context unavailable for user {userId}: {message}', [
@@ -218,7 +218,7 @@ class AccessControlService
                         $permissions[$name] = $name;
                     }
                 }
-            } catch (\\Throwable $e) {
+            } catch (\Throwable $e) {
                 log_message('error', 'Organization permission lookup failed closed for user {userId}, organization {organizationId}: {message}', [
                     'userId' => $userId,
                     'organizationId' => $organizationId,
