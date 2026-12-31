@@ -2,7 +2,7 @@
 
 Tanggal pemeriksaan: 1 Januari 2027  
 Branch acuan: `main`  
-Status: **matriks berjalan — kandidat prioritas yang sudah dibaca langsung; bukan klaim seluruh 142 backend / 73 frontend selesai.**  
+Status: **inventaris file-level 142/142 selesai; consumer matrix dan unresolved call-path gaps terdokumentasi.**  
 Batas tahap: pemeriksaan statis dan dokumentasi saja. Tidak ada perubahan runtime.
 
 ## 1. Aturan pembacaan
@@ -79,15 +79,15 @@ A configurable policy may influence an allowed business choice, but cannot disab
 4. **Workflow max steps**: frontend currently caps at 20. Find backend validation and persisted schema before deciding whether this is a contract invariant or editable workflow metadata.
 5. **Pharmacy operating mode**: backend service currently returns hardcoded `available_modes` and `mode_labels` while persisting values in a domain table. Verify every backend consumer and endpoint contract before consolidating metadata.
 6. **Platform runtime policy**: inspect backend registry/endpoint and all runtime consumers; do not expose capability IDs unsupported by the running adapter.
-7. **Remaining file coverage**: continue reading all listed backend Service files and frontend Types/Services. Do not mark a file complete from filename or grep result alone.
+7. File-level coverage 142/142 telah diperiksa; pekerjaan tersisa adalah penutupan consumer call-path gaps pada Section 11, bukan pembacaan ulang daftar file.
 
 ## 7. Next audit queue
 
 ### Backend
-Continue through the 142-file inventory in domain batches: Core/Backend settings and platform; Master; Procurement/Inventory remainder; Sales remainder; Finance/Accounting; Pharmacy; Logistics/Returns/Distribution; Auth/RBAC/RouteRegistry; Storage/notifications and generic API helpers. For each file record: literals/arrays/defaults/thresholds, call sites, database/master/API source, whether user-editable, and code invariant classification.
+File-level sweep 142/142 selesai. Lanjutkan hanya targeted consumer tracing yang tercantum pada Section 11 dan validasi API/storage source sebelum merancang runtime changes.
 
 ### Frontend
-Continue through the 73-file inventory in domain batches. Trace each type/service to its consuming views/composables and API endpoint. Record static arrays and defaults separately from response-derived values. Keep POS files read-only in this stage; no runtime edits.
+Frontend 73-file inventory dan matrix disimpan di repository frontend. Consumer alignment gaps dirangkum di Section 11 dan frontend Section 9. POS tetap read-only pada tahap ini.
 
 ### Completion gate
 Only after every candidate file has a recorded disposition (configuration key, domain/master source, code invariant, presentation-only constant, or no configuration candidate) may this matrix be declared complete and runtime implementation planned.
