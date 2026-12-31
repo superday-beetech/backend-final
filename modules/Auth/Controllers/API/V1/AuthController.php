@@ -11,6 +11,7 @@ use CodeIgniter\Shield\Authentication\Authenticators\Session;
 use CodeIgniter\Shield\Result;
 use Modules\Auth\Services\UserService;
 use Modules\Auth\Config\Services as AuthServices;
+use Throwable;
 
 class AuthController extends ApiController
 {
@@ -138,6 +139,27 @@ class AuthController extends ApiController
         $profile['is_superadmin']  = $accessControl->isSuperadmin((int) $user->id);
         $profile['groups']         = $user->getGroups();
         $profile['identities']     = $user->identities;
+
+        // Organization permissions are derived only from the active membership.
+        $profile['organization_permissions'] = [];
+        $profile['organization_role_ids'] = [];
+        try {
+            $context = service('organizationContext')->getCurrentContext((int) $user->id);
+            $organizationId = (int) ($context['organization']['id'] ?? 0);
+            $membershipId = (int) ($context['membership']['id'] ?? 0);
+            if ($organizationId > 0 && $membershipId > 0) {
+                $profile['organization_permissions'] = service('organizationRoleService')
+                    ->getEffectivePermissions((int) $user->id, $organizationId);
+                $profile['organization_role_ids'] = service('organizationRoleService')
+                    ->getMembershipRoleIds($organizationId, $membershipId);
+            }
+        } catch (Throwable $e) {
+            // Keep /me backward-compatible if organization context is unavailable.
+            log_message('warning', 'Unable to resolve organization RBAC profile for user {userId}: {message}', [
+                'userId' => (int) $user->id,
+                'message' => $e->getMessage(),
+            ]);
+        }
 
         return $this->apiOk(
             $profile,

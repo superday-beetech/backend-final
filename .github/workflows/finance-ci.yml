@@ -69,6 +69,16 @@ jobs:
           mysql --host=127.0.0.1 --user=root cakra -e "CREATE TABLE tbl_settings (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(191) NOT NULL, organization_id BIGINT UNSIGNED NULL, unit_id BIGINT UNSIGNED NULL, input_type VARCHAR(30) NOT NULL, options TEXT NULL, show_editor VARCHAR(10) NULL, label VARCHAR(191) NULL, value TEXT NULL, class VARCHAR(191) NULL, validation TEXT NULL, sort_order INT NOT NULL DEFAULT 0, created_at DATETIME NULL, type VARCHAR(50) NULL, deleted TINYINT(1) NOT NULL DEFAULT 0) ENGINE=InnoDB;"
           sed -i "s/'hostname'     => 'localhost'/'hostname'     => '127.0.0.1'/g" app/Config/Database.php
 
+      - name: Verify organization-scoped RBAC MySQL SQL migration
+        shell: bash
+        run: |
+          mysql --host=127.0.0.1 --user=root -e "CREATE DATABASE organization_rbac_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          mysql --host=127.0.0.1 --user=root organization_rbac_test -e "CREATE TABLE core_organizations (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, status VARCHAR(20) NOT NULL DEFAULT 'active', deleted_at DATETIME NULL) ENGINE=InnoDB; CREATE TABLE core_organization_memberships (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, organization_id BIGINT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'active', UNIQUE KEY uq_core_membership_org_id (organization_id, id)) ENGINE=InnoDB; CREATE TABLE auth_permissions (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) NOT NULL) ENGINE=InnoDB;"
+          mysql --host=127.0.0.1 --user=root organization_rbac_test < modules/Core/Database/Migrations/2027-01-01-000001_CreateOrganizationScopedRbac.sql
+          mysql --host=127.0.0.1 --user=root organization_rbac_test < modules/Core/Database/Migrations/2027-01-01-000001_CreateOrganizationScopedRbac.sql
+          test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names organization_rbac_test -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'organization_rbac_test' AND TABLE_NAME IN ('core_organization_roles','core_organization_role_permissions','core_organization_membership_roles')")" = "3"
+          test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names organization_rbac_test -e "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = 'organization_rbac_test' AND CONSTRAINT_NAME IN ('fk_core_org_role_org','fk_core_org_role_permissions_role','fk_core_org_role_permissions_permission','fk_core_membership_roles_membership','fk_core_membership_roles_role')")" = "5"
+
       - name: Verify managed device registry and audit migration
         run: php scripts/ci/verify-managed-device-migration.php
 

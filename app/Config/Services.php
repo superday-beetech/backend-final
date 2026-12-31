@@ -25,6 +25,7 @@ use Modules\Core\Contracts\OrganizationContextInterface;
 use Modules\Core\Services\DocumentNumberService;
 use Modules\Core\Services\OrganizationContextResolver;
 use Modules\Core\Services\OrganizationAccessPolicy;
+use Modules\Core\Services\OrganizationRoleService;
 use Modules\Core\Services\OrganizationSettingsService;
 
 /**
@@ -91,6 +92,16 @@ class Services extends BaseService
             null,
             static::accessControl()
         );
+    }
+
+    public static function organizationRoleService(
+        bool $getShared = true
+    ): OrganizationRoleService {
+        if ($getShared) {
+            return static::getSharedInstance('organizationRoleService');
+        }
+
+        return new OrganizationRoleService();
     }
 
     public static function organizationSettingsService(
