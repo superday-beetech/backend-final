@@ -64,6 +64,34 @@ final class OrganizationAccessPolicyTest extends TestCase
         ], $builder->calls);
     }
 
+
+    public function testCrossOrganizationRequestIsRejected(): void
+    {
+        $this->expectException(\\Modules\\Core\\Exceptions\\OrganizationAccessDeniedException::class);
+
+        (new OrganizationAccessPolicy())->assertOrganization([
+            'organization' => ['id' => 17],
+        ], 18);
+    }
+
+    public function testUnitMustBeAvailableAndCurrentlySelected(): void
+    {
+        $policy = new OrganizationAccessPolicy();
+        $context = [
+            'organization' => ['id' => 17],
+            'unit' => ['id' => 29],
+            'available_units' => [
+                ['id' => 29],
+                ['id' => 30],
+            ],
+        ];
+
+        $policy->assertUnit($context, 29);
+
+        $this->expectException(\\Modules\\Core\\Exceptions\\OrganizationAccessDeniedException::class);
+        $policy->assertUnit($context, 30);
+    }
+
     public function testInvalidTableAliasIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);
