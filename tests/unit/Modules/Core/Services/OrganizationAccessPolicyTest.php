@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Modules\Core\Services;
 
 use InvalidArgumentException;
+use Modules\Core\Exceptions\OrganizationAccessDeniedException;
 use Modules\Core\Services\OrganizationAccessPolicy;
 use PHPUnit\Framework\TestCase;
 
@@ -67,7 +68,7 @@ final class OrganizationAccessPolicyTest extends TestCase
 
     public function testCrossOrganizationRequestIsRejected(): void
     {
-        $this->expectException(\Modules\Core\Exceptions\OrganizationAccessDeniedException::class);
+        $this->expectException(OrganizationAccessDeniedException::class);
 
         (new OrganizationAccessPolicy())->assertOrganization([
             'organization' => ['id' => 17],
@@ -88,7 +89,7 @@ final class OrganizationAccessPolicyTest extends TestCase
 
         $policy->assertUnit($context, 29);
 
-        $this->expectException(\Modules\Core\Exceptions\OrganizationAccessDeniedException::class);
+        $this->expectException(OrganizationAccessDeniedException::class);
         $policy->assertUnit($context, 30);
     }
 
