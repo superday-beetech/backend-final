@@ -176,3 +176,30 @@ Still open before price enforcement and tenant-isolation closure:
 - Add integration tests for item/header discount boundaries, tenant-crossing product IDs, customer-specific/general price fallback, and no-effective-price modes before enabling runtime price enforcement.
 
 This change is a scoped runtime improvement, not a production-readiness sign-off. It has not yet been executed against the local database or user workflows.
+
+## Update — Sales Order price policy and tenant boundary
+
+Implemented on `main` in commit `9c329436ca60de58d6e99c13c83936e892f707b9`:
+
+- Sales Order now resolves the effective Sales policy through `SalesPolicyConfigurationService::resolveCurrent()`, so global, organization, and unit settings apply to the active context. Discount limits and price mode no longer rely only on the static config defaults.
+- Sales Order uses `ProductPriceResolver` for the selected product, selling unit, entered quantity, customer type, and order date.
+- Customer type resolution uses the customer's canonical `customer_type_id` relationship when present, validates that the type is active and either global or owned by the current organization, and retains the legacy customer type label for matching existing `product_prices.customer_type` values. Legacy customer type text remains a compatibility fallback.
+- `price_mode=off`: do not resolve or compare reference prices.
+- `price_mode=warn`: accept the submitted price but log missing/mismatched reference prices.
+- `price_mode=enforce`: reject missing effective prices and submitted prices outside `price_tolerance`.
+- Effective price is evaluated at `order_date 00:00:00`; quantity is evaluated in the selected selling unit. Tax behavior is unchanged.
+
+Tenant boundary verified from the current model:
+
+- Sales Order, item, approval, customer, location, and inventory balance/reservation records are scoped to the authenticated organization and active organization unit.
+- The Master `products`, `product_units`, and `product_prices` repositories do not carry organization ownership columns. They currently function as shared catalog/master data, not tenant-owned records. Therefore the correct boundary is to validate operational customer/location and stock against the active tenant, while treating product/unit/price identity as shared master data. Adding a fabricated `organization_id` predicate to these tables would be incorrect.
+- Stock reservation is tenant-scoped by organization, organization unit, location, and product, and locks balance rows before allocation.
+
+Remaining verification before release:
+
+- Execute local integration scenarios for global and organization-specific customer types, customer-specific price fallback to general price, quantity tiers, effective-date boundaries, off/warn/enforce modes, and both discount limits.
+- Confirm the deployment's `product_prices.customer_type` values match the preserved customer type labels for historical price rows. If historical rows use codes instead of labels, add a controlled compatibility mapping; do not rewrite price history implicitly.
+- Confirm the intended business timezone for `order_date 00:00:00` against the configured organization timezone and stored `valid_from` convention.
+- Verify the configured price tolerance and discount settings in the actual settings database. No local database or user workflow execution has been performed in this session.
+
+This closes the code integration for current shared-catalog semantics, but is not a production-readiness sign-off. Tax remains deliberately unchanged.
