@@ -23,11 +23,13 @@ class UserGroupsController extends ApiController
      */
     public function getIndex()
     {
-        /*
-        if (! $this->authorizePermission('rbac.user-groups.view')) {
-            return $this->response;
+        if (! $this->requirePermission('rbac.user-groups.view')) {
+            return $this->apiFail(
+                'FORBIDDEN',
+                'Anda tidak memiliki izin untuk melihat pengelompokan pengguna.',
+                403
+            );
         }
-        */
 
         try {
             $userId = filter_var(
@@ -73,6 +75,14 @@ class UserGroupsController extends ApiController
      */
     public function update($id = null)
     {
+        if (! $this->requirePermission('rbac.user-groups.update')) {
+            return $this->apiFail(
+                'FORBIDDEN',
+                'Anda tidak memiliki izin untuk mengubah group pengguna.',
+                403
+            );
+        }
+
         $userId = filter_var($id, FILTER_VALIDATE_INT);
 
         if ($userId === false || $userId === null || $userId < 1) {
@@ -121,5 +131,15 @@ class UserGroupsController extends ApiController
                 500
             );
         }
+    }
+
+    /**
+     * Permission berasal dari Shield; group name tidak menjadi bypass.
+     */
+    private function requirePermission(string $permission): bool
+    {
+        $user = service('authResolver')->getAuthenticatedUser();
+
+        return $user !== null && $user->can($permission);
     }
 }
