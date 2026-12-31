@@ -121,3 +121,86 @@ Pembacaan langsung batch berikut dilakukan pada `main`. Catatan ini memperluas d
 - Accounting default account mapping is code-seeded into organization chart data; the matrix must not imply that account codes are safe global settings.
 - Master code prefix values are hardcoded in a generator and are a genuine configuration candidate, but the schema and historical code compatibility must be checked before defining keys.
 
+
+
+## 9. Disposition lanjutan — seluruh 142 kandidat Service backend
+
+Setiap path pada daftar cakupan 142 file di `CONFIGURATION-INVENTORY.md` telah dibuka dari `main` dan diberi disposition awal. Disposition berarti klasifikasi atas implementasi yang terlihat; bukan berarti seluruh pemanggil eksternal dan semua jalur runtime sudah diuji.
+
+### 9A. Platform, Auth, RBAC, RouteRegistry, API, Recovery
+
+| File / kelompok | Temuan dan consumer | Disposition |
+|---|---|---|
+| `app/Config/Services.php`, `modules/Auth/Config/Services.php` | Dependency/service factories, repository wiring, config binding | Wiring teknis; code-owned. |
+| `app/Services/Api/ApiDataFilter.php`, `ApiPagination.php`, `ApiQueryBuilder.php`, `ApiQueryParams.php`, `ApiRequest.php`, `ApiResource.php`, `ApiTransaction.php`, `ApiValidator.php` | Pagination default (page/per-page), allowed sort/filter, parsing, response shape, transaction wrapper | API contract dan safety limits. Pagination defaults boleh menjadi platform-level API preference hanya bila ada kebutuhan lintas modul; tidak menjadi setting domain. Allowlist/validation/transaction tetap kode. |
+| `app/Services/AccessControlService.php`, `AuthorizationService.php` | Permission checks; development/testing relaxable environments; permission cache | Authorization dan environment safety invariants; jangan konfigurasi tenant. |
+| `DeveloperRecoveryAuditService.php`, `DeveloperRecoveryService.php`, `DeveloperRecoverySessionService.php`, `DeveloperRecoveryTotpService.php` | Allowed audit event/outcome, recovery duration 30 menit, TOTP/session/revocation | Recovery security controls. Durasi recovery adalah security policy, bukan tenant preference; perubahan harus melalui security review, bukan Settings UI. |
+| `MenuRouteBridge.php`, `PermissionHealthCheckService.php`, `RouteRegistryAccessService.php`, `ModuleScannerService.php`, `RouteRegistryService.php` | Menu-route mapping, route allowed/routable flags, permission discovery and registry status | DB route/permission registry + authorization invariant. Module scan/permission allowlist tidak boleh menjadi user-editable general setting. |
+| `AuthService.php`, `AuthenticationService.php`, `TokenAuthenticationService.php`, `WebAuthenticationService.php`, `UserService.php` | Authentication/token lifecycle, auth actions from Shield setting, device label, profile formatting | Authentication and token security remain code/config owned; profile/device data is user/device data. Do not infer configurable session TTL without checking Shield config and token schema. |
+| `GroupPermissionService.php`, `GroupService.php`, `PermissionService.php`, `PermissionSyncService.php`, `RbacService.php`, `UserGroupService.php`, `UserPermissionService.php` | Group/permission CRUD, superadmin protected role, permission sync and membership | RBAC master data and protected invariants. Permission catalog must be API/DB driven; no static generic settings. |
+| `IntegrationApiKeyService.php`, `IntegrationApiLogService.php`, `IntegrationApiScopeService.php` | API key prefix `acn_live_`, random bytes, client/scope/log persistence | Prefix/entropy and key secrecy are security invariants; clients and scopes are DB/RBAC master data. Log retention is not established by the inspected service and needs migration/cleanup consumer tracing before any key. |
+| `AuditLogService.php` (Backend/Core) | Audit event persistence | Audit integrity and retention policy need database/cleanup job evidence; no setting inferred from logger service. |
+
+### 9B. Core, Storage, Notifications, Master, Pharmacy
+
+| File / kelompok | Temuan dan consumer | Disposition |
+|---|---|---|
+| `OrganizationContextResolver.php`, `OrganizationContextService.php`, `OrganizationMembershipService.php`, `OrganizationService.php`, `OrganizationUnitTypeService.php` | Tenant context headers/session/token, active memberships, default org/unit, unit type status | Tenant ownership and context isolation are invariants; organization/unit/type are master data. Header names are API contract, not user settings. |
+| `OrganizationSettingsService.php` | Registry-backed metadata whitelist, scope and field validation | Registry contract and authorization invariant. Existing `tbl_settings` storage remains tenant override; do not duplicate global values here. |
+| `DocumentNumberService.php` | Prefix/format from `document_number_types`, counter row lock, max sequence 999999 | Prefix/format is document-number master data; counter/locking/uniqueness are code + DB invariants. |
+| `NotificationService.php` | Pagination and notification read/unread behavior | API default and notification data; no business setting candidate from this service. Delivery channel/preferences require separate notification configuration model if later needed. |
+| Storage drivers, `StorageManager.php`, `StorageFacade.php`, `StorageService.php` | Default driver `local`, local/public adapters, storage purpose and visibility | Driver and disk/root belong deployment configuration, not tenant settings. Public/private is per-file data/security. |
+| `FileHandler.php`, `ImageHandler.php`, `ImageVariantService.php`, `StorageValidationService.php`, `StorageMetadataService.php`, `StorageFileMetadata.php`, `StorageFileRelation.php`, `UserProfilePhotoService.php` | MIME allowlists, image max 10 MiB, 40 MP, product image max 2 MiB (Master service), output variants, metadata/purpose | MIME/pixel/file size limits are security/resource-safety invariants; only expose if a separately reviewed deployment-level upload policy is required. File purpose/visibility are domain data. |
+| `MasterCodeGeneratorService.php` | Supplier/customer prefix `SUP`/`CUS`, organization code and sequence | Candidate for a master code pattern UI only if backed by master code schema and compatibility rules; not yet promoted to key. |
+| `ProductPriceResolver.php`, `ProductPriceService.php`, `ProductUnitService.php`, `ProductAttributeService.php`, `ProductCatalogService.php` | Price resolution by customer/quantity/validity; quantity conversion; attributes/categories/units | Price and unit rules/data are master data; precision, validation and deterministic price priority are code invariants. |
+| `ProductImageService.php` | 2 MiB and JPEG/PNG/WebP restrictions | Upload safety invariants; align with shared storage upload validation only after confirming actual route path. |
+| Master/Pharmacy `DashboardService.php`, `PharmacyInventoryAnalysisService.php`, `ReportService.php` | Reporting date/status filters, query pagination, SQL-derived measures | Report filters and aggregates are query/API behavior; not configuration keys. |
+| `PharmacyOperatingModeService.php` | Domain table stores mode/service/review flags; mode options and labels hardcoded in normalize | Domain configuration remains in `pharmacy_operating_settings`; options/labels should be metadata/API contract. Verify review flag is enforced by actual prescription/dispensing consumers. |
+| `PharmacyReplenishmentService.php` | Default lead time 7 days, target cover 30 days, clamped ranges 0–180 and 1–365 | Operational replenishment planning candidate; establish whether persisted replenishment settings exist and whether these defaults are per unit before defining keys. |
+| `PrescriptionService.php` | Prescription lifecycle, event statuses and validation | Clinical/workflow lifecycle is code-owned; statuses are not free settings. Review policy flag enforcement remains an open consumer trace. |
+
+### 9C. Inventory, Procurement, Distribution, Returns, Finance, Accounting
+
+| File / kelompok | Temuan dan consumer | Disposition |
+|---|---|---|
+| Inventory `InventoryAdjustmentService.php`, `InventoryBalanceService.php`, `InventoryScopeService.php`, `InventoryService.php`, `InventoryServiceRefactor.php`, `InventoryLocationService.php`, `StockOpnameService.php`, `ProductRecallService.php`, `InventoryMovementQueryService.php`, `InventoryQueryService.php`, `GoodsReceiptPostingService.php`, `InventoryIssueStrategyResolver.php`, `InventoryTenantContext.php`, `InventoryValidationHelpers.php`, `InventoryTransferService.php` | Consumers of resolved inventory policy, batch/location scopes, stock movements, expiry, recall, FIFO/FEFO/weighted-average, quantity precision | Existing Inventory Registry keys are the policy source. Scope, posting, stock ledger, transaction locking, arithmetic and lifecycle remain invariants. Location/batch/recall are domain data. |
+| `ProcurementService.php`, `PurchaseInvoiceService.php` | PO/GR/PI workflows, discount policy, quantity/money scale 3/2, max invoice items 200, invoice source and posting | Existing Procurement discount keys cover only discount limits. Precision, line-count safety, GR eligibility, AP/GRNI, posting and approval lifecycle remain code invariants. Purchase mode/workflow steps require persisted workflow/domain contract, not assumed keys. |
+| `PurchaseOrderWorkflowDutyPolicy.php` | Requester/approver/reviewer separation for configured workflows | Non-bypassable SoD invariant; workflow stages/permission assignments are workflow domain data. |
+| `DistributionService.php`, `DeliveryService.php`, `SalesFulfillmentDeliveryService.php` | Distribution order number mode, delivery/fulfillment status, inventory/accounting integration boundaries | Number mode is request contract; statuses/lifecycle/posting remain code. Carrier/transport options, if required, should be master data. |
+| `ReturnsService.php`, `PurchaseReturnSettlement.php` | Return source eligibility, posted quantities, GRNI/AP settlement, inventory and finance effects | Return reason is potential master data; eligibility, prorating, stock and settlement are transaction invariants. |
+| `FinanceService.php`, `financeServiceBuatanSayaCobaCek.php` | Payment, cash transfer, expense, allocations, status and account references | Active file is `FinanceService.php`; legacy/experimental duplicate `financeServiceBuatanSayaCobaCek.php` must be treated as cleanup candidate, not as a second policy source. Payment methods/accounts are finance master data. Allocation/ledger/status remain invariants. |
+| `AccountingService.php` | Account types/default mapping seeds, money scale 2, journal and trial balance | Chart of accounts/mappings are organization accounting data; default mappings are bootstrap seed only. Debit-credit balance, period locks and journal posting remain code invariants. |
+
+### 9D. Sales — all service layers
+
+| File / kelompok | Temuan dan consumer | Disposition |
+|---|---|---|
+| `SalesServiceFactory.php`, `DraftCreator.php`, `DraftUpdater.php`, `SaleItemPreparer.php`, `PricePolicyApplier.php`, `DiscountPolicy.php` | Sales policy is injected for price mode and discount limits; draft item limit 200 and quantity bounds | Existing Sales Registry keys are consumed in draft pricing/discount. Item count/quantity bounds are safety invariants unless product requirements justify a separately bounded policy. |
+| `SaleHeaderLocker.php`, `SaleDetailQuery.php`, `SaleListQuery.php` | Read scope and cashier/unit access filtering | Read scope may be an operational policy; permission, cashier isolation and tenant ownership remain authorization invariants. |
+| `TaxResolver.php` | `client` accepts client tax amount; `server` computes from configured rate | High-risk current behavior. Registry key exists but client-supplied tax is not server-authoritative. Requires separate policy/implementation decision before production; not changed in inventory. |
+| `SalePoster.php`, `PaymentRecorder.php`, `PaymentStatusResolver.php`, `SettlementResolver.php`, `PostingIntegrityChecker.php` | Payment method allowlists, settlement modes, payment allocation, stock and accounting checks | Payment method should be active finance/payment master data; settlement states and posting guards are lifecycle/integrity invariants. |
+| `AdditionalChargeService.php` | Max 20 charges and type allowlist (donation/shipping/packaging/service/other) | Charge type candidate for charge master/API metadata; max count is resource/input safety bound. Do not create a key until backend and frontend consumers use a single authoritative list. |
+| `SaleNumberService.php`, `SaleMaintenanceService.php`, `NumberGenerator.php` | Reservation max attempts 20/3, number max length 50, policy TTL and cleanup batches | Reservation TTL is existing Sales policy; retries, uniqueness, locking and number safety remain code. |
+| `DateNormalizer.php`, `SaleClock.php`, `SaleValidator.php`, `SaleHashNormalizer.php`, `IdempotencyService.php`, `TransactionManager.php`, `SaleLogger.php` | Date formats/horizon, numeric bounds, hash normalization, tenant-scoped idempotency, transaction handling | Technical contract and integrity invariants; retention/sync policy only when explicitly exposed by existing Sales policy and cleanup path. |
+| `CashierShiftService.php` | Shift state, expected cash and reconciliation | Shift lifecycle and cash arithmetic remain invariants; payment accounts/methods are master data. |
+| `SalesOrderService.php`, `SalesFulfillmentService.php`, `SalesInvoiceService.php`, `SalesService.php` | Separate SO, fulfillment, invoice and direct sale flows | Must verify policy propagation across indirect SO/fulfillment/invoice path before claiming the six Sales keys govern every Sales flow. This remains a specific coverage gap, not a new key. |
+| `StockAllocator.php` | Inventory policy and batch locking/chunk size 20 | Issue strategy is inherited from Inventory policy; lock chunk/epsilon are code-level technical constants. |
+| `CustomerResolver.php`, `SaleItemPersister.php`, `SaleUnitLoader.php`, `BranchContextResolver.php` | Customer resolution, persistence, units and tenant/branch context | Master data and context/transaction contracts; no generic setting inferred. |
+
+### 9E. Additional candidates not promoted to keys
+
+| Candidate | Current hardcoded/data source | Required evidence before adding a key |
+|---|---|---|
+| API page-size default | API helper defaults | Product-level UX requirement, global endpoint compatibility, server maximum and consumer impact. |
+| Developer recovery duration | 30 minutes in recovery service | Security threat model and security owner approval; not tenant-editable. |
+| Replenishment lead time / cover days | Defaults 7 / 30 and bounded request filters | Existing persistence, per-unit ownership, UI/API and actual replenishment consumers. |
+| Supplier/customer code prefixes | `SUP` / `CUS` | Master code pattern storage, historical code collision/immutability and preview/sequence behavior. |
+| Additional charge types | Backend allowlist and frontend union | Single master/API list, migration of existing transaction values and validation on all sales paths. |
+| Upload file/image limits | Storage and product image services | Shared upload contract, deployment policy and security review; do not weaken limits through tenant setting. |
+| Email transport settings | Global `settings` rows; password secret | Verify secret masking, encryption/storage access, controller responses and logging before exposing editor. |
+
+## 10. Coverage declaration
+
+- Backend: all 142 paths in the current inventory list were fetched and inspected at least once. Findings are recorded in Sections 2, 3, 8 and 9. This is a static file-level disposition, not end-to-end proof that every consumer call path is covered.
+- Known unresolved consumer traces: Pharmacy pharmacist-review and service-enable flags; Sales policy propagation into indirect Sales Orders/fulfillment/invoice; email secret lifecycle; payment-method/charge master source; replenishment settings persistence.
+- No runtime source file, migration or API behavior was modified during this continuation.
