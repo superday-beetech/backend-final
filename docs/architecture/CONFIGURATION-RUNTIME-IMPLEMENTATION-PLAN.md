@@ -187,7 +187,7 @@ Implemented on `main` in commit `9c329436ca60de58d6e99c13c83936e892f707b9`:
 - `price_mode=off`: do not resolve or compare reference prices.
 - `price_mode=warn`: accept the submitted price but log missing/mismatched reference prices.
 - `price_mode=enforce`: reject missing effective prices and submitted prices outside `price_tolerance`.
-- Effective price is evaluated at `order_date 00:00:00`; quantity is evaluated in the selected selling unit. Tax behavior is unchanged.
+- Effective price is evaluated at the actual creation timestamp when `order_date` is today. For a backdated or future date, the current date-only Sales Order contract uses `order_date 23:59:59` as the end-of-day convention. Quantity is evaluated in the selected selling unit. This is a compatibility convention; an explicit order timestamp is still preferable for exact historical/future price selection. Tax behavior is unchanged.
 
 Tenant boundary verified from the current model:
 
