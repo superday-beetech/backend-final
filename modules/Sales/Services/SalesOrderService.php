@@ -7,6 +7,8 @@ namespace Modules\Sales\Services;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
+use Modules\Sales\Config\SalesPolicy;
+use Modules\Sales\Services\Pricing\DiscountPolicy;
 use RuntimeException;
 use Throwable;
 
@@ -130,6 +132,8 @@ final class SalesOrderService
         }
 
         $now = date('Y-m-d H:i:s');
+        $salesPolicy = config(SalesPolicy::class);
+        $discountPolicy = new DiscountPolicy();
         if (!$this->db->transBegin()) {
             throw new RuntimeException('Gagal memulai transaksi Sales Order.');
         }
@@ -176,6 +180,12 @@ final class SalesOrderService
                 )) {
                     throw new \InvalidArgumentException('Faktor konversi satuan penjualan tidak valid untuk produk: ' . $productId);
                 }
+                $discountPolicy->assertWithin(
+                    $discount,
+                    round($qty * $price, 2),
+                    (float) $salesPolicy->maxItemDiscountPercent,
+                    'Diskon item produk ' . $productId
+                );
                 $line = round($qty * $price - $discount, 2);
                 $subtotal += $line;
                 $normalized[] = ['product_id'=>$productId,'unit_id'=>$unitId,'quantity'=>$qty,'unit_price'=>$price,'discount_amount'=>$discount,'subtotal'=>$line,'notes'=>$itemNotes,'created_at'=>$now,'updated_at'=>$now];
@@ -188,6 +198,12 @@ final class SalesOrderService
             $headerDiscount = round((float) $rawHeaderDiscount, 2);
             $tax = round((float) $rawTax, 2);
             if (!is_finite($headerDiscount) || !is_finite($tax) || $headerDiscount < 0 || $tax < 0 || $headerDiscount > $subtotal) throw new \InvalidArgumentException('Diskon atau pajak tidak valid.');
+            $discountPolicy->assertWithin(
+                $headerDiscount,
+                $subtotal,
+                (float) $salesPolicy->maxHeaderDiscountPercent,
+                'Diskon total Sales Order'
+            );
             $headerNotes = $data['notes'] ?? null;
             if ($headerNotes !== null && !is_string($headerNotes)) {
                 throw new \InvalidArgumentException('Catatan Sales Order harus berupa teks.');
