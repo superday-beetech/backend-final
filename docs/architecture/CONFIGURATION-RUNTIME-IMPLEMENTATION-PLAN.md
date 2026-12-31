@@ -32,22 +32,44 @@ The API controllers instantiate these services directly: `SalesOrderApiControlle
 
 `ProductPriceResolver` is an existing Master service backed by `ProductPriceRepository::findEffective()`. It is the first candidate for authoritative price resolution, but the implementation still needs to inspect its full input contract (customer type, quantity, date, organization/unit) and confirm the product fallback behavior before wiring it into Sales Order.
 
-### 2.3 Required target design
+### 2.3 Price resolver contract and implementation blockers
+
+The existing Master `ProductPriceResolver::resolve()` contract is:
+
+`resolve(productId, unitId, quantity, customerType, at)`.
+
+It resolves a row from `product_prices` using the effective date window, minimum quantity, and customer-specific price before general price. The repository returns `null` when no effective price exists. Important consequences for Sales integration:
+
+- Sales Order must pass the actual **sale unit ID** and quantity in that unit; passing base unit ID or stock-converted quantity would select the wrong tier.
+- The resolver requires a canonical customer type string. Sales Order currently loads the customer row but the service path does not normalize or pass a customer type to a price resolver. The customer schema/enum and normalization contract must be confirmed before wiring it in.
+- A missing effective price must be a deliberate policy outcome (reject under enforce, warn and retain client price under warn, retain legacy behavior under off); it must never silently become zero or an arbitrary product base price.
+- Price effective time should be the transaction/order date-time under an explicitly documented timezone rule, not a client-controlled arbitrary timestamp. The current SO order date is date-only, so the service needs a stable end-of-day/current-time convention approved for scheduled price boundaries.
+- The resolver signature does not accept organization ID. Before relying on it for SO, verify that product/unit IDs are tenant-scoped and cannot resolve a cross-tenant price row through manipulated IDs. The SO service currently validates product active state and sale-unit association but its product lookup is not visibly tenant-scoped; this must be closed as part of the same security review, not papered over by Settings.
+
+### 2.4 Tax and discount decision gate
+
+The current Sales policy defaults are `tax_mode=client` and `tax_rate_percent=0`; therefore switching tax mode to server without an authoritative tax configuration/account mapping would produce zero tax for existing tenants. Do not change the default or auto-migrate tenants to server mode until tax treatment, tax-inclusive/exclusive pricing, tax account mapping, and invoice journal posting are confirmed.
+
+The Sales Order create path currently accepts `tax_amount` and persists it without recording the rate, tax code, tax basis or calculation source. Fulfillment later allocates the stored order tax proportionally. This is insufficient provenance for a future tax-policy change. New transactions should eventually persist a server-derived tax snapshot (code/rate/basis/amount/source) or a referenced immutable tax version; the exact schema depends on the existing Accounting tax model. Existing transactions must remain readable and unchanged.
+
+Discount enforcement can be shared immediately in principle, but first confirm whether `max_item_discount_percent` is calculated against gross line value and `max_header_discount_percent` against post-item-discount subtotal. The current direct POS helper and SO calculation must use the same basis and rounding; avoid applying both limits against the same base by assumption.
+
+### 2.5 Required target design
 
 **One shared server-side policy application boundary** must be used by both direct sale and Sales Order creation. The policy service should resolve the active organization/unit once per transaction request and provide:
 
-- Price policy: resolve the applicable product/customer/unit price from the existing Master price source. Under `enforce`, submitted unit price is a display/reference value only and must match or be replaced by the authoritative resolved price. Under `warn`, preserve the accepted value but return a structured warning and record the resolved reference; under `off`, retain legacy behavior. Do not let a client select the mode.
+- Price policy: resolve the applicable product/customer/unit price from the existing Master price source. (continued) Under `enforce`, submitted unit price is a display/reference value only and must match or be replaced by the authoritative resolved price. Under `warn`, preserve the accepted value but return a structured warning and record the resolved reference; under `off`, retain legacy behavior. Do not let a client select the mode.
 - Discount policy: validate each line discount and header discount against the same configured ceilings and the same rounding convention as direct sale. Apply at SO create/update and any other path that accepts new monetary input. Fulfillment must only allocate the already-approved persisted discount; it must not re-authorize or recalculate it.
 - Tax policy: production-safe default should be server-calculated from a server-owned tax basis/rate. Client-supplied tax must not be trusted merely because `tax_mode=client` is configured. Before changing existing behavior, inspect current tax master/accounting requirements and provide an explicit compatibility path for existing transactions. Never silently rewrite posted history.
 - Date policy: determine whether `sale_date_max_age_hours` is a direct-sale/offline synchronization rule only or also applies to SO order date. Do not apply a sale-date limit to requested delivery date.
 
-### 2.4 Proposed service boundary
+### 2.6 Proposed service boundary
 
 Introduce a small shared policy application component (name to be finalized against existing namespaces) that accepts normalized transaction input and resolved product/customer context, then returns normalized price, discount and tax values plus warnings. It must not open/commit transactions and must not persist records. Callers own their existing transaction boundaries.
 
 Avoid copying policy logic into `SalesOrderService`. Reuse the existing `DiscountPolicy`, `TaxResolver` where semantics fit, and existing Master price resolver rather than building parallel algorithms. If the existing price applier is tightly coupled to POS draft DTOs, extract a shared pure policy service and keep a compatibility adapter for POS.
 
-### 2.5 Compatibility and data safety
+### 2.7 Compatibility and data safety
 
 - Existing posted Sales and invoices are immutable historical facts.
 - Draft SOs created before rollout need an explicit rule: preserve stored amounts, or require a user-triggered reprice/revalidation before approval. Do not silently mutate them during read/list.
@@ -55,7 +77,7 @@ Avoid copying policy logic into `SalesOrderService`. Reuse the existing `Discoun
 - Repricing must revalidate stock reservation and fulfillment totals only where the user explicitly revises an eligible draft.
 - A policy change must not cause a retry to create duplicate invoices or payment allocations.
 
-### 2.6 Acceptance tests (must be covered before declaring this slice complete)
+### 2.8 Acceptance tests (must be covered before declaring this slice complete)
 
 1. Direct sale and SO with the same product/customer/unit resolve the same effective price under `enforce`.
 2. A client changes `unit_price` after loading the form: server rejects or replaces it according to policy; no client bypass.
