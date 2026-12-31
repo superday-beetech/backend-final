@@ -9,6 +9,7 @@ use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Services\OrganizationContextService;
 use Modules\Sales\Config\SalesPolicy;
 use Modules\Sales\Services\Pricing\DiscountPolicy;
+use Modules\Master\Services\ProductPriceResolver;
 use RuntimeException;
 use Throwable;
 
@@ -114,6 +115,25 @@ final class SalesOrderService
             ->groupStart()->where('organization_id', null)->orWhere('organization_id', $t['organization_id'])->groupEnd()
             ->get()->getRowArray();
         if (!$customer) throw new \InvalidArgumentException('Pelanggan tidak ditemukan, tidak aktif, atau bukan milik organisasi aktif.');
+        $customerType = null;
+        if ((int) ($customer['customer_type_id'] ?? 0) > 0) {
+            $customerTypeRow = $this->db->table('customer_types')
+                ->where('id', (int) $customer['customer_type_id'])
+                ->where('is_active', 1)
+                ->groupStart()
+                    ->where('organization_id', null)
+                    ->orWhere('organization_id', $t['organization_id'])
+                ->groupEnd()
+                ->get()->getRowArray();
+            if (!$customerTypeRow) {
+                throw new \InvalidArgumentException('Jenis pelanggan tidak aktif atau bukan milik organisasi aktif.');
+            }
+            // Product prices historically store customer_type labels, not IDs/codes.
+            $customerType = trim((string) ($customer['customer_type'] ?? $customerTypeRow['name'] ?? ''));
+        } elseif (trim((string) ($customer['customer_type'] ?? '')) !== '') {
+            $customerType = trim((string) $customer['customer_type']);
+        }
+        if ($customerType === '') $customerType = null;
         $location = $this->db->table('inventory_locations')
             ->where('id', $locationId)->where('organization_id', $t['organization_id'])
             ->where('organization_unit_id', $t['organization_unit_id'])->where('is_active', 1)->get()->getRowArray();
@@ -132,8 +152,9 @@ final class SalesOrderService
         }
 
         $now = date('Y-m-d H:i:s');
-        $salesPolicy = config(SalesPolicy::class);
+        $salesPolicy = (new SalesPolicyConfigurationService($this->db))->resolveCurrent(config(SalesPolicy::class));
         $discountPolicy = new DiscountPolicy();
+        $priceResolver = new ProductPriceResolver();
         if (!$this->db->transBegin()) {
             throw new RuntimeException('Gagal memulai transaksi Sales Order.');
         }
@@ -167,6 +188,46 @@ final class SalesOrderService
                 }
                 $product = $this->db->table('products')->where('id', $productId)->where('is_active', 1)->get()->getRowArray();
                 if (!$product) throw new \InvalidArgumentException('Produk tidak ditemukan atau tidak aktif: ' . $productId);
+                $priceMode = strtolower(trim((string) $salesPolicy->priceMode));
+                if (!in_array($priceMode, ['off', 'warn', 'enforce'], true)) {
+                    throw new RuntimeException('Mode validasi harga Sales tidak valid.');
+                }
+                if ($priceMode !== 'off') {
+                    $effectiveAt = $orderDate . ' 00:00:00';
+                    $referencePrice = $priceResolver->resolve(
+                        $productId,
+                        $unitId,
+                        number_format($qty, 3, '.', ''),
+                        $customerType,
+                        $effectiveAt
+                    );
+                    if ($referencePrice === null) {
+                        if ($priceMode === 'enforce') {
+                            throw new \InvalidArgumentException(
+                                'Tidak ditemukan harga jual yang berlaku untuk produk ' . $productId
+                                . ' pada tanggal pesanan dan satuan yang dipilih.'
+                            );
+                        }
+                        log_message('warning', '[Sales Order] Tidak ada harga referensi efektif untuk produk {product_id}, unit {unit_id}, tanggal {order_date}.', [
+                            'product_id' => $productId,
+                            'unit_id' => $unitId,
+                            'order_date' => $orderDate,
+                        ]);
+                    } else {
+                        $expectedPrice = round((float) $referencePrice['price'], 2);
+                        if (abs($price - $expectedPrice) > (float) $salesPolicy->priceTolerance) {
+                            if ($priceMode === 'enforce') {
+                                throw new \InvalidArgumentException(
+                                    'Harga produk ' . $productId . ' tidak sesuai harga referensi yang berlaku ('
+                                    . number_format($expectedPrice, 2, '.', '') . ').'
+                                );
+                            }
+                            log_message('warning', '[Sales Order] Harga klien berbeda dari harga referensi untuk produk {product_id}.', [
+                                'product_id' => $productId,
+                            ]);
+                        }
+                    }
+                }
                 $productUnit = $this->db->table('product_units')->where('product_id', $productId)
                     ->where('unit_id', $unitId)->where('is_active', 1)->where('is_sale_unit', 1)
                     ->get()->getRowArray();
