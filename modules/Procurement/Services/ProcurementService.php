@@ -10,7 +10,6 @@ use DateTime;
 use DateTimeImmutable;
 use Modules\Core\Config\DatabaseConnect;
 use Modules\Core\Exceptions\DomainException;
-use Modules\Core\Services\OrganizationContextService;
 use Modules\Core\Services\Notifications\NotificationService;
 use Modules\Master\Models\ProductModel;
 use Modules\Master\Models\SupplierModel;
@@ -92,7 +91,7 @@ class ProcurementService
             return $this->tenantContext;
         }
 
-        $context = (new OrganizationContextService())->getCurrentContext($this->currentUserId());
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true));
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
 
@@ -111,8 +110,7 @@ class ProcurementService
     {
         $tenant = $this->currentTenant();
 
-        $context = (new OrganizationContextService())
-            ->getCurrentContext($this->currentUserId());
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true));
 
         $locationCode = strtoupper(trim(
             (string) ($context['unit']['code'] ?? '')
@@ -141,8 +139,7 @@ class ProcurementService
     public function previewPurchaseNumber(): string
     {
         $tenant = $this->currentTenant();
-        $context = (new OrganizationContextService())
-            ->getCurrentContext($this->currentUserId());
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true));
 
         $locationCode = strtoupper(trim(
             (string) ($context['unit']['code'] ?? '')
@@ -208,8 +205,7 @@ class ProcurementService
         return $this->transactional(function () use ($data, $tenant, $userId): int {
             $orderNumber = $data['order_number'];
 
-            $context = (new OrganizationContextService())
-                ->getCurrentContext($userId);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
 
             $locationCode = strtoupper(trim(
                 (string) ($context['unit']['code'] ?? '')
@@ -1280,8 +1276,7 @@ class ProcurementService
             }
 
             if ($data['number_mode'] === 'auto') {
-                $context = (new OrganizationContextService())
-                    ->getCurrentContext($this->currentUserId());
+                $context = service('organizationAccessPolicy')->requireCurrentContext(true));
 
                 $locationCode = strtoupper(trim(
                     (string) ($context['unit']['code'] ?? '')
