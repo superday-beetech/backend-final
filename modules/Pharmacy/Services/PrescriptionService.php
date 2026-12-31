@@ -46,7 +46,7 @@ class PrescriptionService
         ]);
     }
 
-    private function context(): array
+    private function context(bool $requirePatientService = false): array
     {
         $user = service('authResolver')->getAuthenticatedUser();
         $userId = (int) ($user?->id ?? 0);
@@ -62,7 +62,7 @@ class PrescriptionService
         }
 
         $settings = (new PharmacyOperatingModeService())->getSettings();
-        if (!$settings['patient_service_enabled']) {
+        if ($requirePatientService && !$settings['patient_service_enabled']) {
             throw new InvalidArgumentException('Layanan pasien belum diaktifkan pada pengaturan unit farmasi.');
         }
 
@@ -243,7 +243,7 @@ class PrescriptionService
 
     public function create(array $input): array
     {
-        [$orgId, $unitId, $userId] = $this->context();
+        [$orgId, $unitId, $userId] = $this->context(true);
         $items = $input['items'] ?? null;
         if (!is_array($items) || $items === []) {
             throw new InvalidArgumentException('Resep wajib memiliki minimal satu item obat.');
@@ -378,7 +378,7 @@ class PrescriptionService
 
     public function review(int $id, array $input): array
     {
-        [$orgId, $unitId, $userId, $settings] = $this->context();
+        [$orgId, $unitId, $userId, $settings] = $this->context(true);
         $status = strtolower(trim((string) ($input['decision'] ?? '')));
         if (!in_array($status, ['reviewed', 'rejected'], true)) {
             throw new InvalidArgumentException('Keputusan pemeriksaan harus reviewed atau rejected.');
@@ -421,7 +421,7 @@ class PrescriptionService
 
     public function attachPostedSale(int $id, int $saleId): array
     {
-        [$orgId, $unitId, $userId] = $this->context();
+        [$orgId, $unitId, $userId] = $this->context(true);
         $prescription = $this->db->table('prescriptions')->where('id', $id)
             ->where('organization_id', $orgId)->where('organization_unit_id', $unitId)
             ->get()->getRowArray();
