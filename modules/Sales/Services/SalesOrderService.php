@@ -37,7 +37,7 @@ final class SalesOrderService
             throw new RuntimeException('Autentikasi diperlukan.');
         }
 
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
         if ($organizationId < 1 || $unitId < 1) {
