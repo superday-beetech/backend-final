@@ -36,7 +36,7 @@ class FinanceService
             throw new RuntimeException('User tidak terautentikasi.');
         }
 
-        $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
 
@@ -137,7 +137,7 @@ class FinanceService
                 throw new RuntimeException('Supplier tidak ditemukan pada organisasi aktif.');
             }
 
-            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
@@ -476,7 +476,7 @@ class FinanceService
                 throw new RuntimeException('Supplier tidak ditemukan pada organisasi aktif.');
             }
 
-            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
@@ -833,7 +833,7 @@ class FinanceService
             if ($cashierShiftId !== null) {
                 (new CashierShiftService($this->db))->requireActive($userId, $cashierShiftId);
             }
-            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
@@ -1160,7 +1160,7 @@ class FinanceService
             throw new RuntimeException('Gagal memulai transaksi keuangan.');
         }
         try {
-            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
@@ -1330,7 +1330,7 @@ class FinanceService
             if ($cashierShiftId !== null) {
                 (new CashierShiftService($this->db))->requireActive($userId, $cashierShiftId);
             }
-            $context = service('organizationAccessPolicy')->requireCurrentContext(true);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
