@@ -117,13 +117,16 @@ final class SalesOrderService
         if (!$customer) throw new \InvalidArgumentException('Pelanggan tidak ditemukan, tidak aktif, atau bukan milik organisasi aktif.');
         $customerType = null;
         if ((int) ($customer['customer_type_id'] ?? 0) > 0) {
-            $customerTypeRow = $this->db->table('customer_types')
+            $customerOwnerId = (int) ($customer['organization_id'] ?? 0);
+            $customerTypeQuery = $this->db->table('customer_types')
                 ->where('id', (int) $customer['customer_type_id'])
                 ->where('is_active', 1)
                 ->groupStart()
-                    ->where('organization_id', null)
-                    ->orWhere('organization_id', $t['organization_id'])
-                ->groupEnd()
+                    ->where('organization_id', null);
+            if ($customerOwnerId > 0) {
+                $customerTypeQuery->orWhere('organization_id', $customerOwnerId);
+            }
+            $customerTypeRow = $customerTypeQuery->groupEnd()
                 ->get()->getRowArray();
             if (!$customerTypeRow) {
                 throw new \InvalidArgumentException('Jenis pelanggan tidak aktif atau bukan milik organisasi aktif.');
