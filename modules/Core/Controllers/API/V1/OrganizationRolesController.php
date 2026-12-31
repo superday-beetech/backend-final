@@ -13,7 +13,6 @@ final class OrganizationRolesController extends ApiController
 {
     public function index(): ResponseInterface
     {
-        if ($denied = $this->denyUnlessPermission('core.organization-memberships.view')) return $denied;
         $context = $this->currentContext();
         if ($context instanceof ResponseInterface) return $context;
 
@@ -26,7 +25,6 @@ final class OrganizationRolesController extends ApiController
 
     public function permissions(): ResponseInterface
     {
-        if ($denied = $this->denyUnlessPermission('core.organization-memberships.view')) return $denied;
         $context = $this->currentContext();
         if ($context instanceof ResponseInterface) return $context;
 
@@ -42,7 +40,6 @@ final class OrganizationRolesController extends ApiController
 
     public function create(): ResponseInterface
     {
-        if ($denied = $this->denyUnlessPermission('core.organization-memberships.create')) return $denied;
         $context = $this->currentContext();
         if ($context instanceof ResponseInterface) return $context;
         $data = $this->getRequestData();
@@ -63,7 +60,6 @@ final class OrganizationRolesController extends ApiController
 
     public function updatePermissions($id = null): ResponseInterface
     {
-        if ($denied = $this->denyUnlessPermission('core.organization-memberships.update')) return $denied;
         $context = $this->currentContext();
         if ($context instanceof ResponseInterface) return $context;
         $roleId = $this->positiveId($id);
@@ -86,7 +82,6 @@ final class OrganizationRolesController extends ApiController
 
     public function assignMembership($id = null): ResponseInterface
     {
-        if ($denied = $this->denyUnlessPermission('core.organization-memberships.update')) return $denied;
         $context = $this->currentContext();
         if ($context instanceof ResponseInterface) return $context;
         $membershipId = $this->positiveId($id);
@@ -113,7 +108,15 @@ final class OrganizationRolesController extends ApiController
         if ($user === null) return $this->apiFail('UNAUTHENTICATED', 'Silakan login kembali.', 401);
 
         try {
-            return service('organizationAccessPolicy')->requireCurrentContext(false, (int) $user->id);
+            $context = service('organizationAccessPolicy')->requireCurrentContext(false, (int) $user->id);
+            $membershipRole = strtolower(trim((string) ($context['membership']['role'] ?? '')));
+            $isPlatformSuperadmin = service('accessControl')->isSuperadmin((int) $user->id);
+
+            if (!$isPlatformSuperadmin && !in_array($membershipRole, ['owner', 'admin'], true)) {
+                return $this->apiFail('FORBIDDEN', 'Hanya owner atau admin organisasi yang dapat mengelola role dan permission.', 403);
+            }
+
+            return $context;
         } catch (Throwable $e) {
             return $this->apiFail('ORGANIZATION_CONTEXT_REQUIRED', 'Pilih organisasi aktif terlebih dahulu.', 409);
         }
