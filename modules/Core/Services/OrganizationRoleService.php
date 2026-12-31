@@ -164,6 +164,22 @@ final class OrganizationRoleService
         return array_keys($names);
     }
 
+    /** @return list<int> */
+    public function getMembershipRoleIds(int $organizationId, int $membershipId): array
+    {
+        if ($organizationId < 1 || $membershipId < 1) {
+            return [];
+        }
+        return array_map('intval', array_column(
+            $this->db->table('core_organization_membership_roles')
+                ->select('role_id')
+                ->where('organization_id', $organizationId)
+                ->where('membership_id', $membershipId)
+                ->get()->getResultArray(),
+            'role_id'
+        ));
+    }
+
     public function listRolePermissions(int $organizationId, int $roleId): array
     {
         $this->assertRole($organizationId, $roleId);
