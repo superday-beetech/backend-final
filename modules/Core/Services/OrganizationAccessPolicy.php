@@ -16,7 +16,6 @@ final class OrganizationAccessPolicy
     public function __construct(
         private ?OrganizationContextInterface $contexts = null
     ) {
-        $this->contexts ??= service('organizationContext');
     }
 
     /** @return array<string, mixed> */
@@ -29,7 +28,8 @@ final class OrganizationAccessPolicy
             throw new OrganizationAccessDeniedException('Autentikasi diperlukan.');
         }
 
-        $context = $this->contexts->getCurrentContext($userId);
+        $context = ($this->contexts ?? service('organizationContext'))
+            ->getCurrentContext($userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
 
