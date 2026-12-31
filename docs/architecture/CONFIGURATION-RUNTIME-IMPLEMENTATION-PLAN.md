@@ -203,3 +203,21 @@ Remaining verification before release:
 - Verify the configured price tolerance and discount settings in the actual settings database. No local database or user workflow execution has been performed in this session.
 
 This closes the code integration for current shared-catalog semantics, but is not a production-readiness sign-off. Tax remains deliberately unchanged.
+
+
+## Runtime integration update — pharmacy prescription controls
+
+Implemented on `main`:
+
+- Prescription read/list/detail operations remain available when patient service is disabled. This preserves historical visibility and reporting while blocking new patient-service mutations.
+- Prescription creation, review, and dispensing still require patient service to be enabled for the active organization unit.
+- `require_pharmacist_review` is now consumed by the dispensing path:
+  - enabled: only a `reviewed` prescription can be attached to a posted POS sale;
+  - disabled: `pending` or `reviewed` prescriptions can be attached, while rejected/dispensed states remain ineligible;
+  - the dispensing event records the prior status and the effective review-required setting for traceability.
+- The prescription-to-sale link remains tenant/unit scoped and retry-safe for the same posted sale.
+
+Validation boundary:
+- GitHub Actions for the latest commit is queued/running; do not treat it as passed until the run completes.
+- No live MySQL transaction or user-operated pharmacy workflow has been executed in this environment.
+- Generic `modules/Distribution` is not gated by Pharmacy operating settings: it is a separate business module and must not be coupled to Pharmacy unit toggles without a confirmed product rule.
