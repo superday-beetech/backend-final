@@ -204,3 +204,31 @@ Setiap path pada daftar cakupan 142 file di `CONFIGURATION-INVENTORY.md` telah d
 - Backend: all 142 paths in the current inventory list were fetched and inspected at least once. Findings are recorded in Sections 2, 3, 8 and 9. This is a static file-level disposition, not end-to-end proof that every consumer call path is covered.
 - Known unresolved consumer traces: Pharmacy pharmacist-review and service-enable flags; Sales policy propagation into indirect Sales Orders/fulfillment/invoice; email secret lifecycle; payment-method/charge master source; replenishment settings persistence.
 - No runtime source file, migration or API behavior was modified during this continuation.
+
+
+## 11. Focused consumer verification — confirmed gaps
+
+A targeted follow-up read of the full Sales Order, Sales Fulfillment and Sales Invoice service paths, Pharmacy operating/prescription/replenishment services, and Sales payment/charge collaborators confirms these items:
+
+| Key / candidate | Concrete consumer evidence | Current disposition |
+|---|---|---|
+| `sales.max_item_discount_percent`, `sales.max_header_discount_percent` | Direct POS/draft path: `SalesServiceFactory` injects `SalesPolicy` into `DraftCreator`, `DraftUpdater`, `SaleItemPreparer`, `DiscountPolicy`. Separate `SalesOrderService::create()` validates discounts only against line subtotal and header subtotal; the service does not inject or resolve `SalesPolicyConfigurationService`. | **Coverage gap confirmed.** Current Sales keys do not govern Sales Order create. Do not claim policy consistency across direct and indirect Sales. |
+| `sales.tax_mode`, `sales.tax_rate_percent` | Direct POS path uses `TaxResolver`; client mode accepts a client-provided tax amount. Separate `SalesOrderService::create()` accepts payload `tax_amount` and only checks numeric/non-negative/not above subtotal; `SalesFulfillmentService` posts the fulfillment invoice from SO data. | **High-risk coverage gap confirmed.** Client-provided tax is not authoritative; indirect SO route has no visible shared tax policy injection. Must be decided and fixed in a later runtime stage, not by adding another key. |
+| `sales.price_mode` | Direct POS/draft path uses `PricePolicyApplier`; `SalesOrderService::create()` accepts client `unit_price` and calculates line totals without visible price-policy resolver. | **Coverage gap confirmed.** SO price source/price policy is not proven consistent with direct Sales. |
+| `sales.sale_date_max_age_hours` | Registry/service resolves Sales date policy and direct Sales uses `DateNormalizer`; Sales Order path validates date format/order only in the inspected create method. | **Coverage gap confirmed.** Determine whether SO date should share offline sale date policy or a distinct SO date contract. |
+| Payment method options | `PaymentRecorder::PAYMENT_METHODS` and `SettlementResolver::PAYMENT_METHODS` contain static method lists; frontend `PaymentMethod` union mirrors those values. Finance payment APIs expose string method fields. | No authoritative active payment-method master/config source proven. Avoid key creation until one backend source and every payment path is identified. |
+| Additional charge type | `AdditionalChargeService::ALLOWED_TYPES` and frontend `AdditionalChargeType` union contain the same five values. | Static contract duplicated across backend/frontend. Candidate for a backend metadata/master list, but existing transactions must remain valid if a type is later disabled/renamed. |
+| Pharmacy service flags | `PharmacyOperatingModeService::saveSettings()` validates mode/flags and writes `pharmacy_operating_settings`; `getSettings()` returns them. The inspected PrescriptionService and PharmacyReplenishmentService do not show an injected operating-settings service in their constructors. | **Consumer enforcement not proven.** The flag values may be persisted/displayed without gating every relevant endpoint. Must trace controller/service call graph before treating flags as effective runtime policy. |
+| Pharmacy replenishment defaults | `PharmacyReplenishmentService::getRecommendations()` reads `lead_time_days` and `target_cover_days` from `pharmacy_replenishment_settings` per product/org/unit, with fallback 7/30 and request clamps. | Product/unit domain settings are the source; 7/30 are fallback defaults. Do not duplicate as generic tenant keys unless a dedicated unit-level default source and write flow are designed. |
+
+### 11A. Consumer coverage gate before runtime implementation
+
+The next implementation stage must first close the above gaps in design and acceptance criteria:
+
+1. Decide one authoritative price/discount/tax policy for both direct POS and indirect SO → fulfillment → invoice paths. The implementation must validate at server-side transaction boundaries, not only forms.
+2. Decide payment method source of truth (Finance payment account/channel/master) and charge type metadata. Do not merely replace arrays with a settings dropdown.
+3. Trace Pharmacy setting endpoints to all prescription/dispensing, patient-service and distribution endpoints. Each flag must demonstrably gate the matching business action or be removed/renamed as informational.
+4. Preserve existing transaction values and historical records when options become API/master driven.
+5. Add consumer references and API contract tests only after the authoritative source is selected.
+
+No runtime code was changed by this focused verification.
