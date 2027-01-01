@@ -47,7 +47,7 @@ final class OrganizationRoleService
         $this->assertOrganization($organizationId);
         $code = strtolower(trim($code));
         $name = trim($name);
-        if (preg_match('/^[a-z][a-z0-9._-]{1,79}$/D', $code) !== 1 || $name === '' || mb_strlen($name) > 150) {
+        if (preg_match('/^[a-z][a-z0-9._-]{0,79}$/D', $code) !== 1 || $name === '' || mb_strlen($name) > 150 || ($description !== null && mb_strlen(trim($description)) > 500)) {
             throw DomainException::validation('Kode atau nama role tidak valid.');
         }
 
@@ -68,10 +68,7 @@ final class OrganizationRoleService
     public function replaceRolePermissions(int $organizationId, int $roleId, array $permissionIds): void
     {
         $this->assertRole($organizationId, $roleId);
-        $ids = array_values(array_unique(array_filter(array_map('intval', $permissionIds), static fn(int $id): bool => $id > 0)));
-        if (count($ids) !== count($permissionIds)) {
-            throw DomainException::validation('Daftar permission mengandung ID tidak valid.');
-        }
+        $ids = $this->normalizePositiveIds($permissionIds, 'permission');
         if ($ids !== []) {
             $count = $this->db->table('auth_permissions')->whereIn('id', $ids)->countAllResults();
             if ($count !== count($ids)) {
@@ -109,10 +106,7 @@ final class OrganizationRoleService
         if (!$membership || ($membership['status'] ?? '') !== 'active') {
             throw DomainException::notFound('Membership aktif tidak ditemukan pada organisasi ini.');
         }
-        $ids = array_values(array_unique(array_filter(array_map('intval', $roleIds), static fn(int $id): bool => $id > 0)));
-        if (count($ids) !== count($roleIds)) {
-            throw DomainException::validation('Daftar role mengandung ID tidak valid.');
-        }
+        $ids = $this->normalizePositiveIds($roleIds, 'role');
         if ($ids !== [] && $this->db->table('core_organization_roles')->where('organization_id', $organizationId)->where('status', 'active')->whereIn('id', $ids)->countAllResults() !== count($ids)) {
             throw DomainException::validation('Role tidak ditemukan atau bukan milik organisasi ini.');
         }
@@ -187,6 +181,36 @@ final class OrganizationRoleService
         $this->assertRole($organizationId, $roleId);
         return array_map('intval', array_column($this->db->table('core_organization_role_permissions')
             ->select('permission_id')->where('organization_id', $organizationId)->where('role_id', $roleId)->get()->getResultArray(), 'permission_id'));
+    }
+
+    /**
+     * @param array<int, mixed> $values
+     * @return list<int>
+     */
+    private function normalizePositiveIds(array $values, string $label): array
+    {
+        $ids = [];
+        $seen = [];
+
+        foreach ($values as $value) {
+            if (is_int($value)) {
+                $id = $value;
+            } elseif (is_string($value) && preg_match('/^[1-9][0-9]*$/D', $value) === 1) {
+                $parsed = filter_var($value, FILTER_VALIDATE_INT);
+                $id = $parsed === false ? 0 : $parsed;
+            } else {
+                throw DomainException::validation("Daftar {$label} mengandung ID tidak valid.");
+            }
+
+            if ($id < 1 || isset($seen[$id])) {
+                throw DomainException::validation("Daftar {$label} mengandung ID tidak valid atau duplikat.");
+            }
+
+            $seen[$id] = true;
+            $ids[] = $id;
+        }
+
+        return $ids;
     }
 
     private function assertOrganization(int $organizationId): void
