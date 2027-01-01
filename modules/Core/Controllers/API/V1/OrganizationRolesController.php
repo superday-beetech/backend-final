@@ -109,10 +109,11 @@ final class OrganizationRolesController extends ApiController
 
         try {
             $rows = db_connect()->table('core_organization_memberships')
-                ->select('id, user_id, membership_role, status')
-                ->where('organization_id', (int) $context['organization']['id'])
-                ->where('status', 'active')
-                ->orderBy('user_id', 'ASC')
+                ->select('m.id, m.user_id, m.membership_role, m.status, u.username')
+                ->join('users u', 'u.id = m.user_id', 'left')
+                ->where('m.organization_id', (int) $context['organization']['id'])
+                ->where('m.status', 'active')
+                ->orderBy('u.username', 'ASC')
                 ->get()->getResultArray();
 
             return $this->apiOk($rows, 'Daftar membership aktif berhasil dimuat.');
