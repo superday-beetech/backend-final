@@ -22,6 +22,17 @@ $routes->patch('organization-unit-types/(:num)', $unitTypeController . 'update/$
 $routes->put('organization-unit-types/(:num)/deactivate', $unitTypeController . 'deactivate/$1');
 $routes->put('organization-unit-types/(:num)/activate', $unitTypeController . 'activate/$1');
 
+
+// Organization-scoped RBAC administration (owner / platform superadmin enforced by controller).
+$organizationRolesController = '\\Modules\\Core\\Controllers\\API\\V1\\OrganizationRolesController::';
+$routes->get('organization-roles', $organizationRolesController . 'index');
+$routes->get('organization-roles/permissions', $organizationRolesController . 'permissions');
+$routes->post('organization-roles', $organizationRolesController . 'create');
+$routes->put('organization-roles/(:num)/permissions', $organizationRolesController . 'updatePermissions/$1');
+$routes->patch('organization-roles/(:num)/permissions', $organizationRolesController . 'updatePermissions/$1');
+$routes->put('organization-roles/memberships/(:num)', $organizationRolesController . 'assignMembership/$1');
+$routes->patch('organization-roles/memberships/(:num)', $organizationRolesController . 'assignMembership/$1');
+
 // Persistent in-app notification inbox.
 $notificationController = '\\Modules\\Core\\Controllers\\API\\V1\\NotificationsController::';
 $routes->get('notifications', $notificationController . 'index');
