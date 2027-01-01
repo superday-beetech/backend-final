@@ -102,6 +102,26 @@ final class OrganizationRolesController extends ApiController
         }
     }
 
+    public function memberships(): ResponseInterface
+    {
+        $context = $this->currentContext();
+        if ($context instanceof ResponseInterface) return $context;
+
+        try {
+            $rows = db_connect()->table('core_organization_memberships m')
+                ->select('m.id, m.user_id, m.membership_role, m.status, u.username')
+                ->join('users u', 'u.id = m.user_id', 'left')
+                ->where('m.organization_id', (int) $context['organization']['id'])
+                ->where('m.status', 'active')
+                ->orderBy('u.username', 'ASC')
+                ->get()->getResultArray();
+
+            return $this->apiOk($rows, 'Daftar membership aktif berhasil dimuat.');
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal memuat membership organisasi.');
+        }
+    }
+
     public function membershipRoles($id = null): ResponseInterface
     {
         $context = $this->currentContext();
