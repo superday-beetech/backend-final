@@ -159,8 +159,10 @@ $buildManifest = static function () use ($modulesPath, $reserved, $toKebabCase, 
             }
 
             $hasCustom = is_file($customFile);
+            $hasCustomApi = is_file($customApiFile);
 
-            if (! $hasDynamic && ! $hasApi && ! $hasCustom) {
+            // A module may expose only explicit API routes without a dynamic ApiRouter.
+            if (! $hasDynamic && ! $hasApi && ! $hasCustom && ! $hasCustomApi) {
                 continue;
             }
 
@@ -172,7 +174,7 @@ $buildManifest = static function () use ($modulesPath, $reserved, $toKebabCase, 
                 'dynamic'    => $hasDynamic,
                 'api'        => $hasApi,
                 'customFile' => $hasCustom ? $customFile : null,
-                'customApiFile' => is_file($customApiFile) ? $customApiFile : null,
+                'customApiFile' => $hasCustomApi ? $customApiFile : null,
             ];
         }
     }
