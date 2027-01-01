@@ -415,6 +415,27 @@ class OrganizationMembershipService
         try {
             $this->lockUsers([(int) $membership['user_id']]);
 
+            // Serialize owner removal per organization to prevent concurrent
+            // requests from removing the final active owner.
+            $this->db->query(
+                'SELECT id FROM core_organizations WHERE id = ? FOR UPDATE',
+                [$organizationId]
+            )->getRowArray();
+
+            if (strtolower((string) ($membership['membership_role'] ?? '')) === 'owner') {
+                $activeOwnerCount = $this->db->table('core_organization_memberships')
+                    ->where('organization_id', $organizationId)
+                    ->where('membership_role', 'owner')
+                    ->where('status', 'active')
+                    ->countAllResults();
+
+                if ($activeOwnerCount <= 1) {
+                    throw new InvalidArgumentException(
+                        'Organisasi harus memiliki minimal satu owner aktif. Tetapkan owner pengganti terlebih dahulu.'
+                    );
+                }
+            }
+
             // Nonaktifkan membership dan lepaskan default organisasi.
             $updated = $this->memberships->update(
                 $membershipId,
@@ -493,11 +514,15 @@ class OrganizationMembershipService
             );
         }
 
-        $allowedFields = [
-            'user_id',
-            'status',
-            'is_default',
-        ];
+        if (!$creating && array_key_exists('user_id', $data)) {
+            throw new InvalidArgumentException(
+                'User pada membership tidak dapat diganti.'
+            );
+        }
+
+        $allowedFields = $creating
+            ? ['user_id', 'status', 'is_default']
+            : ['status', 'is_default'];
 
         $payload = [];
 
