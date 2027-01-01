@@ -31,6 +31,7 @@ $routes->post('organization-roles', $organizationRolesController . 'create');
 $routes->put('organization-roles/(:num)/permissions', $organizationRolesController . 'updatePermissions/$1');
 $routes->patch('organization-roles/(:num)/permissions', $organizationRolesController . 'updatePermissions/$1');
 $routes->put('organization-roles/memberships/(:num)', $organizationRolesController . 'assignMembership/$1');
+$routes->get('organization-roles/memberships/(:num)', $organizationRolesController . 'membershipRoles/$1');
 $routes->patch('organization-roles/memberships/(:num)', $organizationRolesController . 'assignMembership/$1');
 
 // Persistent in-app notification inbox.
