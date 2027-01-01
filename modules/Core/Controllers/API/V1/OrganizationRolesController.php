@@ -102,6 +102,36 @@ final class OrganizationRolesController extends ApiController
         }
     }
 
+    public function membershipRoles($id = null): ResponseInterface
+    {
+        $context = $this->currentContext();
+        if ($context instanceof ResponseInterface) return $context;
+        $membershipId = $this->positiveId($id);
+        if ($membershipId === null) {
+            return $this->apiFail('VALIDATION_ERROR', 'Membership ID tidak valid.', 422);
+        }
+
+        try {
+            $membership = db_connect()->table('core_organization_memberships')
+                ->select('id')
+                ->where('id', $membershipId)
+                ->where('organization_id', (int) $context['organization']['id'])
+                ->where('status', 'active')
+                ->get()->getRowArray();
+            if (!$membership) {
+                return $this->apiFail('NOT_FOUND', 'Membership aktif tidak ditemukan pada organisasi ini.', 404);
+            }
+
+            $roleIds = service('organizationRoleService')->getMembershipRoleIds(
+                (int) $context['organization']['id'],
+                $membershipId
+            );
+            return $this->apiOk(['membership_id' => $membershipId, 'role_ids' => $roleIds]);
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal memuat role membership.');
+        }
+    }
+
     private function currentContext(): array|ResponseInterface
     {
         $user = service('authResolver')->getAuthenticatedUser();
