@@ -382,6 +382,8 @@ class OrganizationMembershipService
                 'Gagal memperbarui membership.'
             );
 
+            service('accessControl')->clearCache((int) $membership['user_id']);
+
             return true;
         } catch (Throwable $e) {
             $this->db->transRollback();
@@ -466,6 +468,8 @@ class OrganizationMembershipService
             }
 
             $this->commitOrFail('Gagal menonaktifkan membership.');
+
+            service('accessControl')->clearCache((int) $membership['user_id']);
 
             return true;
         } catch (Throwable $e) {
