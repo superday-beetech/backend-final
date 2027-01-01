@@ -467,7 +467,7 @@ class OrganizationMembershipsController extends ApiController
                 if (strtolower(trim((string) ($context['membership']['role'] ?? ''))) === 'owner') {
                     return null;
                 }
-            } catch (\\Throwable $e) {
+            } catch (\Throwable $e) {
                 log_message('warning', '[OrganizationMembershipsController] Owner context check failed: {message}', [
                     'message' => $e->getMessage(),
                 ]);
