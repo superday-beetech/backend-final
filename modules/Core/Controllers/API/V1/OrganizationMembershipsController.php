@@ -451,8 +451,8 @@ class OrganizationMembershipsController extends ApiController
         if (
             $user !== null
             && (
-                $user->inGroup('superadmin')
-                || $user->can($permission)
+                service('accessControl')->isSuperadmin((int) $user->id)
+                || service('accessControl')->hasPermission((int) $user->id, $permission)
             )
         ) {
             return null;
