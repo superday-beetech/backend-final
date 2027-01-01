@@ -314,6 +314,12 @@ class OrganizationMembershipService
         $targetStatus = (string) ($payload['status'] ?? $membership['status']);
         $willBeDefault = (int) ($payload['is_default'] ?? $membership['is_default']) === 1;
 
+        if ($membership['status'] === 'active' && $targetStatus === 'inactive') {
+            throw new InvalidArgumentException(
+                'Gunakan tindakan Nonaktifkan Membership agar seluruh aturan penonaktifan diterapkan.'
+            );
+        }
+
         if ($targetStatus !== 'active' && $willBeDefault) {
             throw DomainException::validation(
                 'Membership tidak aktif tidak dapat menjadi organisasi default.'
@@ -481,9 +487,14 @@ class OrganizationMembershipService
         array $data,
         bool $creating
     ): array {
+        if (array_key_exists('membership_role', $data)) {
+            throw new InvalidArgumentException(
+                'Membership role hanya dapat ditetapkan melalui proses internal organisasi.'
+            );
+        }
+
         $allowedFields = [
             'user_id',
-            'membership_role',
             'status',
             'is_default',
         ];
@@ -521,7 +532,9 @@ class OrganizationMembershipService
                     'Role membership tidak boleh kosong.'
                 );
             }
-        } elseif ($creating) {
+        }
+
+        if ($creating) {
             $payload['membership_role'] = 'member';
         }
 
