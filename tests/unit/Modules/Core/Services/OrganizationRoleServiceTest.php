@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Tests\\Unit\\Modules\\Core\\Services;
+namespace Tests\Unit\Modules\Core\Services;
 
-use Modules\\Core\\Services\\OrganizationRoleService;
-use PHPUnit\\Framework\\TestCase;
+use Modules\Core\Services\OrganizationRoleService;
+use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 
 final class OrganizationRoleServiceTest extends TestCase
@@ -20,7 +20,7 @@ final class OrganizationRoleServiceTest extends TestCase
 
     public function testRejectsFloatIdsInsteadOfTruncatingThem(): void
     {
-        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
 
         $service = new OrganizationRoleService();
         (new ReflectionMethod($service, 'normalizePositiveIds'))
@@ -29,7 +29,7 @@ final class OrganizationRoleServiceTest extends TestCase
 
     public function testRejectsNonNumericIds(): void
     {
-        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
 
         $service = new OrganizationRoleService();
         (new ReflectionMethod($service, 'normalizePositiveIds'))
@@ -38,7 +38,7 @@ final class OrganizationRoleServiceTest extends TestCase
 
     public function testRejectsDuplicateIds(): void
     {
-        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
 
         $service = new OrganizationRoleService();
         (new ReflectionMethod($service, 'normalizePositiveIds'))
@@ -47,7 +47,7 @@ final class OrganizationRoleServiceTest extends TestCase
 
     public function testRejectsZeroAndNegativeIds(): void
     {
-        $this->expectException(\\Modules\\Core\\Exceptions\\DomainException::class);
+        $this->expectException(\Modules\Core\Exceptions\DomainException::class);
 
         $service = new OrganizationRoleService();
         (new ReflectionMethod($service, 'normalizePositiveIds'))
