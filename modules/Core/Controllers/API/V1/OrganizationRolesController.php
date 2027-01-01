@@ -108,7 +108,7 @@ final class OrganizationRolesController extends ApiController
         if ($context instanceof ResponseInterface) return $context;
 
         try {
-            $rows = db_connect()->table('core_organization_memberships')
+            $rows = db_connect()->table('core_organization_memberships m')
                 ->select('m.id, m.user_id, m.membership_role, m.status, u.username')
                 ->join('users u', 'u.id = m.user_id', 'left')
                 ->where('m.organization_id', (int) $context['organization']['id'])
