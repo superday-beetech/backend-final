@@ -448,14 +448,30 @@ class OrganizationMembershipsController extends ApiController
     {
         $user = service('authResolver')->getAuthenticatedUser();
 
-        if (
-            $user !== null
-            && (
-                service('accessControl')->isSuperadmin((int) $user->id)
-                || service('accessControl')->hasPermission((int) $user->id, $permission)
-            )
-        ) {
-            return null;
+        if ($user !== null) {
+            $userId = (int) $user->id;
+            $accessControl = service('accessControl');
+
+            if (
+                $accessControl->isSuperadmin($userId)
+                || $accessControl->hasPermission($userId, $permission)
+            ) {
+                return null;
+            }
+
+            // Organization owners may administer their own membership roster.
+            // The active context is revalidated against the authenticated user.
+            try {
+                $context = service('organizationAccessPolicy')
+                    ->requireCurrentContext(false, $userId);
+                if (strtolower(trim((string) ($context['membership']['role'] ?? ''))) === 'owner') {
+                    return null;
+                }
+            } catch (\\Throwable $e) {
+                log_message('warning', '[OrganizationMembershipsController] Owner context check failed: {message}', [
+                    'message' => $e->getMessage(),
+                ]);
+            }
         }
 
         return $this->apiFail(
