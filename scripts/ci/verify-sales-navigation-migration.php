@@ -130,7 +130,7 @@ if ((int) ($ordersList['parent_id'] ?? 0) !== (int) $orders['id']) {
 $ownershipExpected = [
     'logistics' => null,
     'logistics-deliveries' => 'logistic/distribution/views/DeliveryView',
-    'logistics-sales-deliveries' => 'logistic/views/SalesShipmentView',
+    'sales-deliveries' => 'logistic/views/SalesShipmentView',
     'sales-distribution' => null,
     'sales-distribution-orders' => 'sales/distribution/views/DistributionOrderView',
 ];
