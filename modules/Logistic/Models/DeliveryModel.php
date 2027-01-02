@@ -16,6 +16,8 @@ class DeliveryModel extends MasterModel
         'delivery_number',
         'distribution_order_id',
         'sales_fulfillment_id',
+        'idempotency_key',
+        'request_hash',
         'location_id',
         'delivery_date',
         'status',
