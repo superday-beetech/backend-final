@@ -3594,6 +3594,132 @@ final class AccountingService
     }
 
     /**
+     * Financial statements derived only from posted journal lines in the active tenant.
+     *
+     * @return array<string, mixed>
+     */
+    public function getFinancialStatements(string $dateFrom, string $dateTo, ?array $tenant = null): array
+    {
+        $tenant ??= $this->currentTenant();
+        $this->assertDateRange($dateFrom, $dateTo);
+
+        $rows = $this->db->query(
+            'SELECT a.id AS account_id, a.code, a.name, a.account_type, a.normal_balance,
+                    COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.debit ELSE 0 END), 0) AS period_debit,
+                    COALESCE(SUM(CASE WHEN je.journal_date BETWEEN ? AND ? THEN jl.credit ELSE 0 END), 0) AS period_credit,
+                    COALESCE(SUM(jl.debit), 0) AS closing_debit,
+                    COALESCE(SUM(jl.credit), 0) AS closing_credit
+             FROM chart_of_accounts a
+             LEFT JOIN journal_lines jl
+               ON jl.account_id = a.id
+              AND jl.organization_id = a.organization_id
+              AND jl.organization_unit_id = ?
+             LEFT JOIN journal_entries je
+               ON je.id = jl.journal_entry_id
+              AND je.organization_id = jl.organization_id
+              AND je.organization_unit_id = jl.organization_unit_id
+              AND je.status = "posted"
+              AND je.journal_date <= ?
+             WHERE a.organization_id = ?
+               AND a.is_active = 1
+             GROUP BY a.id, a.code, a.name, a.account_type, a.normal_balance
+             ORDER BY a.code',
+            [
+                $dateFrom, $dateTo, $dateFrom, $dateTo,
+                $tenant['organization_unit_id'], $dateTo, $tenant['organization_id'],
+            ]
+        )->getResultArray();
+
+        $profitLoss = ['revenue' => [], 'contra_revenue' => [], 'expenses' => []];
+        $balanceSheet = ['assets' => [], 'liabilities' => [], 'equity' => []];
+        $revenueTotal = '0.00';
+        $contraRevenueTotal = '0.00';
+        $expenseTotal = '0.00';
+        $assetTotal = '0.00';
+        $liabilityTotal = '0.00';
+        $equityTotal = '0.00';
+
+        foreach ($rows as $row) {
+            $periodDebit = (string) $row['period_debit'];
+            $periodCredit = (string) $row['period_credit'];
+            $closingDebit = (string) $row['closing_debit'];
+            $closingCredit = (string) $row['closing_credit'];
+            $periodBalance = $row['normal_balance'] === 'credit'
+                ? bcsub($periodCredit, $periodDebit, self::MONEY_SCALE)
+                : bcsub($periodDebit, $periodCredit, self::MONEY_SCALE);
+            $closingBalance = $row['normal_balance'] === 'credit'
+                ? bcsub($closingCredit, $closingDebit, self::MONEY_SCALE)
+                : bcsub($closingDebit, $closingCredit, self::MONEY_SCALE);
+
+            $line = [
+                'account_id' => (int) $row['account_id'],
+                'code' => $row['code'],
+                'name' => $row['name'],
+                'amount' => $periodBalance,
+                'closing_balance' => $closingBalance,
+            ];
+
+            switch ($row['account_type']) {
+                case 'revenue':
+                    $profitLoss['revenue'][] = $line;
+                    $revenueTotal = bcadd($revenueTotal, $periodBalance, self::MONEY_SCALE);
+                    break;
+                case 'contra_revenue':
+                    $profitLoss['contra_revenue'][] = $line;
+                    $contraRevenueTotal = bcadd($contraRevenueTotal, $periodBalance, self::MONEY_SCALE);
+                    break;
+                case 'expense':
+                    $profitLoss['expenses'][] = $line;
+                    $expenseTotal = bcadd($expenseTotal, $periodBalance, self::MONEY_SCALE);
+                    break;
+                case 'asset':
+                    $balanceSheet['assets'][] = $line;
+                    $assetTotal = bcadd($assetTotal, $closingBalance, self::MONEY_SCALE);
+                    break;
+                case 'liability':
+                    $balanceSheet['liabilities'][] = $line;
+                    $liabilityTotal = bcadd($liabilityTotal, $closingBalance, self::MONEY_SCALE);
+                    break;
+                case 'equity':
+                    $balanceSheet['equity'][] = $line;
+                    $equityTotal = bcadd($equityTotal, $closingBalance, self::MONEY_SCALE);
+                    break;
+            }
+        }
+
+        $netRevenue = bcsub($revenueTotal, $contraRevenueTotal, self::MONEY_SCALE);
+        $netIncome = bcsub($netRevenue, $expenseTotal, self::MONEY_SCALE);
+        $equityIncludingCurrentEarnings = bcadd($equityTotal, $netIncome, self::MONEY_SCALE);
+        $liabilitiesAndEquity = bcadd($liabilityTotal, $equityIncludingCurrentEarnings, self::MONEY_SCALE);
+
+        return [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'profit_loss' => [
+                'revenue' => $profitLoss['revenue'],
+                'contra_revenue' => $profitLoss['contra_revenue'],
+                'expenses' => $profitLoss['expenses'],
+                'revenue_total' => $revenueTotal,
+                'contra_revenue_total' => $contraRevenueTotal,
+                'net_revenue' => $netRevenue,
+                'expense_total' => $expenseTotal,
+                'net_income' => $netIncome,
+            ],
+            'balance_sheet' => [
+                'assets' => $balanceSheet['assets'],
+                'liabilities' => $balanceSheet['liabilities'],
+                'equity' => $balanceSheet['equity'],
+                'asset_total' => $assetTotal,
+                'liability_total' => $liabilityTotal,
+                'equity_total' => $equityTotal,
+                'current_period_earnings' => $netIncome,
+                'liabilities_and_equity_total' => $liabilitiesAndEquity,
+                'balance_difference' => bcsub($assetTotal, $liabilitiesAndEquity, self::MONEY_SCALE),
+            ],
+        ];
+    }
+
+    /**
      * Returns opening and running balances for one account within a date range.
      */
     public function getGeneralLedger(int $accountId, string $dateFrom, string $dateTo, ?array $tenant = null): array
