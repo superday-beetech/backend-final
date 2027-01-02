@@ -57,16 +57,26 @@ final class SalesFulfillmentDeliveryService
     {
         $t = $this->tenant();
         $date = (string) ($data['delivery_date'] ?? date('Y-m-d'));
-        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-        if (!$parsed || $parsed->format('Y-m-d') !== $date) throw new \InvalidArgumentException('Tanggal pengiriman tidak valid.');
+        $parsed = \\DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (!$parsed || $parsed->format('Y-m-d') !== $date) {
+            throw new \\InvalidArgumentException('Tanggal pengiriman tidak valid.');
+        }
+
         $recipientName = trim((string) ($data['recipient_name'] ?? ''));
         $shippingAddress = trim((string) ($data['shipping_address'] ?? ''));
         if ($recipientName === '' || $shippingAddress === '') {
-            throw new \InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
+            throw new \\InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
         }
+
+        $requested = $data['items'] ?? null;
+        if ($requested !== null && !is_array($requested)) {
+            throw new \\InvalidArgumentException('Daftar item pengiriman tidak valid.');
+        }
+
         if (!$this->db->transBegin()) {
             throw new RuntimeException('Gagal memulai transaksi pengiriman Sales Order.');
         }
+
         try {
             $fulfillment = $this->db->query(
                 'SELECT sf.*, so.location_id, so.customer_id, so.status AS order_status
@@ -77,21 +87,82 @@ final class SalesFulfillmentDeliveryService
                   FOR UPDATE',
                 [$fulfillmentId, $t['organization_id'], $t['organization_unit_id'], 'posted']
             )->getRowArray();
-            if (!$fulfillment) throw new RuntimeException('Fulfillment tidak ditemukan atau belum diposting.');
-            $existing = $this->db->table('deliveries')->where('sales_fulfillment_id', $fulfillmentId)
-                ->where('organization_id', $t['organization_id'])->where('organization_unit_id', $t['organization_unit_id'])
-                ->get()->getRowArray();
-            if ($existing) {
-                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
-                    throw new RuntimeException('Gagal menyelesaikan replay dokumen pengiriman.');
-                }
-                return (int) $existing['id'];
+
+            if (!$fulfillment) {
+                throw new RuntimeException('Fulfillment tidak ditemukan atau belum diposting.');
             }
-            $items = $this->db->table('sales_fulfillment_items')
+
+            $sourceItems = $this->db->table('sales_fulfillment_items')
                 ->where('sales_fulfillment_id', $fulfillmentId)
                 ->where('organization_id', $t['organization_id'])
-                ->where('organization_unit_id', $t['organization_unit_id'])->get()->getResultArray();
-            if ($items === []) throw new RuntimeException('Fulfillment tidak memiliki item untuk dikirim.');
+                ->where('organization_unit_id', $t['organization_unit_id'])
+                ->orderBy('id', 'ASC')->get()->getResultArray();
+
+            if ($sourceItems === []) {
+                throw new RuntimeException('Fulfillment tidak memiliki item untuk dikirim.');
+            }
+
+            $sourceById = [];
+            foreach ($sourceItems as $item) {
+                $sourceById[(int) $item['id']] = $item;
+            }
+
+            $alreadyAllocatedRows = $this->db->query(
+                "SELECT di.sales_fulfillment_item_id, COALESCE(SUM(di.quantity_dispatched), 0) AS quantity
+                   FROM delivery_items di
+                   INNER JOIN deliveries d ON d.id=di.delivery_id
+                    AND d.organization_id=di.organization_id
+                    AND d.organization_unit_id=di.organization_unit_id
+                  WHERE d.sales_fulfillment_id=?
+                    AND d.organization_id=? AND d.organization_unit_id=?
+                    AND d.status <> 'cancelled'
+                  GROUP BY di.sales_fulfillment_item_id",
+                [$fulfillmentId, $t['organization_id'], $t['organization_unit_id']]
+            )->getResultArray();
+
+            $allocated = [];
+            foreach ($alreadyAllocatedRows as $row) {
+                $allocated[(int) $row['sales_fulfillment_item_id']] = (float) $row['quantity'];
+            }
+
+            // Legacy callers without an item list send the remaining quantity.
+            // New callers can submit a subset for partial/multiple deliveries.
+            $quantities = [];
+            if ($requested === null) {
+                foreach ($sourceById as $itemId => $item) {
+                    $remaining = round((float) $item['quantity'] - ($allocated[$itemId] ?? 0), 3);
+                    if ($remaining > 0.000001) $quantities[$itemId] = $remaining;
+                }
+            } else {
+                foreach ($requested as $row) {
+                    if (!is_array($row)) {
+                        throw new \\InvalidArgumentException('Item pengiriman tidak valid.');
+                    }
+                    $itemId = filter_var($row['sales_fulfillment_item_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    $quantity = filter_var($row['quantity'] ?? null, FILTER_VALIDATE_FLOAT);
+                    if ($itemId === false || $quantity === false || !is_finite((float) $quantity) || (float) $quantity <= 0) {
+                        throw new \\InvalidArgumentException('Setiap item pengiriman harus memiliki ID item fulfillment dan kuantitas positif.');
+                    }
+                    $itemId = (int) $itemId;
+                    $quantity = round((float) $quantity, 3);
+                    if (!isset($sourceById[$itemId])) {
+                        throw new RuntimeException('Item pengiriman bukan bagian dari fulfillment ini.');
+                    }
+                    if (isset($quantities[$itemId])) {
+                        throw new \\InvalidArgumentException('Item fulfillment tidak boleh dikirim dua kali dalam satu dokumen.');
+                    }
+                    $remaining = round((float) $sourceById[$itemId]['quantity'] - ($allocated[$itemId] ?? 0), 3);
+                    if ($quantity - $remaining > 0.000001) {
+                        throw new RuntimeException('Kuantitas pengiriman melebihi sisa item fulfillment.');
+                    }
+                    $quantities[$itemId] = $quantity;
+                }
+            }
+
+            if ($quantities === []) {
+                throw new RuntimeException('Tidak ada kuantitas tersisa untuk dikirim.');
+            }
+
             $now = date('Y-m-d H:i:s');
             $this->db->table('deliveries')->insert([
                 'organization_id' => $t['organization_id'],
@@ -108,28 +179,39 @@ final class SalesFulfillmentDeliveryService
                 'carrier_name' => $data['carrier_name'] ?? null,
                 'tracking_number' => $data['tracking_number'] ?? null,
                 'notes' => $data['notes'] ?? null,
-                'created_by' => $t['user_id'], 'updated_by' => $t['user_id'],
-                'created_at' => $now, 'updated_at' => $now,
+                'created_by' => $t['user_id'],
+                'updated_by' => $t['user_id'],
+                'created_at' => $now,
+                'updated_at' => $now,
             ]);
+
             $deliveryId = (int) $this->db->insertID();
-            if ($deliveryId < 1) throw new RuntimeException('Gagal membuat dokumen pengiriman.');
+            if ($deliveryId < 1) {
+                throw new RuntimeException('Gagal membuat dokumen pengiriman.');
+            }
+
             $deliveryNumber = sprintf('DLV-SO-%s-%06d', date('Ymd'), $deliveryId);
             $this->db->table('deliveries')->where('id', $deliveryId)->update([
-                'delivery_number' => $deliveryNumber, 'updated_at' => $now,
+                'delivery_number' => $deliveryNumber,
+                'updated_at' => $now,
             ]);
-            foreach ($items as $item) {
+
+            foreach ($quantities as $itemId => $quantity) {
+                $item = $sourceById[$itemId];
                 $this->db->table('delivery_items')->insert([
                     'delivery_id' => $deliveryId,
                     'organization_id' => $t['organization_id'],
                     'organization_unit_id' => $t['organization_unit_id'],
                     'distribution_item_id' => null,
-                    'sales_fulfillment_item_id' => $item['id'],
+                    'sales_fulfillment_item_id' => $itemId,
                     'batch_id' => $item['batch_id'],
-                    'quantity_dispatched' => $item['quantity'],
+                    'quantity_dispatched' => $quantity,
                     'unit_price' => $item['unit_price'],
-                    'created_at' => $now, 'updated_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
                 ]);
             }
+
             $this->db->table('delivery_events')->insert([
                 'organization_id' => $t['organization_id'],
                 'organization_unit_id' => $t['organization_unit_id'],
@@ -139,10 +221,13 @@ final class SalesFulfillmentDeliveryService
                 'to_status' => 'draft',
                 'actor_id' => $t['user_id'],
                 'notes' => $data['notes'] ?? null,
-                'metadata' => json_encode(['sales_fulfillment_id' => $fulfillmentId], JSON_THROW_ON_ERROR),
+                'metadata' => json_encode([
+                    'sales_fulfillment_id' => $fulfillmentId,
+                    'items' => $quantities,
+                ], JSON_THROW_ON_ERROR),
                 'created_at' => $now,
             ]);
-            if ($this->db->transStatus() === false) throw new RuntimeException('Gagal menyimpan detail pengiriman.');
+
             if ($this->db->transStatus() === false || !$this->db->transCommit()) {
                 throw new RuntimeException('Gagal menyimpan dokumen pengiriman.');
             }
