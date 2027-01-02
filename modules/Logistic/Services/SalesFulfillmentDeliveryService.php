@@ -238,6 +238,40 @@ final class SalesFulfillmentDeliveryService
         }
     }
 
+    public function detail(int $deliveryId): array
+    {
+        $t = $this->tenant();
+        if ($deliveryId < 1) throw new \\InvalidArgumentException('ID pengiriman tidak valid.');
+
+        $delivery = $this->db->table('deliveries d')
+            ->select('d.*, sf.fulfillment_number, so.order_number, so.customer_id')
+            ->join('sales_fulfillments sf', 'sf.id=d.sales_fulfillment_id AND sf.organization_id=d.organization_id AND sf.organization_unit_id=d.organization_unit_id', 'inner')
+            ->join('sales_orders so', 'so.id=sf.sales_order_id AND so.organization_id=sf.organization_id AND so.organization_unit_id=sf.organization_unit_id', 'inner')
+            ->where('d.id', $deliveryId)
+            ->where('d.organization_id', $t['organization_id'])
+            ->where('d.organization_unit_id', $t['organization_unit_id'])
+            ->get()->getRowArray();
+
+        if (!$delivery) throw new RuntimeException('Dokumen Sales Delivery tidak ditemukan.');
+
+        $items = $this->db->table('delivery_items di')
+            ->select('di.id, di.sales_fulfillment_item_id, di.batch_id, di.quantity_dispatched, di.unit_price, sfi.product_id, p.name AS product_name, p.sku')
+            ->join('sales_fulfillment_items sfi', 'sfi.id=di.sales_fulfillment_item_id AND sfi.organization_id=di.organization_id AND sfi.organization_unit_id=di.organization_unit_id', 'inner')
+            ->join('products p', 'p.id=sfi.product_id', 'left')
+            ->where('di.delivery_id', $deliveryId)
+            ->where('di.organization_id', $t['organization_id'])
+            ->where('di.organization_unit_id', $t['organization_unit_id'])
+            ->orderBy('di.id', 'ASC')->get()->getResultArray();
+
+        $events = $this->db->table('delivery_events')
+            ->where('delivery_id', $deliveryId)
+            ->where('organization_id', $t['organization_id'])
+            ->where('organization_unit_id', $t['organization_unit_id'])
+            ->orderBy('id', 'ASC')->get()->getResultArray();
+
+        return ['delivery' => $delivery, 'items' => $items, 'events' => $events];
+    }
+
     public function updateStatus(int $deliveryId, string $action, array $data = []): array
     {
         $t = $this->tenant();
