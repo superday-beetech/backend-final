@@ -30,3 +30,29 @@ Logistic mengelola fulfillment/pengiriman. Kode yang ditelaah berpusat pada `Del
 - Accounting journal harus idempotent dan dapat direkonsiliasi.
 - Cancellation/reversal harus mengembalikan efek yang sesuai.
 - Uji partial delivery, duplicate posting, stock shortage, tenant mismatch, return, and accounting.
+
+
+## Sales Deliveries (integrasi Sales–Logistics)
+
+Sales Deliveries adalah workspace Sales untuk membuat dan memantau pengiriman dari Sales Fulfillment. Record delivery tetap dimiliki modul Logistics pada tabel `deliveries` dan `delivery_items`; Sales tidak membuat tabel pengiriman kedua.
+
+Alur operasional:
+1. Sales Order disetujui dan dipenuhi melalui Sales Fulfillment.
+2. Sales Deliveries membuat satu atau beberapa dokumen delivery untuk satu fulfillment.
+3. Setiap delivery dapat memuat subset item dan kuantitas parsial.
+4. Kuantitas pada delivery draft maupun in-transit dialokasikan terhadap sisa fulfillment. Delivery cancelled membebaskan alokasi.
+5. Dispatch mengubah draft menjadi `in_transit`; konfirmasi penerimaan mengubahnya menjadi `delivered` dan menyimpan POD.
+6. `delivery_events` menyimpan audit trail aksi, perubahan status, aktor, waktu, dan metadata.
+
+Invariants:
+- Semua lookup, insert, update, dan agregasi delivery dibatasi organization dan organization unit aktif.
+- Pembuatan delivery mengunci row Sales Fulfillment dengan `FOR UPDATE`, menghitung kuantitas pada delivery yang tidak dibatalkan, dan menolak kuantitas melebihi sisa fulfillment.
+- Satu fulfillment dapat memiliki banyak delivery; unique constraint satu-delivery-per-fulfillment dilepas melalui migrasi `2027-01-02-000002`.
+- Sales Fulfillment tetap menjadi satu-satunya pemilik posting stok dan jurnal penjualan. Logistics hanya mengeksekusi pengiriman sehingga tidak memposting stok/jurnal kedua kali.
+- Detail delivery menampilkan item dan event history untuk tracking serta POD.
+
+Validasi sebelum rilis:
+- Jalankan migrasi pada database `cakra_apps`.
+- Uji dua delivery parsial untuk satu fulfillment, over-allocation, cancel lalu buat ulang, duplicate/concurrent create, tenant mismatch, dispatch, POD, dan replay status.
+- Uji endpoint dan tampilan melalui akun multi-tenant dengan hak akses Sales/Logistics yang sesuai.
+- CI tidak menggantikan pengujian transaksi pada database lokal.
