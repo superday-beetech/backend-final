@@ -625,6 +625,40 @@ $dateFrom = trim((string) $this->request->getGet('date_from'));
         }
     }
 
+    /** GET /api/v1/finance/receivables-aging */
+    public function receivablesAging(): ResponseInterface
+    {
+        try {
+            $asOfDate = trim((string) ($this->request->getGet('as_of_date') ?? date('Y-m-d')));
+            return $this->apiOk(
+                (new FinanceService())->getReceivablesAging($asOfDate),
+                'Aging piutang berhasil dimuat.'
+            );
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::receivablesAging] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat aging piutang.', 500);
+        }
+    }
+
+    /** GET /api/v1/finance/payables-aging */
+    public function payablesAging(): ResponseInterface
+    {
+        try {
+            $asOfDate = trim((string) ($this->request->getGet('as_of_date') ?? date('Y-m-d')));
+            return $this->apiOk(
+                (new FinanceService())->getPayablesAging($asOfDate),
+                'Aging hutang berhasil dimuat.'
+            );
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::payablesAging] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat aging hutang.', 500);
+        }
+    }
+
     private function financeDownload(string $filename, string $content, string $mime): ResponseInterface
     {
         return $this->response->setStatusCode(200)
