@@ -185,6 +185,21 @@ final class AccountingApiController extends ApiController
         }
     }
 
+    /** GET /api/v1/accounting/financial-statements */
+    public function financialStatements(): ResponseInterface
+    {
+        try {
+            $dateFrom = (string) ($this->request->getGet('date_from') ?? date('Y-m-01'));
+            $dateTo = (string) ($this->request->getGet('date_to') ?? date('Y-m-d'));
+            return $this->apiOk(
+                $this->service->getFinancialStatements($dateFrom, $dateTo),
+                'Laporan laba rugi dan neraca berhasil dihitung.'
+            );
+        } catch (Throwable $e) {
+            return $this->handleException($e, 'Gagal menghitung laporan keuangan.');
+        }
+    }
+
     /** GET /api/v1/accounting/trial-balance */
     public function trialBalance(): ResponseInterface
     {
