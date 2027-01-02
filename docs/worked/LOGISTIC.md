@@ -47,12 +47,14 @@ Alur operasional:
 Invariants:
 - Semua lookup, insert, update, dan agregasi delivery dibatasi organization dan organization unit aktif.
 - Pembuatan delivery mengunci row Sales Fulfillment dengan `FOR UPDATE`, menghitung kuantitas pada delivery yang tidak dibatalkan, dan menolak kuantitas melebihi sisa fulfillment.
+- `idempotency_key` dan `request_hash` mencegah retry request membuat dokumen ganda atau menggunakan ulang key untuk payload berbeda.
+- Endpoint list/detail/create/dispatch/receive/cancel didaftarkan ke Route Registry beserta HTTP verb dan permission `sales.delivery.*`; permission operasional diberikan ke grup admin/developer, sedangkan user biasa harus diberi akses eksplisit.
 - Satu fulfillment dapat memiliki banyak delivery; unique constraint satu-delivery-per-fulfillment dilepas melalui migrasi `2027-01-02-000002`.
 - Sales Fulfillment tetap menjadi satu-satunya pemilik posting stok dan jurnal penjualan. Logistics hanya mengeksekusi pengiriman sehingga tidak memposting stok/jurnal kedua kali.
 - Detail delivery menampilkan item dan event history untuk tracking serta POD.
 
 Validasi sebelum rilis:
-- Jalankan migrasi pada database `cakra_apps`.
+- Jalankan migrasi pada database `cakra_apps` dan `cakra` (schema Route Registry/RBAC).
 - Uji dua delivery parsial untuk satu fulfillment, over-allocation, cancel lalu buat ulang, duplicate/concurrent create, tenant mismatch, dispatch, POD, dan replay status.
 - Uji endpoint dan tampilan melalui akun multi-tenant dengan hak akses Sales/Logistics yang sesuai.
 - CI tidak menggantikan pengujian transaksi pada database lokal.
