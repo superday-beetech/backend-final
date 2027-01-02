@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\\Database\\Migrations;
+namespace App\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
-use Config\\Database;
+use CodeIgniter\Database\Migration;
+use Config\Database;
 
 /**
  * Allows multiple delivery documents to reference one Sales Fulfillment.
@@ -31,7 +31,7 @@ final class AllowMultipleSalesFulfillmentDeliveries extends Migration
             HAVING COUNT(*) > 1")->getResultArray();
 
         if ($duplicates !== []) {
-            throw new \\RuntimeException('Tidak dapat mengembalikan unique delivery per fulfillment karena sudah ada pengiriman lebih dari satu.');
+            throw new \RuntimeException('Tidak dapat mengembalikan unique delivery per fulfillment karena sudah ada pengiriman lebih dari satu.');
         }
 
         $apps->query("ALTER TABLE deliveries
