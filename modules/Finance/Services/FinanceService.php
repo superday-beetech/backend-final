@@ -1743,7 +1743,7 @@ class FinanceService
     public function getReceivablesAging(string $asOfDate): array
     {
         $tenant = $this->currentTenant();
-        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $asOfDate);
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $asOfDate);
         if (!$date || $date->format('Y-m-d') !== $asOfDate) {
             throw new RuntimeException('Tanggal aging harus menggunakan format YYYY-MM-DD.');
         }
@@ -1793,7 +1793,7 @@ class FinanceService
     public function getPayablesAging(string $asOfDate): array
     {
         $tenant = $this->currentTenant();
-        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $asOfDate);
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $asOfDate);
         if (!$date || $date->format('Y-m-d') !== $asOfDate) {
             throw new RuntimeException('Tanggal aging harus menggunakan format YYYY-MM-DD.');
         }
@@ -1836,7 +1836,7 @@ class FinanceService
                   AND pr.organization_id = pra.organization_id
                   AND pr.organization_unit_id = pra.organization_unit_id
                 WHERE pra.organization_id = ? AND pra.organization_unit_id = ?
-                  AND pr.status = 'posted'
+                  AND pr.status = 'posted' AND pr.return_date <= ?
                 GROUP BY pra.purchase_invoice_id
              ) credits ON credits.purchase_invoice_id = pi.id
              WHERE pi.organization_id = ? AND pi.organization_unit_id = ?
@@ -1847,7 +1847,7 @@ class FinanceService
              ORDER BY COALESCE(pi.due_date, pi.invoice_date), pi.invoice_number",
             [$asOfDate, $asOfDate, $asOfDate, $asOfDate, $asOfDate,
              $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate, $asOfDate,
-             $tenant['organization_id'], $tenant['organization_unit_id'],
+             $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate,
              $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate]
         )->getResultArray();
     }
