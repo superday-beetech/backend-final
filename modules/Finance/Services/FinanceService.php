@@ -1751,8 +1751,8 @@ class FinanceService
         return $this->db->query(
             "SELECT si.id, si.invoice_number, si.customer_id,
                     c.name AS customer_name, si.invoice_date, si.due_date,
-                    si.total_amount, si.paid_amount,
-                    GREATEST(si.total_amount - si.paid_amount, 0) AS outstanding_amount,
+                    si.total_amount, COALESCE(paid.allocated_amount, 0) AS paid_amount,
+                    GREATEST(si.total_amount - COALESCE(paid.allocated_amount, 0), 0) AS outstanding_amount,
                     DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) AS overdue_days,
                     CASE
                       WHEN DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) <= 0 THEN 'current'
@@ -1763,11 +1763,23 @@ class FinanceService
                     END AS aging_bucket
              FROM sales_invoices si
              INNER JOIN customers c ON c.id = si.customer_id
+             LEFT JOIN (
+                SELECT cpa.sales_invoice_id, SUM(cpa.allocated_amount) AS allocated_amount
+                FROM customer_payment_allocations cpa
+                INNER JOIN customer_payments cp
+                  ON cp.id = cpa.customer_payment_id
+                 AND cp.organization_id = cpa.organization_id
+                 AND cp.organization_unit_id = cpa.organization_unit_id
+                WHERE cpa.organization_id = ? AND cpa.organization_unit_id = ?
+                  AND cpa.allocation_date <= ? AND cp.payment_date <= ?
+                GROUP BY cpa.sales_invoice_id
+             ) paid ON paid.sales_invoice_id = si.id
              WHERE si.organization_id = ? AND si.organization_unit_id = ?
                AND si.invoice_date <= ? AND si.status <> 'void'
-               AND si.total_amount > si.paid_amount
+               AND si.total_amount > COALESCE(paid.allocated_amount, 0)
              ORDER BY COALESCE(si.due_date, si.invoice_date), si.invoice_number",
             [$asOfDate, $asOfDate, $asOfDate, $asOfDate, $asOfDate,
+             $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate, $asOfDate,
              $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate]
         )->getResultArray();
     }
@@ -1813,6 +1825,7 @@ class FinanceService
                  AND sp.organization_unit_id = spa.organization_unit_id
                 WHERE spa.organization_id = ? AND spa.organization_unit_id = ?
                   AND spa.voided_at IS NULL AND sp.status = 'posted'
+                  AND spa.allocation_date <= ? AND sp.payment_date <= ?
                 GROUP BY spa.purchase_invoice_id
              ) paid ON paid.purchase_invoice_id = pi.id
              LEFT JOIN (
@@ -1833,7 +1846,7 @@ class FinanceService
                                       + COALESCE(credits.credit_amount, 0)
              ORDER BY COALESCE(pi.due_date, pi.invoice_date), pi.invoice_number",
             [$asOfDate, $asOfDate, $asOfDate, $asOfDate, $asOfDate,
-             $tenant['organization_id'], $tenant['organization_unit_id'],
+             $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate, $asOfDate,
              $tenant['organization_id'], $tenant['organization_unit_id'],
              $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate]
         )->getResultArray();
