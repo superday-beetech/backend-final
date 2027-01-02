@@ -70,10 +70,10 @@ final class AddSupplierPaymentVoidPermission extends Migration
             }
 
             if ($db->transStatus() === false) {
-                throw new \\RuntimeException('Gagal menyimpan permission Finance.');
+                throw new \RuntimeException('Gagal menyimpan permission Finance.');
             }
             $db->transCommit();
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             $db->transRollback();
             throw $e;
         }
@@ -82,14 +82,21 @@ final class AddSupplierPaymentVoidPermission extends Migration
     public function down(): void
     {
         $db = Database::connect();
-        $db->query(
-            'DELETE rrp FROM route_registry_permissions rrp
-             INNER JOIN route_registry rr ON rr.id = rrp.route_id
-             WHERE rr.module = ?
-               AND rr.controller = ?
-               AND rr.method = ?
-               AND rrp.permission = ?',
-            ['Finance', 'FinanceApiController', 'voidSupplierPayments', 'finance.supplier_payments.void']
-        );
+        $routes = [
+            ['voidSupplierPayments', 'finance.supplier_payments.void'],
+            ['receivablesAging', 'finance.receivables.aging.view'],
+            ['payablesAging', 'finance.payables.aging.view'],
+        ];
+        foreach ($routes as [$method, $permission]) {
+            $db->query(
+                'DELETE rrp FROM route_registry_permissions rrp
+                 INNER JOIN route_registry rr ON rr.id = rrp.route_id
+                 WHERE rr.module = ?
+                   AND rr.controller = ?
+                   AND rr.method = ?
+                   AND rrp.permission = ?',
+                ['Finance', 'FinanceApiController', $method, $permission]
+            );
+        }
     }
 }
