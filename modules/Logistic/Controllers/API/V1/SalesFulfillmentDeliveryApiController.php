@@ -57,6 +57,21 @@ final class SalesFulfillmentDeliveryApiController extends ApiController
         }
     }
 
+    public function showAction($id)
+    {
+        if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
+        $deliveryId = filter_var($id, FILTER_VALIDATE_INT);
+        if ($deliveryId === false || $deliveryId < 1) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'ID pengiriman tidak valid.');
+        try {
+            return $this->apiOk($this->service->detail((int) $deliveryId), 'Detail Sales Delivery berhasil dimuat.');
+        } catch (\\InvalidArgumentException | \\RuntimeException $e) {
+            return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
+        } catch (Throwable $e) {
+            log_message('error', 'Sales fulfillment delivery detail: ' . $e->getMessage());
+            return $this->apiFail(ApiErrorCode::INTERNAL_SERVER_ERROR, 'Gagal memuat detail pengiriman.');
+        }
+    }
+
     public function shipAction($id)
     {
         return $this->changeStatus($id, 'ship');
