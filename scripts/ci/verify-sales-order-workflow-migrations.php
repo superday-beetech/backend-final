@@ -26,12 +26,14 @@ require_once FCPATH . 'app/Database/Migrations/2026-12-27-000002_AddSalesInvoice
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000003_AddSalesFulfillmentDistributionBridge.php';
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000004_CreateDeliveryEvents.php';
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000005_AddSalesFulfillmentLineDiscounts.php';
+require_once FCPATH . 'app/Database/Migrations/2027-01-02-000002_AllowMultipleSalesFulfillmentDeliveries.php';
 
 (new App\Database\Migrations\CreateSalesOrderWorkflow())->up();
 (new App\Database\Migrations\AddSalesInvoiceCustomerPaymentAllocation())->up();
 (new App\Database\Migrations\AddSalesFulfillmentDistributionBridge())->up();
 (new App\Database\Migrations\CreateDeliveryEvents())->up();
 (new App\Database\Migrations\AddSalesFulfillmentLineDiscounts())->up();
+(new App\Database\Migrations\AllowMultipleSalesFulfillmentDeliveries())->up();
 
 $apps = Config\Database::connect('apps');
 $core = Config\Database::connect('default');
@@ -89,6 +91,23 @@ foreach ($nullableColumns as [$table, $column]) {
     if (($row['IS_NULLABLE'] ?? 'NO') !== 'YES') {
         throw new RuntimeException($table . '.' . $column . ' must remain nullable for Sales Order delivery documents.');
     }
+}
+
+$deliveryUniqueIndex = $apps->query(
+    "SELECT COUNT(*) AS total FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deliveries'
+        AND INDEX_NAME = 'uq_delivery_sales_fulfillment' AND NON_UNIQUE = 0"
+)->getRowArray();
+if ((int) ($deliveryUniqueIndex['total'] ?? 0) !== 0) {
+    throw new RuntimeException('Sales Fulfillment must support multiple delivery documents.');
+}
+$deliveryLookupIndex = $apps->query(
+    "SELECT COUNT(*) AS total FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deliveries'
+        AND INDEX_NAME = 'idx_delivery_sales_fulfillment_tenant' AND NON_UNIQUE = 1"
+)->getRowArray();
+if ((int) ($deliveryLookupIndex['total'] ?? 0) < 1) {
+    throw new RuntimeException('Tenant-scoped Sales Fulfillment delivery lookup index is missing.');
 }
 
 $allocationTargetType = $apps->query(
