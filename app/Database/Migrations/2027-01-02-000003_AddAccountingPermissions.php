@@ -16,7 +16,7 @@ final class AddAccountingPermissions extends Migration
         ['accounting.account_mappings.view', 'Melihat pemetaan akun akuntansi.'],
         ['accounting.account_mappings.update', 'Mengubah pemetaan akun akuntansi.'],
         ['accounting.journals.view', 'Melihat jurnal dan detail jurnal.'],
-        ['accounting.reports.view', 'Melihat buku besar, neraca saldo, rekonsiliasi, dan laporan pajak.'],
+        ['accounting.reports.view', 'Melihat buku besar, neraca saldo, laporan laba rugi, neraca, rekonsiliasi, dan laporan pajak.'],
         ['accounting.periods.close', 'Menutup periode akuntansi.'],
         ['accounting.backfill.run', 'Menjalankan backfill jurnal transaksi.'],
     ];
@@ -30,6 +30,7 @@ final class AddAccountingPermissions extends Migration
         ['journalEntries', 'accounting.journals.view'],
         ['journalDetail', 'accounting.journals.view'],
         ['trialBalance', 'accounting.reports.view'],
+        ['financialStatements', 'accounting.reports.view'],
         ['generalLedger', 'accounting.reports.view'],
         ['reconciliation', 'accounting.reports.view'],
         ['taxReport', 'accounting.reports.view'],
