@@ -15,7 +15,7 @@ class DynamicRouter extends DynamicRouterBase
     protected string $defaultController = 'LogisticApiController';
 
     protected array $customActions = [
-        'SalesFulfillmentDeliveryApiController' => ['create', 'show', 'ship', 'deliver', 'cancel'],
+        'SalesFulfillmentDeliveryApiController' => ['create', 'ship', 'deliver', 'cancel'],
     ];
 
     protected array $requiredRoles = [];
