@@ -27,6 +27,7 @@ require_once FCPATH . 'app/Database/Migrations/2026-12-27-000003_AddSalesFulfill
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000004_CreateDeliveryEvents.php';
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000005_AddSalesFulfillmentLineDiscounts.php';
 require_once FCPATH . 'app/Database/Migrations/2027-01-02-000002_AllowMultipleSalesFulfillmentDeliveries.php';
+require_once FCPATH . 'app/Database/Migrations/2027-01-02-000004_SeedSalesDeliveryRouteAccess.php';
 
 (new App\Database\Migrations\CreateSalesOrderWorkflow())->up();
 (new App\Database\Migrations\AddSalesInvoiceCustomerPaymentAllocation())->up();
@@ -34,6 +35,7 @@ require_once FCPATH . 'app/Database/Migrations/2027-01-02-000002_AllowMultipleSa
 (new App\Database\Migrations\CreateDeliveryEvents())->up();
 (new App\Database\Migrations\AddSalesFulfillmentLineDiscounts())->up();
 (new App\Database\Migrations\AllowMultipleSalesFulfillmentDeliveries())->up();
+(new App\Database\Migrations\SeedSalesDeliveryRouteAccess())->up();
 
 $apps = Config\Database::connect('apps');
 $core = Config\Database::connect('default');
@@ -90,6 +92,20 @@ foreach ($nullableColumns as [$table, $column]) {
     )->getRowArray();
     if (($row['IS_NULLABLE'] ?? 'NO') !== 'YES') {
         throw new RuntimeException($table . '.' . $column . ' must remain nullable for Sales Order delivery documents.');
+    }
+}
+
+$deliveryRoutes = $core->table('route_registry')
+    ->where('module', 'Logistic')
+    ->like('endpoint', 'SalesFulfillmentDeliveryApiController::', 'after')
+    ->where('is_discovered', 1)->where('is_routable', 1)->where('is_allowed', 1)
+    ->countAllResults();
+if ($deliveryRoutes !== 6) {
+    throw new RuntimeException('Sales Delivery API endpoints are not fully registered and allowed.');
+}
+foreach (['sales.delivery.view', 'sales.delivery.create', 'sales.delivery.dispatch', 'sales.delivery.receive', 'sales.delivery.cancel'] as $permission) {
+    if ($core->table('auth_permissions')->where('name', $permission)->countAllResults() !== 1) {
+        throw new RuntimeException('Sales Delivery permission missing: ' . $permission);
     }
 }
 
