@@ -152,7 +152,9 @@ class FinanceService
                         && $existingTransfer['to_payment_method'] === $toMethod
                         && bccomp((string) $existingTransfer['amount'], $amount, 2) === 0
                         && bccomp((string) $existingTransfer['fee_amount'], $fee, 2) === 0
-                        && (string) ($existingTransfer['fee_payment_method'] ?? '') === (bccomp($fee, '0.00', 2) > 0 ? $feeMethod : '');
+                        && (string) ($existingTransfer['fee_payment_method'] ?? '') === (bccomp($fee, '0.00', 2) > 0 ? $feeMethod : '')
+                        && (string) ($existingTransfer['reference_number'] ?? '') === $referenceNumber
+                        && (string) ($existingTransfer['notes'] ?? '') === $notes;
 
                     if (!$samePayload) {
                         throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload transfer yang berbeda.');
