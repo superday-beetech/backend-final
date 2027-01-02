@@ -28,6 +28,7 @@ require_once FCPATH . 'app/Database/Migrations/2026-12-27-000004_CreateDeliveryE
 require_once FCPATH . 'app/Database/Migrations/2026-12-27-000005_AddSalesFulfillmentLineDiscounts.php';
 require_once FCPATH . 'app/Database/Migrations/2027-01-02-000002_AllowMultipleSalesFulfillmentDeliveries.php';
 require_once FCPATH . 'app/Database/Migrations/2027-01-02-000004_SeedSalesDeliveryRouteAccess.php';
+require_once FCPATH . 'app/Database/Migrations/2027-01-02-000005_AddSalesDeliveryIdempotency.php';
 
 (new App\Database\Migrations\CreateSalesOrderWorkflow())->up();
 (new App\Database\Migrations\AddSalesInvoiceCustomerPaymentAllocation())->up();
@@ -36,6 +37,7 @@ require_once FCPATH . 'app/Database/Migrations/2027-01-02-000004_SeedSalesDelive
 (new App\Database\Migrations\AddSalesFulfillmentLineDiscounts())->up();
 (new App\Database\Migrations\AllowMultipleSalesFulfillmentDeliveries())->up();
 (new App\Database\Migrations\SeedSalesDeliveryRouteAccess())->up();
+(new App\Database\Migrations\AddSalesDeliveryIdempotency())->up();
 
 $apps = Config\Database::connect('apps');
 $core = Config\Database::connect('default');
@@ -107,6 +109,20 @@ foreach (['sales.delivery.view', 'sales.delivery.create', 'sales.delivery.dispat
     if ($core->table('auth_permissions')->where('name', $permission)->countAllResults() !== 1) {
         throw new RuntimeException('Sales Delivery permission missing: ' . $permission);
     }
+}
+
+foreach (['idempotency_key', 'request_hash'] as $column) {
+    if (!$apps->fieldExists($column, 'deliveries')) {
+        throw new RuntimeException('Sales Delivery idempotency column missing: ' . $column);
+    }
+}
+$idempotencyIndex = $apps->query(
+    "SELECT COUNT(*) AS total FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'deliveries'
+        AND INDEX_NAME = 'uq_delivery_tenant_idempotency' AND NON_UNIQUE = 0"
+)->getRowArray();
+if ((int) ($idempotencyIndex['total'] ?? 0) < 1) {
+    throw new RuntimeException('Tenant-scoped Sales Delivery idempotency index is missing.');
 }
 
 $deliveryUniqueIndex = $apps->query(
