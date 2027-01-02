@@ -64,7 +64,7 @@ final class SalesFulfillmentDeliveryApiController extends ApiController
         if ($deliveryId === false || $deliveryId < 1) return $this->apiFail(ApiErrorCode::BAD_REQUEST, 'ID pengiriman tidak valid.');
         try {
             return $this->apiOk($this->service->detail((int) $deliveryId), 'Detail Sales Delivery berhasil dimuat.');
-        } catch (\\InvalidArgumentException | \\RuntimeException $e) {
+        } catch (\InvalidArgumentException | \RuntimeException $e) {
             return $this->apiFail(ApiErrorCode::VALIDATION_ERROR, $e->getMessage());
         } catch (Throwable $e) {
             log_message('error', 'Sales fulfillment delivery detail: ' . $e->getMessage());
