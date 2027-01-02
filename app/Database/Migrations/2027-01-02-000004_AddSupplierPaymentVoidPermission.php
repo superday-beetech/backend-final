@@ -12,61 +12,70 @@ final class AddSupplierPaymentVoidPermission extends Migration
     public function up(): void
     {
         $db = Database::connect();
-        $permission = 'finance.supplier_payments.void';
-        $description = 'Membatalkan pembayaran supplier dengan jurnal pembalik.';
+        $permissions = [
+            ['finance.supplier_payments.void', 'Membatalkan pembayaran supplier dengan jurnal pembalik.', 'voidSupplierPayments'],
+            ['finance.receivables.aging.view', 'Melihat aging piutang pelanggan.', 'receivablesAging'],
+            ['finance.payables.aging.view', 'Melihat aging hutang supplier.', 'payablesAging'],
+        ];
 
-        $existing = $db->table('auth_permissions')
-            ->select('id')
-            ->where('name', $permission)
-            ->get()
-            ->getRowArray();
+        $db->transBegin();
+        try {
+            foreach ($permissions as [$permission, $description, $method]) {
+                $existing = $db->table('auth_permissions')
+                    ->select('id')
+                    ->where('name', $permission)
+                    ->get()
+                    ->getRowArray();
 
-        if (!$existing) {
-            $max = $db->table('auth_permissions')
-                ->selectMax('id', 'max_id')
-                ->get()
-                ->getRowArray();
+                if ($existing) {
+                    $db->table('auth_permissions')
+                        ->where('id', (int) $existing['id'])
+                        ->update(['description' => $description, 'updated_at' => date('Y-m-d H:i:s')]);
+                } else {
+                    $max = $db->table('auth_permissions')->selectMax('id', 'max_id')->get()->getRowArray();
+                    $db->table('auth_permissions')->insert([
+                        'id' => (int) ($max['max_id'] ?? 0) + 1,
+                        'name' => $permission,
+                        'description' => $description,
+                        'created_at' => date('Y-m-d H:i:s'),
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+                }
 
-            $db->table('auth_permissions')->insert([
-                'id' => (int) ($max['max_id'] ?? 0) + 1,
-                'name' => $permission,
-                'description' => $description,
-                'created_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-        }
+                $routes = $db->table('route_registry')
+                    ->select('id')
+                    ->where('module', 'Finance')
+                    ->where('controller', 'FinanceApiController')
+                    ->where('method', $method)
+                    ->get()
+                    ->getResultArray();
 
-        $routes = $db->table('route_registry')
-            ->select('id')
-            ->where('module', 'Finance')
-            ->where('controller', 'FinanceApiController')
-            ->where('method', 'voidSupplierPayments')
-            ->get()
-            ->getResultArray();
-
-        foreach ($routes as $route) {
-            $routeId = (int) $route['id'];
-            $exists = $db->table('route_registry_permissions')
-                ->where('route_id', $routeId)
-                ->where('permission', $permission)
-                ->countAllResults() > 0;
-
-            if ($exists) {
-                continue;
+                foreach ($routes as $route) {
+                    $routeId = (int) $route['id'];
+                    $exists = $db->table('route_registry_permissions')
+                        ->where('route_id', $routeId)
+                        ->where('permission', $permission)
+                        ->countAllResults() > 0;
+                    if (!$exists) {
+                        $max = $db->table('route_registry_permissions')->selectMax('id', 'max_id')->get()->getRowArray();
+                        $db->table('route_registry_permissions')->insert([
+                            'id' => (int) ($max['max_id'] ?? 0) + 1,
+                            'route_id' => $routeId,
+                            'permission' => $permission,
+                            'created_at' => date('Y-m-d H:i:s'),
+                            'updated_at' => date('Y-m-d H:i:s'),
+                        ]);
+                    }
+                }
             }
 
-            $max = $db->table('route_registry_permissions')
-                ->selectMax('id', 'max_id')
-                ->get()
-                ->getRowArray();
-
-            $db->table('route_registry_permissions')->insert([
-                'id' => (int) ($max['max_id'] ?? 0) + 1,
-                'route_id' => $routeId,
-                'permission' => $permission,
-                'created_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
+            if ($db->transStatus() === false) {
+                throw new \\RuntimeException('Gagal menyimpan permission Finance.');
+            }
+            $db->transCommit();
+        } catch (\\Throwable $e) {
+            $db->transRollback();
+            throw $e;
         }
     }
 
