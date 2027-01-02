@@ -8,7 +8,6 @@ use App\Core\ApiController;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
 use Modules\Core\Config\DatabaseConnect;
-use Modules\Core\Services\OrganizationContextService;
 use Modules\Finance\Services\FinanceService;
 use RuntimeException;
 use Throwable;
@@ -27,7 +26,7 @@ class FinanceApiController extends ApiController
         if ($userId < 1) {
             throw new RuntimeException('User tidak terautentikasi.');
         }
-        $context = (new OrganizationContextService())->getCurrentContext($userId);
+        $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
         $organizationId = (int) ($context['organization']['id'] ?? 0);
         $unitId = (int) ($context['unit']['id'] ?? 0);
         if ($organizationId < 1 || $unitId < 1) {
@@ -622,6 +621,40 @@ $dateFrom = trim((string) $this->request->getGet('date_from'));
             return $this->apiFail('Gagal mengekspor laporan keuangan.', 500);
         } finally {
             if ($spreadsheet instanceof Spreadsheet) $spreadsheet->disconnectWorksheets();
+        }
+    }
+
+    /** GET /api/v1/finance/receivables-aging */
+    public function receivablesAging(): ResponseInterface
+    {
+        try {
+            $asOfDate = trim((string) ($this->request->getGet('as_of_date') ?? date('Y-m-d')));
+            return $this->apiOk(
+                (new FinanceService())->getReceivablesAging($asOfDate),
+                'Aging piutang berhasil dimuat.'
+            );
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::receivablesAging] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat aging piutang.', 500);
+        }
+    }
+
+    /** GET /api/v1/finance/payables-aging */
+    public function payablesAging(): ResponseInterface
+    {
+        try {
+            $asOfDate = trim((string) ($this->request->getGet('as_of_date') ?? date('Y-m-d')));
+            return $this->apiOk(
+                (new FinanceService())->getPayablesAging($asOfDate),
+                'Aging hutang berhasil dimuat.'
+            );
+        } catch (RuntimeException $e) {
+            return $this->apiFail($e->getMessage(), 422);
+        } catch (Throwable $e) {
+            log_message('error', '[FinanceApiController::payablesAging] ' . $e->getMessage());
+            return $this->apiFail('Gagal memuat aging hutang.', 500);
         }
     }
 

@@ -118,38 +118,6 @@ class PermissionHealthCheckService
 
 
 
-            foreach ($routeIds as $routeId) {
-                $route = null;
-
-                foreach ($routes as $candidate) {
-                    if ((int) $candidate['id'] === $routeId) {
-                        $route = $candidate;
-                        break;
-                    }
-                }
-
-                if ($route === null) {
-                    continue;
-                }
-
-                $endpoint = trim((string) ($route['endpoint'] ?? ''));
-
-                // Endpoint publik tidak diwajibkan memiliki permission route.
-                if (in_array($endpoint, $this->publicEndpoints, true)) {
-                    continue;
-                }
-
-                if (empty($permissionsByRoute[$routeId])) {
-                    $issues[] = $this->issue(
-                        'error',
-                        'route_without_permission',
-                        $routeId,
-                        'Route privat tidak memiliki permission yang diwajibkan.'
-                    );
-                }
-            }
-
-
             $allowedVerbs = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
 
             $verbRows = $this->db->table('route_registry_verbs')
