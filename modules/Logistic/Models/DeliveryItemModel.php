@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Modules\\Logistic\\Models;
+namespace Modules\Logistic\Models;
 
-use Modules\\Master\\Models\\MasterModel;
+use Modules\Master\Models\MasterModel;
 
 class DeliveryItemModel extends MasterModel
 {
