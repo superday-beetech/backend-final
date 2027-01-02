@@ -93,7 +93,7 @@ final class SeedSalesDeliveryRouteAccess extends Migration
                     'method' => $item['method'],
                     'endpoint' => $endpoint,
                     'url_route' => $item['route'],
-                    'namespace' => 'Modules\Logistic\Controllers\API\V1\SalesFulfillmentDeliveryApiController',
+                    'namespace' => $namespace,
                     'is_discovered' => 1,
                     'is_routable' => 1,
                     'is_allowed' => 1,
