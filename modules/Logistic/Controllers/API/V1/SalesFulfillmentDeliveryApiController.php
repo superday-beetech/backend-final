@@ -57,7 +57,7 @@ final class SalesFulfillmentDeliveryApiController extends ApiController
         }
     }
 
-    public function showAction($id)
+    public function show($id)
     {
         if ($this->requireAuth() < 1) return $this->unauthenticatedResponse();
         $deliveryId = filter_var($id, FILTER_VALIDATE_INT);
