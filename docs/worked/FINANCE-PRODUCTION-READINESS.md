@@ -43,8 +43,9 @@
 
 1. **Cash transfer amount validation regex** in `modules/finance/views/CashTransferView.vue` contained a double-escaped decimal point. It has been corrected on the working branch so valid decimal amounts such as `1250.50` can pass the intended validation.
 2. Backend contains `modules/Finance/Services/financeServiceBuatanSayaCobaCek.php`, which declares another class named `Modules\\Finance\\Services\\FinanceService`. It appears to be a legacy/experimental duplicate. It is not safe to delete until autoload references and deployment behavior are checked; it should be removed or archived after confirming it is not referenced.
-3. Finance permission migrations explicitly cover payment, expense, cash transaction, outstanding, export and cash transfer routes. Accounting API permission coverage and tenant enforcement must be verified route-by-route; do not infer security from the existence of the controller.
+3. Finance permission migrations covered payment, expense, cash transaction, outstanding, export and cash transfer routes, but supplier-payment void was missing. A dedicated void permission migration has now been added. Accounting route permissions were also missing; a granular Accounting permission migration has now been added for setup, COA, mappings, journals, reports, period close and backfill. These changes still require migration execution and RBAC tests.
 4. The Finance UI currently models payment methods as labels such as cash/transfer/debit/credit/QRIS. This is not yet equivalent to a managed cash/bank account master with opening balances, account ownership, active status and reconciliation metadata.
+5. `PermissionHealthCheckService` checked `permissionsByRoute` before loading route-permission mappings, creating false `route_without_permission` findings. The premature check was removed; the definitive check remains after mappings are loaded.
 
 ## Gaps to complete before production sign-off
 
@@ -76,7 +77,7 @@ These are not confirmed as implemented end-to-end in the inspected source:
 
 ## Delivery order
 
-1. Complete route/permission/tenant audit and close any cross-tenant access.
+1. Complete route/permission/tenant audit and close any cross-tenant access. (Accounting and supplier-payment-void route permission migrations have been added; execution and negative authorization tests remain.)
 2. Run and extend integration tests for payment, allocation, cash and journal atomicity/concurrency.
 3. Fix Finance UI/service defects and remove duplicate/legacy implementation safely.
 4. Implement managed Cash & Bank accounts and bank reconciliation.
