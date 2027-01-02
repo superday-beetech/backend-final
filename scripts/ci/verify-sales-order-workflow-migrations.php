@@ -105,6 +105,18 @@ $deliveryRoutes = $core->table('route_registry')
 if ($deliveryRoutes !== 6) {
     throw new RuntimeException('Sales Delivery API endpoints are not fully registered and allowed.');
 }
+$fulfillmentListRoute = $core->table('route_registry')
+    ->where('module', 'Sales')
+    ->where('endpoint', 'SalesFulfillmentApiController::index')
+    ->where('is_discovered', 1)->where('is_routable', 1)->where('is_allowed', 1)
+    ->get()->getRowArray();
+if (!$fulfillmentListRoute) {
+    throw new RuntimeException('Sales Fulfillment list endpoint used by Sales Deliveries is not registered.');
+}
+if ($core->table('route_registry_verbs')->where('route_id', (int) $fulfillmentListRoute['id'])->where('http_verb', 'GET')->countAllResults() !== 1) {
+    throw new RuntimeException('Sales Fulfillment list endpoint GET verb is not registered.');
+}
+
 foreach (['sales.delivery.view', 'sales.delivery.create', 'sales.delivery.dispatch', 'sales.delivery.receive', 'sales.delivery.cancel'] as $permission) {
     if ($core->table('auth_permissions')->where('name', $permission)->countAllResults() !== 1) {
         throw new RuntimeException('Sales Delivery permission missing: ' . $permission);
