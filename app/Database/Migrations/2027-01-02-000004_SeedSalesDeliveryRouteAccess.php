@@ -25,6 +25,7 @@ final class SeedSalesDeliveryRouteAccess extends Migration
         ['method' => 'shipAction', 'verb' => 'POST', 'route' => 'api/v1/logistic/sales-fulfillment-delivery-api/ship/*', 'permission' => 'sales.delivery.dispatch'],
         ['method' => 'deliverAction', 'verb' => 'POST', 'route' => 'api/v1/logistic/sales-fulfillment-delivery-api/deliver/*', 'permission' => 'sales.delivery.receive'],
         ['method' => 'cancelAction', 'verb' => 'POST', 'route' => 'api/v1/logistic/sales-fulfillment-delivery-api/cancel/*', 'permission' => 'sales.delivery.cancel'],
+        ['module' => 'Sales', 'controller' => 'SalesFulfillmentApiController', 'namespace' => 'Modules\\Sales\\Controllers\\API\\V1\\SalesFulfillmentApiController', 'method' => 'index', 'verb' => 'GET', 'route' => 'api/v1/sales/sales-fulfillment-api', 'permission' => 'sales.delivery.view'],
     ];
 
     public function up(): void
@@ -80,12 +81,15 @@ final class SeedSalesDeliveryRouteAccess extends Migration
             }
 
             foreach (self::ENDPOINTS as $item) {
-                $endpoint = 'SalesFulfillmentDeliveryApiController::' . $item['method'];
+                $module = $item['module'] ?? 'Logistic';
+                $controller = $item['controller'] ?? 'SalesFulfillmentDeliveryApiController';
+                $namespace = $item['namespace'] ?? 'Modules\\Logistic\\Controllers\\API\\V1\\SalesFulfillmentDeliveryApiController';
+                $endpoint = $controller . '::' . $item['method'];
                 $route = $db->table('route_registry')->select('id')
-                    ->where('module', 'Logistic')->where('endpoint', $endpoint)->get()->getRowArray();
+                    ->where('module', $module)->where('endpoint', $endpoint)->get()->getRowArray();
                 $data = [
-                    'module' => 'Logistic',
-                    'controller' => 'SalesFulfillmentDeliveryApiController',
+                    'module' => $module,
+                    'controller' => $controller,
                     'method' => $item['method'],
                     'endpoint' => $endpoint,
                     'url_route' => $item['route'],
