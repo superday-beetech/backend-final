@@ -138,6 +138,38 @@ class FinanceService
             }
 
             $context = service('organizationAccessPolicy')->requireCurrentContext(true, $userId);
+            if ($idempotencyKey !== '') {
+                $existingTransfer = $this->db->table('cash_transfers')
+                    ->where('organization_id', $tenant['organization_id'])
+                    ->where('organization_unit_id', $tenant['organization_unit_id'])
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->get()
+                    ->getRowArray();
+
+                if ($existingTransfer) {
+                    $samePayload = $existingTransfer['transfer_date'] === $transferDate
+                        && $existingTransfer['from_payment_method'] === $fromMethod
+                        && $existingTransfer['to_payment_method'] === $toMethod
+                        && bccomp((string) $existingTransfer['amount'], $amount, 2) === 0
+                        && bccomp((string) $existingTransfer['fee_amount'], $fee, 2) === 0
+                        && (string) ($existingTransfer['fee_payment_method'] ?? '') === (bccomp($fee, '0.00', 2) > 0 ? $feeMethod : '');
+
+                    if (!$samePayload) {
+                        throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload transfer yang berbeda.');
+                    }
+
+                    $this->completeTransaction();
+                    return [
+                        'id' => (int) $existingTransfer['id'],
+                        'transfer_number' => $existingTransfer['transfer_number'],
+                        'amount' => (string) $existingTransfer['amount'],
+                        'fee_amount' => (string) $existingTransfer['fee_amount'],
+                        'status' => $existingTransfer['status'],
+                        'duplicate' => true,
+                    ];
+                }
+            }
+
             $locationCode = strtoupper(trim((string) ($context['unit']['code'] ?? '')));
             if ($locationCode === '') {
                 throw new RuntimeException('Kode unit aktif belum tersedia.');
@@ -1142,6 +1174,12 @@ class FinanceService
         if (bccomp($amount, '0.00', 2) <= 0 || bccomp($fee, '0.00', 2) < 0) {
             throw new RuntimeException('Nominal transfer harus positif dan biaya tidak boleh negatif.');
         }
+        $rawIdempotencyKey = $data['idempotency_key'] ?? null;
+        $idempotencyKey = is_string($rawIdempotencyKey) ? trim($rawIdempotencyKey) : '';
+        if ($idempotencyKey !== '' && preg_match('/^[a-f0-9-]{36}$/i', $idempotencyKey) !== 1) {
+            throw new RuntimeException('Kunci idempotensi transfer tidak valid.');
+        }
+
         $rawFeeMethod = $data['fee_payment_method'] ?? null;
         $feeMethod = is_string($rawFeeMethod) ? trim($rawFeeMethod) : '';
         if ($feeMethod === '') {
@@ -1177,6 +1215,7 @@ class FinanceService
                 'organization_id' => $tenant['organization_id'],
                 'organization_unit_id' => $tenant['organization_unit_id'],
                 'transfer_number' => $transferNumber,
+                'idempotency_key' => $idempotencyKey !== '' ? $idempotencyKey : null,
                 'transfer_date' => $transferDate,
                 'from_payment_method' => $fromMethod,
                 'to_payment_method' => $toMethod,
