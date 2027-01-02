@@ -1734,6 +1734,111 @@ class FinanceService
             throw new RuntimeException('Gagal melakukan commit transaksi keuangan.');
         }
     }
+
+    /**
+     * Aging piutang berdasarkan faktur penjualan yang belum lunas.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getReceivablesAging(string $asOfDate): array
+    {
+        $tenant = $this->currentTenant();
+        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $asOfDate);
+        if (!$date || $date->format('Y-m-d') !== $asOfDate) {
+            throw new RuntimeException('Tanggal aging harus menggunakan format YYYY-MM-DD.');
+        }
+
+        return $this->db->query(
+            "SELECT si.id, si.invoice_number, si.customer_id,
+                    c.name AS customer_name, si.invoice_date, si.due_date,
+                    si.total_amount, si.paid_amount,
+                    GREATEST(si.total_amount - si.paid_amount, 0) AS outstanding_amount,
+                    DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) AS overdue_days,
+                    CASE
+                      WHEN DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) <= 0 THEN 'current'
+                      WHEN DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) <= 30 THEN '1_30'
+                      WHEN DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) <= 60 THEN '31_60'
+                      WHEN DATEDIFF(?, COALESCE(si.due_date, si.invoice_date)) <= 90 THEN '61_90'
+                      ELSE 'over_90'
+                    END AS aging_bucket
+             FROM sales_invoices si
+             INNER JOIN customers c ON c.id = si.customer_id
+             WHERE si.organization_id = ? AND si.organization_unit_id = ?
+               AND si.invoice_date <= ? AND si.status <> 'void'
+               AND si.total_amount > si.paid_amount
+             ORDER BY COALESCE(si.due_date, si.invoice_date), si.invoice_number",
+            [$asOfDate, $asOfDate, $asOfDate, $asOfDate, $asOfDate,
+             $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate]
+        )->getResultArray();
+    }
+
+    /**
+     * Aging hutang berdasarkan faktur pembelian posted, setelah alokasi pembayaran
+     * aktif dan kredit retur supplier.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getPayablesAging(string $asOfDate): array
+    {
+        $tenant = $this->currentTenant();
+        $date = \\DateTimeImmutable::createFromFormat('!Y-m-d', $asOfDate);
+        if (!$date || $date->format('Y-m-d') !== $asOfDate) {
+            throw new RuntimeException('Tanggal aging harus menggunakan format YYYY-MM-DD.');
+        }
+
+        return $this->db->query(
+            "SELECT pi.id, pi.invoice_number, pi.supplier_id,
+                    s.name AS supplier_name, pi.invoice_date, pi.due_date,
+                    pi.total_amount,
+                    COALESCE(paid.allocated_amount, 0) AS paid_amount,
+                    COALESCE(credits.credit_amount, 0) AS credit_amount,
+                    GREATEST(pi.total_amount - COALESCE(paid.allocated_amount, 0)
+                             - COALESCE(credits.credit_amount, 0), 0) AS outstanding_amount,
+                    DATEDIFF(?, COALESCE(pi.due_date, pi.invoice_date)) AS overdue_days,
+                    CASE
+                      WHEN DATEDIFF(?, COALESCE(pi.due_date, pi.invoice_date)) <= 0 THEN 'current'
+                      WHEN DATEDIFF(?, COALESCE(pi.due_date, pi.invoice_date)) <= 30 THEN '1_30'
+                      WHEN DATEDIFF(?, COALESCE(pi.due_date, pi.invoice_date)) <= 60 THEN '31_60'
+                      WHEN DATEDIFF(?, COALESCE(pi.due_date, pi.invoice_date)) <= 90 THEN '61_90'
+                      ELSE 'over_90'
+                    END AS aging_bucket
+             FROM purchase_invoices pi
+             INNER JOIN suppliers s ON s.id = pi.supplier_id
+             LEFT JOIN (
+                SELECT spa.purchase_invoice_id, SUM(spa.allocated_amount) AS allocated_amount
+                FROM supplier_payment_allocations spa
+                INNER JOIN supplier_payments sp
+                  ON sp.id = spa.supplier_payment_id
+                 AND sp.organization_id = spa.organization_id
+                 AND sp.organization_unit_id = spa.organization_unit_id
+                WHERE spa.organization_id = ? AND spa.organization_unit_id = ?
+                  AND spa.voided_at IS NULL AND sp.status = 'posted'
+                GROUP BY spa.purchase_invoice_id
+             ) paid ON paid.purchase_invoice_id = pi.id
+             LEFT JOIN (
+                SELECT pra.purchase_invoice_id, SUM(pra.credit_amount) AS credit_amount
+                FROM purchase_return_invoice_allocations pra
+                INNER JOIN purchase_return_items pri ON pri.id = pra.purchase_return_item_id
+                INNER JOIN purchase_returns pr ON pr.id = pri.purchase_return_id
+                  AND pr.organization_id = pra.organization_id
+                  AND pr.organization_unit_id = pra.organization_unit_id
+                WHERE pra.organization_id = ? AND pra.organization_unit_id = ?
+                  AND pr.status = 'posted'
+                GROUP BY pra.purchase_invoice_id
+             ) credits ON credits.purchase_invoice_id = pi.id
+             WHERE pi.organization_id = ? AND pi.organization_unit_id = ?
+               AND pi.invoice_date <= ? AND pi.status = 'posted'
+               AND pi.deleted_at IS NULL
+               AND pi.total_amount > COALESCE(paid.allocated_amount, 0)
+                                      + COALESCE(credits.credit_amount, 0)
+             ORDER BY COALESCE(pi.due_date, pi.invoice_date), pi.invoice_number",
+            [$asOfDate, $asOfDate, $asOfDate, $asOfDate, $asOfDate,
+             $tenant['organization_id'], $tenant['organization_unit_id'],
+             $tenant['organization_id'], $tenant['organization_unit_id'],
+             $tenant['organization_id'], $tenant['organization_unit_id'], $asOfDate]
+        )->getResultArray();
+    }
+
 }
 
 
