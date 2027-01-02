@@ -57,20 +57,20 @@ final class SalesFulfillmentDeliveryService
     {
         $t = $this->tenant();
         $date = (string) ($data['delivery_date'] ?? date('Y-m-d'));
-        $parsed = \\DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
         if (!$parsed || $parsed->format('Y-m-d') !== $date) {
-            throw new \\InvalidArgumentException('Tanggal pengiriman tidak valid.');
+            throw new \InvalidArgumentException('Tanggal pengiriman tidak valid.');
         }
 
         $recipientName = trim((string) ($data['recipient_name'] ?? ''));
         $shippingAddress = trim((string) ($data['shipping_address'] ?? ''));
         if ($recipientName === '' || $shippingAddress === '') {
-            throw new \\InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
+            throw new \InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
         }
 
         $requested = $data['items'] ?? null;
         if ($requested !== null && !is_array($requested)) {
-            throw new \\InvalidArgumentException('Daftar item pengiriman tidak valid.');
+            throw new \InvalidArgumentException('Daftar item pengiriman tidak valid.');
         }
 
         if (!$this->db->transBegin()) {
@@ -136,12 +136,12 @@ final class SalesFulfillmentDeliveryService
             } else {
                 foreach ($requested as $row) {
                     if (!is_array($row)) {
-                        throw new \\InvalidArgumentException('Item pengiriman tidak valid.');
+                        throw new \InvalidArgumentException('Item pengiriman tidak valid.');
                     }
                     $itemId = filter_var($row['sales_fulfillment_item_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                     $quantity = filter_var($row['quantity'] ?? null, FILTER_VALIDATE_FLOAT);
                     if ($itemId === false || $quantity === false || !is_finite((float) $quantity) || (float) $quantity <= 0) {
-                        throw new \\InvalidArgumentException('Setiap item pengiriman harus memiliki ID item fulfillment dan kuantitas positif.');
+                        throw new \InvalidArgumentException('Setiap item pengiriman harus memiliki ID item fulfillment dan kuantitas positif.');
                     }
                     $itemId = (int) $itemId;
                     $quantity = round((float) $quantity, 3);
@@ -149,7 +149,7 @@ final class SalesFulfillmentDeliveryService
                         throw new RuntimeException('Item pengiriman bukan bagian dari fulfillment ini.');
                     }
                     if (isset($quantities[$itemId])) {
-                        throw new \\InvalidArgumentException('Item fulfillment tidak boleh dikirim dua kali dalam satu dokumen.');
+                        throw new \InvalidArgumentException('Item fulfillment tidak boleh dikirim dua kali dalam satu dokumen.');
                     }
                     $remaining = round((float) $sourceById[$itemId]['quantity'] - ($allocated[$itemId] ?? 0), 3);
                     if ($quantity - $remaining > 0.000001) {
@@ -241,7 +241,7 @@ final class SalesFulfillmentDeliveryService
     public function detail(int $deliveryId): array
     {
         $t = $this->tenant();
-        if ($deliveryId < 1) throw new \\InvalidArgumentException('ID pengiriman tidak valid.');
+        if ($deliveryId < 1) throw new \InvalidArgumentException('ID pengiriman tidak valid.');
 
         $delivery = $this->db->table('deliveries d')
             ->select('d.*, sf.fulfillment_number, so.order_number, so.customer_id')
