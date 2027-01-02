@@ -37,3 +37,8 @@ Migration `CreateSalesOfflineSyncSupport` membuktikan schema support untuk offli
 
 ## Test matrix
 POS multi-cashier, open/close shift, opening/closing cash, shift expenses, hold/resume/re-hold, cashier history isolation, offline queue retry/duplicate/conflict, multi-terminal barcode scan, sale posting stock/cogs/journal, return and reconciliation. Test suite yang terlihat masih terbatas dibanding matrix ini.
+
+
+## Sales Deliveries
+
+Sales Deliveries merupakan workspace Sales untuk mengelola pengiriman yang berasal dari Sales Fulfillment. Dokumen dan detail pengiriman disimpan satu kali oleh modul Logistics (`deliveries`, `delivery_items`); tidak ada tabel delivery duplikat di Sales. Satu fulfillment dapat dikirim melalui beberapa delivery parsial. Sisa kuantitas dihitung dari total item pada delivery yang belum dibatalkan. Dispatch, tracking, dan Proof of Delivery dicatat sebagai event Logistics. Posting stok dan jurnal tetap terjadi di Sales Fulfillment, bukan saat dispatch atau POD.
