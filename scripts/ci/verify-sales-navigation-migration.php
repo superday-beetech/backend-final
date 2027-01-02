@@ -74,6 +74,11 @@ $ownershipMigration = new App\Database\Migrations\MoveDistributionNavigationToSa
 $ownershipMigration->up();
 $ownershipMigration->up();
 
+require_once FCPATH . 'app/Database/Migrations/2027-01-02-000003_PlaceSalesDeliveriesUnderSales.php';
+$deliveryOwnershipMigration = new App\Database\Migrations\PlaceSalesDeliveriesUnderSales();
+$deliveryOwnershipMigration->up();
+$deliveryOwnershipMigration->up();
+
 if (!$db->fieldExists('component_key', 'menus')) {
     throw new RuntimeException('menus.component_key was not added by the Sales navigation migration.');
 }
@@ -147,11 +152,14 @@ foreach ($ownershipExpected as $slug => $componentKey) {
 
 $logistics = $db->table('menus')->where('slug', 'logistics')->where('section', 'frontend')->get()->getRowArray();
 $deliveryMenu = $db->table('menus')->where('slug', 'logistics-deliveries')->where('section', 'frontend')->get()->getRowArray();
-$salesDeliveryMenu = $db->table('menus')->where('slug', 'logistics-sales-deliveries')->where('section', 'frontend')->get()->getRowArray();
+$salesDeliveryMenu = $db->table('menus')->where('slug', 'sales-deliveries')->where('section', 'frontend')->get()->getRowArray();
 $distributionMenu = $db->table('menus')->where('slug', 'sales-distribution')->where('section', 'frontend')->get()->getRowArray();
 $distributionOrdersMenu = $db->table('menus')->where('slug', 'sales-distribution-orders')->where('section', 'frontend')->get()->getRowArray();
-if ((int) $deliveryMenu['parent_id'] !== (int) $logistics['id'] || (int) $salesDeliveryMenu['parent_id'] !== (int) $logistics['id']) {
-    throw new RuntimeException('Both delivery workflows must be nested under Logistics.');
+if ((int) $deliveryMenu['parent_id'] !== (int) $logistics['id'] || (int) $salesDeliveryMenu['parent_id'] !== (int) $parent['id']) {
+    throw new RuntimeException('Distribution deliveries must remain under Logistics and Sales Deliveries must be nested under Sales.');
+}
+if (($salesDeliveryMenu['url'] ?? '') !== '/sales/deliveries' || ($salesDeliveryMenu['component_key'] ?? '') !== 'logistic/views/SalesShipmentView') {
+    throw new RuntimeException('Sales Deliveries route/component mapping is incorrect.');
 }
 if ((int) $distributionMenu['parent_id'] !== (int) $parent['id'] || (int) $distributionOrdersMenu['parent_id'] !== (int) $distributionMenu['id']) {
     throw new RuntimeException('Distribution orders must be nested under Sales.');
