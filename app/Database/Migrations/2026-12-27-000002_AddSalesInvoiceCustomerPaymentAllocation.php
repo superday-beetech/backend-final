@@ -235,19 +235,17 @@ final class AddSalesInvoiceCustomerPaymentAllocation extends Migration
     {
         $apps->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_insert');
         $apps->query('DROP TRIGGER IF EXISTS trg_cpa_validate_before_update');
-        $targetCheck = $allowSalesInvoice
-            ? "(NEW.sale_id IS NULL AND NEW.distribution_order_id IS NULL AND NEW.sales_invoice_id IS NULL)
-                OR (NEW.sale_id IS NOT NULL AND NEW.distribution_order_id IS NOT NULL)
-                OR (NEW.sale_id IS NOT NULL AND NEW.sales_invoice_id IS NOT NULL)
-                OR (NEW.distribution_order_id IS NOT NULL AND NEW.sales_invoice_id IS NOT NULL)"
-            : "(NEW.sale_id IS NULL AND NEW.distribution_order_id IS NULL)
-                OR (NEW.sale_id IS NOT NULL AND NEW.distribution_order_id IS NOT NULL)";
+
+        $targetCount = $allowSalesInvoice
+            ? "((NEW.sale_id IS NOT NULL) + (NEW.distribution_order_id IS NOT NULL) + (NEW.sales_invoice_id IS NOT NULL))"
+            : "((NEW.sale_id IS NOT NULL) + (NEW.distribution_order_id IS NOT NULL))";
+
         foreach (['INSERT', 'UPDATE'] as $operation) {
             $trigger = $operation === 'INSERT' ? 'trg_cpa_validate_before_insert' : 'trg_cpa_validate_before_update';
             $apps->query("CREATE TRIGGER {$trigger} BEFORE {$operation} ON customer_payment_allocations
                 FOR EACH ROW
                 BEGIN
-                    IF ({$targetCheck}) THEN
+                    IF {$targetCount} <> 1 THEN
                         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Allocation must reference exactly one target';
                     END IF;
                     IF NEW.allocated_amount <= 0 THEN
