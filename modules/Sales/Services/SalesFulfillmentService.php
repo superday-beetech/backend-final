@@ -57,6 +57,44 @@ final class SalesFulfillmentService
         $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 20)));
         $total = (clone $builder)->countAllResults();
         $items = $builder->orderBy('id', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        if ($items !== []) {
+            $fulfillmentIds = array_map(static fn (array $row): int => (int) $row['id'], $items);
+            $lineRows = $this->db->table('sales_fulfillment_items sfi')
+                ->select('sfi.id, sfi.sales_fulfillment_id, sfi.product_id, sfi.batch_id, sfi.quantity, sfi.unit_price, p.name AS product_name, p.sku')
+                ->join('products p', 'p.id=sfi.product_id', 'left')
+                ->whereIn('sfi.sales_fulfillment_id', $fulfillmentIds)
+                ->where('sfi.organization_id', $t['organization_id'])
+                ->where('sfi.organization_unit_id', $t['organization_unit_id'])
+                ->orderBy('sfi.id', 'ASC')->get()->getResultArray();
+            $deliveredRows = $this->db->query(
+                "SELECT di.sales_fulfillment_item_id, SUM(di.quantity_dispatched) AS quantity
+                   FROM delivery_items di
+                   INNER JOIN deliveries d ON d.id=di.delivery_id
+                    AND d.organization_id=di.organization_id
+                    AND d.organization_unit_id=di.organization_unit_id
+                  WHERE d.sales_fulfillment_id IN (" . implode(',', array_fill(0, count($fulfillmentIds), '?')) . ")
+                    AND d.organization_id=? AND d.organization_unit_id=? AND d.status <> 'cancelled'
+                  GROUP BY di.sales_fulfillment_item_id",
+                array_merge($fulfillmentIds, [$t['organization_id'], $t['organization_unit_id']])
+            )->getResultArray();
+            $delivered = [];
+            foreach ($deliveredRows as $row) {
+                $delivered[(int) $row['sales_fulfillment_item_id']] = (float) $row['quantity'];
+            }
+            $byFulfillment = [];
+            foreach ($lineRows as $line) {
+                $lineId = (int) $line['id'];
+                $line['quantity'] = (float) $line['quantity'];
+                $line['dispatched_quantity'] = $delivered[$lineId] ?? 0.0;
+                $line['remaining_quantity'] = max(0, round($line['quantity'] - $line['dispatched_quantity'], 3));
+                $byFulfillment[(int) $line['sales_fulfillment_id']][] = $line;
+            }
+            foreach ($items as &$fulfillment) {
+                $fulfillment['items'] = $byFulfillment[(int) $fulfillment['id']] ?? [];
+                $fulfillment['remaining_delivery'] = array_sum(array_column($fulfillment['items'], 'remaining_quantity')) > 0;
+            }
+            unset($fulfillment);
+        }
         return ['items' => $items, 'pagination' => ['page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => (int) ceil($total / $perPage)]];
     }
 
