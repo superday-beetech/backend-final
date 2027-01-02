@@ -55,7 +55,7 @@ These are not confirmed as implemented end-to-end in the inspected source:
 - Bank statement import/matching and a complete bank reconciliation workflow (statement lines, matching rules, unmatched/duplicate handling, approval and closing).
 - Cash book / bank book with auditable running balance and drill-through to source documents.
 - AP aging, supplier statement, due-date schedule, overdue monitoring and collection/payment workbench.
-- AR aging endpoint is now implemented with tenant scope, invoice allocations and an as-of cutoff. Customer statement, credit exposure/limit, overdue monitoring UI and collection workbench remain.
+- AR aging endpoint is now implemented with tenant scope, invoice allocations and an as-of cutoff. Customer statement, credit exposure/limit, aging UI, overdue monitoring and collection workbench remain.
 - Formal financial statements: profit & loss, balance sheet and cash flow statement with period comparison and drill-down.
 - Expense categories/account mapping governance, expense approval policy, petty cash fund/settlement and cash opname.
 - Explicit multi-operator approval/review controls for financial transactions, including separation of duties where configured.
@@ -92,7 +92,7 @@ These are not confirmed as implemented end-to-end in the inspected source:
 | Cash & Bank Management | Existing transfer/cash transaction flows remain. Tenant-scoped cash-transfer idempotency is added. Managed cash/bank accounts, opening balances and account-level running ledger are not yet implemented. |
 | AR/AP Aging and Statements | Tenant-scoped AR/AP aging endpoints are added with date cutoffs and payment allocation handling. Statement documents, aging UI/workbench, credit exposure and collection workflow remain. |
 | Bank Reconciliation | Not implemented end-to-end. |
-| Financial Statements | Existing trial balance, GL, reconciliation and tax summary exist; formal P&L, balance sheet and cash-flow statement views with drill-down/comparison remain. |
+| Financial Statements | Formal P&L and balance sheet endpoints plus a frontend summary view are now added from posted journal lines. Cash-flow statement, comparative periods, account-level drill-down and report print/export remain. |
 | Expense Approval and Petty Cash | Not implemented end-to-end; expenses currently post cash movement and accounting immediately. Approval workflow must be introduced without breaking existing posted transactions. |
 
 Migration versions for the new Accounting/Finance permission migrations were moved to unique versions to avoid colliding with the existing organization RBAC navigation migration.
