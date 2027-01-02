@@ -91,7 +91,11 @@ final class SalesFulfillmentDeliveryService
                 if (isset($normalizedRequested[$itemId])) {
                     throw new \InvalidArgumentException('Item fulfillment tidak boleh dikirim dua kali dalam satu dokumen.');
                 }
-                $normalizedRequested[$itemId] = round((float) $quantity, 3);
+                $roundedQuantity = round((float) $quantity, 3);
+                if ($roundedQuantity <= 0) {
+                    throw new \InvalidArgumentException('Kuantitas pengiriman harus minimal 0,001.');
+                }
+                $normalizedRequested[$itemId] = $roundedQuantity;
             }
             ksort($normalizedRequested);
             if ($normalizedRequested === []) throw new \InvalidArgumentException('Minimal satu item pengiriman wajib diisi.');
