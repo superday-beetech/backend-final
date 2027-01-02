@@ -68,10 +68,45 @@ final class SalesFulfillmentDeliveryService
             throw new \InvalidArgumentException('Nama penerima dan alamat pengiriman wajib diisi.');
         }
 
+        $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
+        if ($idempotencyKey === '' || strlen($idempotencyKey) > 128) {
+            throw new \InvalidArgumentException('Kunci idempotensi pengiriman wajib diisi (maksimal 128 karakter).');
+        }
+
         $requested = $data['items'] ?? null;
         if ($requested !== null && !is_array($requested)) {
             throw new \InvalidArgumentException('Daftar item pengiriman tidak valid.');
         }
+        $normalizedRequested = null;
+        if ($requested !== null) {
+            $normalizedRequested = [];
+            foreach ($requested as $row) {
+                if (!is_array($row)) throw new \InvalidArgumentException('Item pengiriman tidak valid.');
+                $itemId = filter_var($row['sales_fulfillment_item_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                $quantity = filter_var($row['quantity'] ?? null, FILTER_VALIDATE_FLOAT);
+                if ($itemId === false || $quantity === false || !is_finite((float) $quantity) || (float) $quantity <= 0) {
+                    throw new \InvalidArgumentException('Setiap item pengiriman harus memiliki ID item fulfillment dan kuantitas positif.');
+                }
+                $itemId = (int) $itemId;
+                if (isset($normalizedRequested[$itemId])) {
+                    throw new \InvalidArgumentException('Item fulfillment tidak boleh dikirim dua kali dalam satu dokumen.');
+                }
+                $normalizedRequested[$itemId] = round((float) $quantity, 3);
+            }
+            ksort($normalizedRequested);
+            if ($normalizedRequested === []) throw new \InvalidArgumentException('Minimal satu item pengiriman wajib diisi.');
+        }
+        $requestHash = hash('sha256', json_encode([
+            'fulfillment_id' => $fulfillmentId,
+            'delivery_date' => $date,
+            'recipient_name' => $recipientName,
+            'recipient_phone' => trim((string) ($data['recipient_phone'] ?? '')),
+            'shipping_address' => $shippingAddress,
+            'carrier_name' => trim((string) ($data['carrier_name'] ?? '')),
+            'tracking_number' => trim((string) ($data['tracking_number'] ?? '')),
+            'notes' => (string) ($data['notes'] ?? ''),
+            'items' => $normalizedRequested,
+        ], JSON_THROW_ON_ERROR));
 
         if (!$this->db->transBegin()) {
             throw new RuntimeException('Gagal memulai transaksi pengiriman Sales Order.');
@@ -90,6 +125,22 @@ final class SalesFulfillmentDeliveryService
 
             if (!$fulfillment) {
                 throw new RuntimeException('Fulfillment tidak ditemukan atau belum diposting.');
+            }
+
+            $replayed = $this->db->table('deliveries')
+                ->where('organization_id', $t['organization_id'])
+                ->where('organization_unit_id', $t['organization_unit_id'])
+                ->where('idempotency_key', $idempotencyKey)
+                ->get()->getRowArray();
+            if ($replayed) {
+                if ((int) $replayed['sales_fulfillment_id'] !== $fulfillmentId
+                    || !hash_equals((string) ($replayed['request_hash'] ?? ''), $requestHash)) {
+                    throw new RuntimeException('Kunci idempotensi sudah digunakan untuk payload pengiriman yang berbeda.');
+                }
+                if ($this->db->transStatus() === false || !$this->db->transCommit()) {
+                    throw new RuntimeException('Gagal menyelesaikan replay dokumen pengiriman.');
+                }
+                return (int) $replayed['id'];
             }
 
             $sourceItems = $this->db->table('sales_fulfillment_items')
@@ -134,22 +185,9 @@ final class SalesFulfillmentDeliveryService
                     if ($remaining > 0.000001) $quantities[$itemId] = $remaining;
                 }
             } else {
-                foreach ($requested as $row) {
-                    if (!is_array($row)) {
-                        throw new \InvalidArgumentException('Item pengiriman tidak valid.');
-                    }
-                    $itemId = filter_var($row['sales_fulfillment_item_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-                    $quantity = filter_var($row['quantity'] ?? null, FILTER_VALIDATE_FLOAT);
-                    if ($itemId === false || $quantity === false || !is_finite((float) $quantity) || (float) $quantity <= 0) {
-                        throw new \InvalidArgumentException('Setiap item pengiriman harus memiliki ID item fulfillment dan kuantitas positif.');
-                    }
-                    $itemId = (int) $itemId;
-                    $quantity = round((float) $quantity, 3);
+                foreach ($normalizedRequested as $itemId => $quantity) {
                     if (!isset($sourceById[$itemId])) {
                         throw new RuntimeException('Item pengiriman bukan bagian dari fulfillment ini.');
-                    }
-                    if (isset($quantities[$itemId])) {
-                        throw new \InvalidArgumentException('Item fulfillment tidak boleh dikirim dua kali dalam satu dokumen.');
                     }
                     $remaining = round((float) $sourceById[$itemId]['quantity'] - ($allocated[$itemId] ?? 0), 3);
                     if ($quantity - $remaining > 0.000001) {
@@ -170,6 +208,8 @@ final class SalesFulfillmentDeliveryService
                 'delivery_number' => 'TMP-SOD-' . bin2hex(random_bytes(10)),
                 'distribution_order_id' => null,
                 'sales_fulfillment_id' => $fulfillmentId,
+                'idempotency_key' => $idempotencyKey,
+                'request_hash' => $requestHash,
                 'delivery_date' => $date,
                 'status' => 'draft',
                 'location_id' => (int) $fulfillment['location_id'],
